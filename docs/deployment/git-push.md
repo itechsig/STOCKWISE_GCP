@@ -6,7 +6,7 @@
    **Node.js 22**, **PostgreSQL 18**.
 2. Ambil kode:
    ```sh
-   git clone https://github.com/fauzanafif/STOCKWISEE.git
+   git clone https://github.com/itechsig/STOCKWISE_GCP.git
    cd STOCKWISEE
    git checkout development      # bekerja di development, bukan langsung di main
    ```

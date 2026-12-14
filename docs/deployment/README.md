@@ -9,7 +9,7 @@ Push ke `development` hanya dites (tidak dipasang).
 | | |
 |---|---|
 | Server | VM `stockwise`, project **STOCKWISE** (`stockwise-516307`), Jakarta, http://34.50.121.183 |
-| Repository | https://github.com/fauzanafif/STOCKWISEE |
+| Repository | https://github.com/itechsig/STOCKWISE_GCP |
 | Workflow | [`.github/workflows/deploy-production.yml`](../../.github/workflows/deploy-production.yml) |
 | Skrip server | [`deploy/gcp/`](../../deploy/gcp/) — `stockwise-release`, `stockwise-gate`, `provision.sh`, `install-app.sh` |
 

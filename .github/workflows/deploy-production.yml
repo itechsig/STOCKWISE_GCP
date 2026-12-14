@@ -40,6 +40,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: stockwise_test
+          # ICU 'und' like production (docs/postgresql-setup.md): with libc en_US spaces are ignored when sorting,
+          # so "Budiman" would come before "Budi Santoso"
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=und
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20

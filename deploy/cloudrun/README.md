@@ -24,7 +24,7 @@ Cloud Run ──socket──► Cloud SQL "stockwise-db" (PostgreSQL 18, backup 
 | Bucket | `stockwise-production-2027-files` | dipasang ke `storage/app/private` dan `storage/app/public` |
 | Artifact Registry | `asia-southeast2-docker.pkg.dev/stockwise-production-2027/stockwise/app` | satu tag per commit |
 | Service account | `stockwise-run@…` | dipakai Cloud Run: Cloud SQL client, baca secret, tulis bucket |
-| Service account | `github-deployer@…` | dipakai GitHub Actions lewat Workload Identity (pool `github`, hanya repo `fauzanafif/STOCKWISEE`) |
+| Service account | `github-deployer@…` | dipakai GitHub Actions lewat Workload Identity (pool `github`, hanya repo `itechsig/STOCKWISE_GCP`) |
 
 ## Sehari-hari
 
