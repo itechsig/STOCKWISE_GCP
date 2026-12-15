@@ -65,10 +65,10 @@ const LAUNCHER: LauncherDef[] = [
   },
   {
     key: 'sales', category: 'ops', label: 'Sales', icon: TrendingUp, color: 'from-orange-500 to-amber-600', description: 'Quotation, Sales Order, Sales Information dan pelanggan',
-    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers'],
+    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers', 'Workshop'],
     menus: [
       { label: 'Orders', pages: ['Quotations', 'Sales Orders'] },
-      { label: 'Master Data', pages: ['Sales Information', 'Customers'] },
+      { label: 'Master Data', pages: ['Sales Information', 'Customers', 'Workshop'] },
     ],
   },
   {

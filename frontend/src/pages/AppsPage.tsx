@@ -13,6 +13,7 @@ import { usePreference, useSavePreference } from '@/features/moduleStats/api'
 import { launcherApps, type LauncherApp } from '@/lib/launcher'
 import { visibleNav } from '@/lib/navigation'
 import { useNavCounts } from '@/lib/navCounts'
+import { LauncherCursor } from '@/components/launcher/LauncherCursor'
 import { cn } from '@/lib/utils'
 
 // the tiles of the other modules take turns in these colours (written out whole for Tailwind)
@@ -68,16 +69,21 @@ function Greeting({ name }: { name: string }) {
 /** One app: a coloured rounded square with its icon, its name under it, and the work waiting in it. */
 function Tile({ to, label, icon: Icon, color, count = 0, comingSoon, dragging, title, delay = 0 }: { to: string; label: string; icon: LucideIcon; color: string; count?: number; comingSoon?: boolean; dragging?: boolean; title?: string; delay?: number }) {
   return (
-    <Link to={to} draggable={false} title={title} style={{ '--d': `${delay}ms` } as React.CSSProperties}
-      className="sw-rise group flex flex-col items-center gap-2.5 rounded-xl px-1 py-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Link to={to} draggable={false} title={title} data-tile style={{ '--d': `${delay}ms` } as React.CSSProperties}
+      className="sw-tile-in group flex flex-col items-center gap-2.5 rounded-xl px-1 py-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <span className="sw-tilt">
       <span className={cn('relative flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-[0_2px_6px_rgb(15_23_42/0.18)] transition duration-150 ease-out group-hover:-translate-y-0.5 group-hover:shadow-[0_8px_18px_rgb(15_23_42/0.22)] sm:size-24 lg:size-28',
         color, comingSoon && 'opacity-55 saturate-[.35] group-hover:translate-y-0 group-hover:shadow-[0_2px_6px_rgb(15_23_42/0.18)]', dragging && '-translate-y-1 scale-105 shadow-[0_10px_24px_rgb(15_23_42/0.25)]')}>
-        <Icon className="size-10 sm:size-12 lg:size-14" strokeWidth={1.6} aria-hidden />
+        <span aria-hidden className="sw-tile-shine absolute inset-0 rounded-2xl" />
+        <Icon className="relative size-10 sm:size-12 lg:size-14" strokeWidth={1.6} aria-hidden />
         {count > 0 && (
           <span className="absolute -right-2 -top-2 min-w-[22px] rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-[22px] text-white ring-2 ring-white tabular-nums dark:ring-slate-900" aria-label={`${count} to do`}>
-            {count > 99 ? '99+' : count}
+            {/* a soft pulse around the count: work is waiting here */}
+            <span aria-hidden className="absolute inset-0 rounded-full bg-red-500 opacity-50 motion-safe:animate-ping" />
+            <span className="relative">{count > 99 ? '99+' : count}</span>
           </span>
         )}
+      </span>
       </span>
       <span className={cn('line-clamp-2 max-w-[9rem] text-sm font-medium leading-tight sm:text-[15px]', comingSoon ? 'text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-100')}>{label}</span>
       {comingSoon && <span className="-mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">Coming Soon</span>}
@@ -163,6 +169,7 @@ export function AppsPage() {
     <div className="relative w-full py-8 sm:py-12 lg:py-16">
       {/* the launcher's backdrop: soft colours drifting slowly behind the icons (index.css .sw-aurora) */}
       <div aria-hidden className="sw-aurora"><i /><i /><i /><i /></div>
+      <LauncherCursor />
       <Greeting name={user?.name ?? ''} />
 
       {nothing && (

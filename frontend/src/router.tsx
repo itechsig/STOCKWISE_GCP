@@ -8,6 +8,7 @@ import { ComingSoonPage } from '@/pages/ComingSoonPage'
 import { AppDashboardPage } from '@/pages/AppDashboardPage'
 import { CustomDashboardListPage, CustomDashboardPage } from '@/pages/CustomDashboardPages'
 import { VendorsPage } from '@/pages/VendorsPage'
+import { WorkshopsPage } from '@/pages/WorkshopsPage'
 import { EmployeesPage } from '@/pages/EmployeesPage'
 import { ItemCategoriesPage } from '@/pages/ItemCategoriesPage'
 import { UomPage } from '@/pages/UomPage'
@@ -157,6 +158,11 @@ export const router = createBrowserRouter([
             // Master Vendor & Supplier (one master for both)
             element: <RequirePermission permission={['master.vendor.view']} />,
             children: [{ path: '/vendors', element: <VendorsPage /> }],
+          },
+          {
+            // Master Workshop (bengkel), chosen on a Sales Quotation
+            element: <RequirePermission permission={['master.workshop.view']} />,
+            children: [{ path: '/workshops', element: <WorkshopsPage /> }],
           },
           {
             // Important Request

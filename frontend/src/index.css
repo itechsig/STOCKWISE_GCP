@@ -175,8 +175,27 @@
 .sw-float { animation: sw-float 4.5s ease-in-out infinite; }
 .sw-turn { animation: sw-turn 36s linear infinite; }
 .sw-halo { animation: sw-halo 4.5s ease-in-out infinite; }
+/* App Launcher cursor (LauncherCursor): a soft light behind the icons, a glowing tail over them */
+.sw-cursor-spot { position: fixed; inset: 0; z-index: -9; pointer-events: none; opacity: 0; transition: opacity .6s ease;
+  background: radial-gradient(560px circle at var(--mx, 50%) var(--my, 50%), rgb(99 102 241 / .14), transparent 60%),
+              radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), rgb(59 130 246 / .14), transparent 70%); }
+.dark .sw-cursor-spot { background: radial-gradient(560px circle at var(--mx, 50%) var(--my, 50%), rgb(129 140 248 / .16), transparent 60%),
+                                    radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), rgb(56 189 248 / .14), transparent 70%); }
+.sw-cursor[data-on] .sw-cursor-spot { opacity: 1; }
+.sw-cursor-trail { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+/* the backdrop's blobs drift a little against the pointer (--px/--py, -0.5 … 0.5) */
+.sw-aurora > i { translate: calc(var(--px, 0) * -60px) calc(var(--py, 0) * -60px); transition: translate .8s ease-out; }
+.sw-aurora > i:nth-child(2) { translate: calc(var(--px, 0) * 80px) calc(var(--py, 0) * 50px); }
+.sw-aurora > i:nth-child(3) { translate: calc(var(--px, 0) * -40px) calc(var(--py, 0) * 70px); }
+/* the apps: they pop in one after another; the one under the pointer leans toward it with a shine */
+@keyframes sw-tile-in { 0% { opacity: 0; transform: translateY(24px) scale(.7); filter: blur(6px) } 60% { opacity: 1; transform: translateY(-4px) scale(1.04); filter: none } 100% { opacity: 1; transform: none } }
+.sw-tile-in { animation: sw-tile-in .8s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+.sw-tilt { display: block; transform: perspective(520px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--ts, 1)); transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+[data-tile][data-hot] .sw-tilt { --ts: 1.07; transition-duration: .15s; }
+.sw-tile-shine { pointer-events: none; opacity: 0; transition: opacity .3s ease; background: radial-gradient(circle at var(--gx, 50%) var(--gy, 0%), rgb(255 255 255 / .5), transparent 58%); }
+[data-tile][data-hot] .sw-tile-shine { opacity: 1; }
 /* no motion for who asked the system for less */
-@media (prefers-reduced-motion: reduce) { .sw-aurora > i, .sw-rise, .sw-float, .sw-turn, .sw-halo { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sw-aurora > i, .sw-rise, .sw-float, .sw-turn, .sw-halo, .sw-tile-in { animation: none !important; } .sw-tilt { transform: none !important; } }
 
 /* Login: drifting glows, a light that follows the cursor (set by LoginPage's useCursorLight), a card that leans toward it */
 .sw-login-blob { animation: sw-drift-a 14s ease-in-out infinite alternate; }

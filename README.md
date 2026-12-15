@@ -11,20 +11,159 @@ Inventory Intelligence System untuk PT Surya Inti Gas — gudang, pembelian, pro
 
 ## Alur sistem
 
-```text
-                 ┌─ stok cukup ─► Delivery Order ─► serah terima (stok −)
-Item Request ────┤
-(karyawan / SO / └─ stok kurang ─► Purchase Request ─► Orders ─► Purchase Information
- MO)                               ─► Purchase Order ─► Receipt (stok +) ─► Return
+Warna: 🟧 approval (Manager / Direktur) · 🟥 stok keluar · 🟩 stok masuk · 🟪 koreksi stok. Garis putus-putus = jalur
+balik / opsional. Versi lengkap dengan status tiap dokumen: halaman *Flowchart STOCKWISE* (artifact) dan
+[`docs/status-flow.md`](docs/status-flow.md).
 
-Sales Quotation ─► Direktur ─► Sales Information (riwayat harga) ─► link ke customer
-                ─► cek PO customer ─► Sales Order ─► Item Request ─► Delivery Order ─► Delivered
+### Peta besar
 
-BoM ─► Manufacturing Order ─► approval ─► bahan via Item Request ─► produksi
-    ─► hasil + sisa bahan via Receipt (sumber MO) ─► DONE        (Disassembly: alur yang sama)
+Semua permintaan barang lewat **Item Request**. Stok hanya berubah di Delivery Order (keluar), Receipt (masuk) dan
+Stock Opname / Adjustment (koreksi).
 
-Stock Opname (hitung ─► recount ─► approval ─► posting selisih) · Stock Adjustment (approval ─► posting)
+```mermaid
+flowchart LR
+    KAR["Karyawan / link form"] -->|request| IR
+    SO["Sales Order"] -->|otomatis| IR
+    MO["MO / Disassembly"] -->|bahan| IR
+    IR["Item Request<br/>verifikasi admin gudang"] --> AP["Approval<br/>Manager → Direktur"]
+    AP --> Q{"Stok cukup?<br/>per baris"}
+    Q -->|ya| DO["Delivery Order<br/>serah terima · stok −"]
+    Q -->|tidak / kurang| PR["Purchase Request<br/>Manager → Direktur"]
+    PR --> PI["Purchase Information<br/>Direktur pilih vendor"]
+    PI --> PO["Purchase Order<br/>disetujui Direktur"]
+    PO --> RI["Receipt (RI)<br/>hitung fisik · stok +"]
+    RI -->|diserahkan ke peminta| DO
+    MO -.->|hasil + sisa material| RI
+    OP["Stock Opname / Adjustment<br/>stok ±"]
+
+    classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
+    classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
+    classDef in fill:#e5f4ea,stroke:#177245,color:#18222b
+    classDef adj fill:#eeebfa,stroke:#5a4bb0,color:#18222b
+    class AP,PR,PI,PO ap
+    class DO out
+    class RI in
+    class OP adj
 ```
+
+### Penjualan — Sales Quotation → Sales Order
+
+```mermaid
+flowchart LR
+    SQ["Sales Quotation<br/>DRAFT · Sales isi harga"] -->|Simpan & Ajukan| DIR["Approval Direktur<br/>WAITING"]
+    DIR -->|disetujui| LK["Link ke customer<br/>terima / ubah / tolak"]
+    DIR -.->|tiap baris dicatat| SI["Sales Information<br/>riwayat harga per customer"]
+    LK -->|PO masuk| CP{"Cek PO customer<br/>qty & harga"}
+    CP -.->|PO beda → revisi SQ| SQ
+    CP -->|cocok → confirm| SO["Sales Order<br/>tanpa approval lagi"]
+    SO --> IR["Item Request<br/>admin gudang pilih item"]
+    IR --> DO["Delivery Order<br/>stok −"]
+    DO --> DL["Delivered<br/>penerima + foto surat jalan"]
+
+    classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
+    classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
+    class DIR ap
+    class DO out
+```
+
+### Pembelian — PR → PI → PO → Receipt
+
+```mermaid
+flowchart LR
+    D["Draft PR<br/>baris kurang stok"] --> PR["Purchase Request<br/>Manager → Direktur"]
+    PR --> OR["Orders<br/>baris siap dibeli"]
+    OR --> DPI["Draft PI<br/>harga beberapa vendor"]
+    DPI --> PI["Purchase Information<br/>Direktur pilih vendor"]
+    PI --> PO["Create PO<br/>satu supplier"]
+    PO --> APO["Approval PO<br/>Direktur"]
+    APO --> RI["Receipt (RI)<br/>stok +"]
+    RI -.->|barang salah / rusak| RT["Return ke vendor<br/>stok −"]
+
+    classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
+    classDef in fill:#e5f4ea,stroke:#177245,color:#18222b
+    classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
+    class PR,PI,APO ap
+    class RI in
+    class RT out
+```
+
+### Produksi — Manufacturing & Disassembly
+
+```mermaid
+flowchart LR
+    BOM["BoM<br/>membuat N unit"] --> MO["Manufacturing Order<br/>DRAFT"]
+    MO --> AP["Approval<br/>Manager → Direktur"]
+    AP --> IR["Bahan via Item Request<br/>Delivery Order · stok −"]
+    IR --> PRD["Produksi<br/>IN_PROGRESS → TO_CLOSE"]
+    PRD --> RI["Receipt sumber MO<br/>hasil + sisa material · stok +"]
+    RI --> DN["DONE"]
+
+    classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
+    classDef in fill:#e5f4ea,stroke:#177245,color:#18222b
+    classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
+    class AP ap
+    class RI in
+    class IR out
+```
+
+Disassembly memakai alur yang sama (barang dibongkar → komponen masuk lewat Receipt).
+
+### Koreksi stok
+
+```mermaid
+flowchart TB
+    subgraph Opname["Stock Opname"]
+        direction LR
+        O1["Jadwal"] --> O2["Hitung fisik"] --> O3["Review selisih"]
+        O3 -.->|RECOUNT| O2
+        O3 --> O4["Approval"] --> O5["Posting selisih<br/>stok ±"]
+    end
+    subgraph Adjustment["Stock Adjustment"]
+        direction LR
+        A1["Draft<br/>rusak / hilang / salah catat"] --> A2["Approval<br/>Manager / Direktur"]
+        A2 -.->|REJECTED → perbaiki| A1
+        A2 --> A3["Posting<br/>stok ±"]
+    end
+
+    classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
+    classDef adj fill:#eeebfa,stroke:#5a4bb0,color:#18222b
+    class O4,A2 ap
+    class O5,A3 adj
+```
+
+### Infrastruktur (Google Cloud)
+
+```mermaid
+flowchart LR
+    BR["Browser pengguna<br/>kantor, gudang, HP"] -->|HTTPS| RUN["Cloud Run: stockwise<br/>Apache + Laravel API + React<br/>Chromium untuk PDF · 1–4 instance"]
+    RUN -->|query lewat socket| SQL[("Cloud SQL stockwise-db<br/>PostgreSQL 18 · backup + PITR 7 hari")]
+    RUN -->|baca / tulis file| GCS[("Cloud Storage<br/>file upload · versi lama 30 hari")]
+    SEC["Secret Manager<br/>APP_KEY · password DB"] -->|dibaca saat start| RUN
+    PC["Server PC kantor<br/>10.10.20.14 · utama s/d pindah"] -.->|dump & impor saat cutover| SQL
+```
+
+### Deploy — dari `git push` sampai live
+
+```mermaid
+flowchart LR
+    P["git push main<br/>itechsig/STOCKWISE_GCP"] --> T["Test<br/>backend ±580 · frontend"]
+    T -->|lulus| B["Build image<br/>Artifact Registry"]
+    T -.->|gagal| F
+    B --> M{"[migrate] di<br/>pesan commit?"}
+    M -->|ya| J["Job stockwise-migrate<br/>migrate --force"]
+    M -->|tidak| R
+    J --> R["Revisi baru Cloud Run"]
+    R --> H{"Start & /up sehat?"}
+    H -->|ya| L["Live<br/>100% traffic"]
+    H -->|tidak| F["Gagal: versi lama<br/>tetap melayani"]
+
+    classDef in fill:#e5f4ea,stroke:#177245,color:#18222b
+    classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
+    class L in
+    class F out
+```
+
+Push ke `development` atau Pull Request hanya menjalankan test. Langkah lengkap: [`docs/deployment/TUTORIAL.md`](docs/deployment/TUTORIAL.md).
 
 Approval umum: **Manager → Direktur**. Semua perubahan stok lewat ledger dalam transaksi DB (lihat
 [`backend/CLAUDE.md`](backend/CLAUDE.md)). Status lengkap: [`docs/status-flow.md`](docs/status-flow.md).
@@ -77,6 +216,8 @@ Detail hak akses: [`docs/roles-permissions.md`](docs/roles-permissions.md) dan `
 | Database | PostgreSQL 18 `stockwise` (service `postgresql-x64-18`, port 5432) | Cloud SQL `stockwise-db` (PostgreSQL 18), backup harian 02:00 WIB |
 | File upload | `backend/storage/app` | bucket `stockwise-production-2027-files` |
 | Deploy | lihat di bawah | push ke `main` → GitHub Actions → Cloud Run ([`deploy/cloudrun/`](deploy/cloudrun/README.md)) |
+
+**Tutorial lengkap deploy, migration, rollback & cutover:** [`docs/deployment/TUTORIAL.md`](docs/deployment/TUTORIAL.md)
 
 Cloud Run dibangun 2026-12-14 dengan salinan data PC kantor hari itu. Sampai semua pengguna pindah, PC kantor tetap
 server utama — sebelum pindah, salin ulang datanya (lihat [`deploy/cloudrun/README.md`](deploy/cloudrun/README.md)).

@@ -20,20 +20,26 @@ Cloud Run ──socket──► Cloud SQL "stockwise-db" (PostgreSQL 18, backup 
 |---|---|---|
 | Cloud Run service | `stockwise` | container dari [`Dockerfile`](../../Dockerfile): Apache + PHP 8.4 + Chromium, frontend sudah di dalamnya |
 | Cloud Run job | `stockwise-migrate` | `php artisan migrate --force`, image yang sama |
-| Cloud SQL | `stockwise-db` (`db-g1-small`, 10 GB SSD auto-naik) | db / user `stockwise`; backup 19:00 UTC (02:00 WIB) |
-| Bucket | `stockwise-production-2027-files` | dipasang ke `storage/app/private` dan `storage/app/public` |
-| Artifact Registry | `asia-southeast2-docker.pkg.dev/stockwise-production-2027/stockwise/app` | satu tag per commit |
+| Cloud SQL | `stockwise-db` (`db-g1-small`, 10 GB SSD auto-naik) | db / user `stockwise`, collation ICU `und` (sama dengan PC); backup harian 02:00 WIB (14 disimpan) + point-in-time recovery 7 hari; deletion protection |
+| Bucket | `stockwise-production-2027-files` | dipasang ke `storage/app/private` dan `storage/app/public`; versioning: file yang tertimpa / terhapus disimpan 30 hari |
+| Artifact Registry | `asia-southeast2-docker.pkg.dev/stockwise-production-2027/stockwise/app` | satu tag per commit; hanya 10 image terakhir disimpan |
 | Service account | `stockwise-run@…` | dipakai Cloud Run: Cloud SQL client, baca secret, tulis bucket |
 | Service account | `github-deployer@…` | dipakai GitHub Actions lewat Workload Identity (pool `github`, hanya repo `itechsig/STOCKWISE_GCP`) |
 
 ## Sehari-hari
+
+Langkah demi langkah (deploy, migration, rollback, cutover): [`docs/deployment/TUTORIAL.md`](../../docs/deployment/TUTORIAL.md).
+Alur kerja dari laptop: [`docs/deployment/git-push.md`](../../docs/deployment/git-push.md).
+
 
 - **Update aplikasi**: push / merge ke `main`. Selesai dalam ±10–15 menit (lihat tab *Actions* di GitHub).
 - **Ada migration baru**: tulis `[migrate]` di pesan commit, atau *Actions → STOCKWISE CI/CD → Run workflow*
   dengan centang *migrate*. Tanpa itu migration **tidak** dijalankan (kode harus tetap jalan tanpa kolom baru).
 - **Rollback kode**: Cloud Run → `stockwise` → *Revisions* → arahkan traffic ke revisi sebelumnya
   (atau `gcloud run services update-traffic stockwise --to-revisions=<revisi>=100 --region=asia-southeast2`).
-- **Rollback database**: Cloud SQL → `stockwise-db` → *Backups* → restore. Menimpa seluruh database.
+- **Rollback database**: Cloud SQL → `stockwise-db` → *Backups* → restore (menimpa seluruh database), atau
+  *Point-in-time recovery* ke menit tertentu dalam 7 hari terakhir (membuat instance baru — data lama tidak tersentuh).
+- **File terhapus / tertimpa**: bucket → objek → *Version history* → pulihkan (selama 30 hari).
 - **Log**: Cloud Run → `stockwise` → *Logs* (Laravel menulis ke stderr dalam format JSON).
 
 ## Setelan (env Cloud Run)

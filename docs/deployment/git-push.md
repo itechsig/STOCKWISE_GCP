@@ -1,5 +1,7 @@
 # Bekerja dari laptop & git push
 
+Repo: https://github.com/itechsig/STOCKWISE_GCP — `main` otomatis dipasang ke Google Cloud Run.
+
 ## Menyiapkan laptop (sekali)
 
 1. Pasang: **Git**, **VS Code**, **PHP 8.4** (ekstensi pdo_pgsql, bcmath, gd, zip, intl, mbstring), **Composer**,
@@ -7,7 +9,7 @@
 2. Ambil kode:
    ```sh
    git clone https://github.com/itechsig/STOCKWISE_GCP.git
-   cd STOCKWISEE
+   cd STOCKWISE_GCP
    git checkout development      # bekerja di development, bukan langsung di main
    ```
 3. Backend:
@@ -26,8 +28,8 @@
    npm run dev                   # http://localhost:5173 (meneruskan /api ke :8001)
    ```
 
-Data produksi tidak perlu ada di laptop. Kalau ingin salinannya: backup server ada di `/var/backups/stockwise`
-(ambil lewat SSH Console Google Cloud), lalu `pg_restore -d stockwise --no-owner <file>.dump` di laptop.
+Data produksi tidak perlu ada di laptop. Database produksi ada di Cloud SQL `stockwise-db`
+(lihat [`deploy/cloudrun/README.md`](../../deploy/cloudrun/README.md)); jangan sambungkan laptop ke sana.
 
 ## Alur harian
 
@@ -46,7 +48,7 @@ Lihat hasilnya di GitHub → tab **Actions**. Kalau hijau dan siap dipasang:
 git checkout main
 git pull
 git merge development
-git push origin main             # → test, lalu otomatis dipasang ke http://34.50.121.183
+git push origin main             # → test, lalu otomatis dipasang ke Cloud Run
 git checkout development
 ```
 
@@ -62,10 +64,11 @@ git commit -m "Tambah kolom catatan di PO [migrate]"
 ```
 
 Atau GitHub → Actions → **STOCKWISE CI/CD** → **Run workflow** → branch `main` → centang *Run pending migrations*.
-Database selalu di-backup dulu. Tanpa persetujuan itu, deploy berhenti dengan pesan
-`pending migrations, not run without approval` dan server tetap memakai versi lama.
+Migration dijalankan oleh job `stockwise-migrate` **sebelum** versi baru menerima pengguna; Cloud SQL punya backup
+harian dan point-in-time recovery 7 hari. Tanpa `[migrate]`, kode baru tetap dipasang tetapi migration-nya tidak
+dijalankan — jadi kode harus tetap jalan walau kolom/tabel barunya belum ada.
 
 ## Jangan
 
-- Jangan commit file `.env`, file `.dump`, kunci SSH, atau password.
+- Jangan commit file `.env`, file `.dump`/`.sql`, kunci, atau password.
 - Jangan `git push --force` ke `main`.

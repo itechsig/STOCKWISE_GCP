@@ -67,6 +67,7 @@ use App\Http\Controllers\Api\UpdateAlertController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VendorController;
 use App\Http\Controllers\Api\WarehouseMasterController;
+use App\Http\Controllers\Api\WorkshopController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -912,8 +913,15 @@ Route::middleware('auth:sanctum')->group(function (): void {
     });
     Route::get('/projects', [MasterDataController::class, 'projects'])
         ->middleware('permission:master.project.view')->name('api.projects');
-    Route::get('/workshops', [MasterDataController::class, 'workshops'])
+    // Master Workshop (bengkel): list for anyone who may view, changes for master.workshop.manage
+    Route::get('/workshops', [WorkshopController::class, 'index'])
         ->middleware('permission:master.workshop.view')->name('api.workshops');
+    Route::post('/workshops', [WorkshopController::class, 'store'])
+        ->middleware('permission:master.workshop.manage')->name('api.workshops.store');
+    Route::put('/workshops/{workshop}', [WorkshopController::class, 'update'])->whereNumber('workshop')
+        ->middleware('permission:master.workshop.manage')->name('api.workshops.update');
+    Route::delete('/workshops/{workshop}', [WorkshopController::class, 'destroy'])->whereNumber('workshop')
+        ->middleware('permission:master.workshop.manage')->name('api.workshops.destroy');
     Route::get('/assets', [MasterDataController::class, 'assets'])
         ->middleware('permission:maintenance.view|tyre.view|item.view')->name('api.assets');
     Route::get('/serial-units', [MasterDataController::class, 'serialUnits'])

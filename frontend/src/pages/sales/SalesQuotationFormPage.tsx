@@ -232,6 +232,9 @@ function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
           <Select id="sq-ws" value={h.workshop_id} onChange={set('workshop_id')}>
             <option value="">Pilih Workshop</option>
             {(opts.data?.workshops ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            {/* an older quotation may hold a workshop that was deactivated since: keep it shown */}
+            {sq?.workshop_id && sq.workshop_name && !(opts.data?.workshops ?? []).some((w) => String(w.id) === String(sq.workshop_id))
+              && <option value={sq.workshop_id}>{sq.workshop_name} (nonaktif)</option>}
           </Select>
         </div>
         <div className="space-y-1.5"><Label htmlFor="sq-sender">Pengirim</Label><Input id="sq-sender" maxLength={150} value={h.sender_name} onChange={set('sender_name')} /></div>
