@@ -3,22 +3,38 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Employee;
+use App\Models\Item;
 use App\Models\ItemRequest;
+use App\Models\ItemRequestApproval;
 use App\Models\ItemRequestFulfillment;
 use App\Models\ItemRequestLine;
+use App\Models\Npbg;
+use App\Models\SalesOrder;
 use App\Models\TrackingPhoto;
+use App\Models\User;
 use App\Services\ItemRecommender;
 use App\Services\ItemRequestApprovalService;
 use App\Services\ItemRequestFulfillmentService;
 use App\Services\ItemRequestProxyService;
 use App\Services\ItemRequestService;
+use App\Services\PpbApprovalService;
+use App\Services\SalesOrderService;
+use App\Services\SerialStock;
+use App\Services\UomConverter;
+use App\Support\ApprovalQuantities;
 use App\Support\ItemRequestForms;
+use App\Support\LooseSearch;
 use App\Support\Network\IpClassifier;
 use App\Support\RequestOrigin;
+use App\Support\RiSerials;
+use App\Support\SchemaCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -45,7 +61,7 @@ class ItemRequestController extends Controller
         $request->whenFilled('date_to', fn ($v) => $query->whereDate('created_at', '<=', $v));
         $request->whenFilled('form_type', fn ($v) => $query->where('form_type', strtoupper((string) $v)));
         $request->whenFilled('urgency', fn ($v) => $query->where('urgency', strtoupper((string) $v)));
-        foreach (\App\Support\LooseSearch::words($request->string('search')->value()) as $s) {
+        foreach (LooseSearch::words($request->string('search')->value()) as $s) {
             $query->where(fn ($q) => $q->where('number', 'like', "%{$s}%")->orWhere('requester_name', 'like', "%{$s}%")
                 ->orWhere('divisi', 'like', "%{$s}%")->orWhere('form_detail', 'like', "%{$s}%")
                 ->orWhereHas('lines', fn ($l) => $l->where('deskripsi_barang', 'like', "%{$s}%")->orWhere('deskripsi_peminta', 'like', "%{$s}%")->orWhere('kode_barang', 'like', "%{$s}%")));
@@ -133,20 +149,20 @@ class ItemRequestController extends Controller
                 $issued[$fl->item_request_line_id]['docs'][$f->no_npbg] = ['no' => $f->no_npbg, 'npbg_id' => $fl->npbg_id, 'handed' => $f->status === 'DISERAHKAN'];
             }
         }
-        $buying = \Illuminate\Support\Facades\DB::table('ppb_draft_lines as dl')->join('ppb_drafts as d', 'd.id', '=', 'dl.ppb_draft_id')
+        $buying = DB::table('ppb_draft_lines as dl')->join('ppb_drafts as d', 'd.id', '=', 'dl.ppb_draft_id')
             ->whereIn('dl.item_request_line_id', $itemRequest->lines->pluck('id'))->where('d.status', '!=', 'DIBATALKAN')
             ->get(['dl.item_request_line_id', 'dl.qty', 'dl.ppb_id', 'd.id as draft_id', 'd.number'])->groupBy('item_request_line_id');
-        $ppbApproval = \App\Services\PpbApprovalService::statusFor($itemRequest->lines->pluck('ppb.no_ppb')->filter());
+        $ppbApproval = PpbApprovalService::statusFor($itemRequest->lines->pluck('ppb.no_ppb')->filter());
         $purchase = function (ItemRequestLine $l) use ($buying, $ppbApproval) {
             $rows = $buying->get($l->id);
             if (! $rows) {
                 return null;
             }
             $qty = round((float) $rows->sum('qty'), 2);
-            $po = $l->ppb_id ? \Illuminate\Support\Facades\DB::table('purchase_order_items as i')->join('purchase_orders as o', 'o.id', '=', 'i.purchase_order_id')
+            $po = $l->ppb_id ? DB::table('purchase_order_items as i')->join('purchase_orders as o', 'o.id', '=', 'i.purchase_order_id')
                 ->where('i.approved_ppb_id', $l->ppb_id)
                 // "Menunggu PO" is not a PO yet
-                ->whereNotIn('o.status', ['CANCELLED', \App\Services\PpbApprovalService::WAITING])->orderByDesc('o.id')->first(['o.id', 'o.number', 'o.status', 'i.qty', 'i.qty_received']) : null;
+                ->whereNotIn('o.status', ['CANCELLED', PpbApprovalService::WAITING])->orderByDesc('o.id')->first(['o.id', 'o.number', 'o.status', 'i.qty', 'i.qty_received']) : null;
             $stage = match (true) {
                 $po && (float) $po->qty_received >= (float) $po->qty - 0.0001 => 'Diterima (RI)',
                 $po && (float) $po->qty_received > 0 => 'Diterima sebagian (RI)',
@@ -162,6 +178,8 @@ class ItemRequestController extends Controller
         };
 
         $lineImages = ItemRequestService::lineImages($itemRequest->lines->pluck('id'));
+        $origin = RequestOrigin::of($itemRequest);
+        $freeSale = $origin ? ItemRequestService::freeSaleLines($itemRequest->lines->pluck('id')->all()) : [];
 
         return response()->json(['data' => $this->present($itemRequest) + [
             // the requester's images, shown from the request to its end
@@ -211,6 +229,8 @@ class ItemRequestController extends Controller
             'lines' => $itemRequest->lines->map(fn (ItemRequestLine $l) => [
                 // the images of this item (beside its name)
                 'images' => $lineImages[$l->id] ?? [],
+                // the item follows the origin document (not swapped here); a Sales Order line typed freely is picked here
+                'item_fixed' => $origin !== null && $l->item_id !== null && ! in_array($l->id, $freeSale, true),
                 'id' => $l->id, 'item_id' => $l->item_id, 'kode_barang' => $l->kode_barang, 'deskripsi_barang' => $l->deskripsi_barang,
                 // what the requester typed (the name above is Master Produk's once matched)
                 'deskripsi_peminta' => $l->deskripsi_peminta,
@@ -222,7 +242,7 @@ class ItemRequestController extends Controller
                 // approved (official need) → handed over → what is left; closed with a reason
                 'approved_qty' => $l->approved_qty, 'fulfilled_qty' => (float) $l->fulfilled_qty, 'remaining' => $l->remaining(),
                 // serials picked while verifying (an item with serial numbers)
-                'serials' => \App\Support\RiSerials::split($l->serials ?? null),
+                'serials' => RiSerials::split($l->serials ?? null),
                 'closed_at' => $l->closed_at, 'closed_reason' => $l->closed_reason,
                 'line_status' => $s = ItemRequestFulfillmentService::lineStatus($l, $itemRequest, $preparedLines, false),
                 'line_status_label' => ItemRequestFulfillmentService::lineLabel($l, $itemRequest, $s),
@@ -254,18 +274,18 @@ class ItemRequestController extends Controller
     /** @return array{so_id:int, number:string, customer:?string, address:?string, method:?string, method_text:?string, note:?string}|null */
     private function saleDelivery(ItemRequest $r): ?array
     {
-        if (! \App\Support\SchemaCache::hasTable('warehouse_gate_links')) {
+        if (! SchemaCache::hasTable('warehouse_gate_links')) {
             return null;
         }
-        $soId = \Illuminate\Support\Facades\DB::table('warehouse_gate_links')->where(['owner_type' => \App\Services\SalesOrderService::OWNER, 'item_request_id' => $r->id])->value('owner_id');
-        $so = $soId ? \App\Models\SalesOrder::find($soId) : null;
+        $soId = DB::table('warehouse_gate_links')->where(['owner_type' => SalesOrderService::OWNER, 'item_request_id' => $r->id])->value('owner_id');
+        $so = $soId ? SalesOrder::find($soId) : null;
         if (! $so) {
             return null;
         }
-        $ready = \App\Services\SalesOrderService::deliveryMethodReady();
+        $ready = SalesOrderService::deliveryMethodReady();
 
         return ['so_id' => $so->id, 'number' => $so->number, 'customer' => $so->customer_name, 'address' => $so->delivery_address,
-            'method' => $ready ? $so->delivery_method : null, 'method_text' => $ready ? \App\Services\SalesOrderService::deliveryText($so->delivery_method, null) : null,
+            'method' => $ready ? $so->delivery_method : null, 'method_text' => $ready ? SalesOrderService::deliveryText($so->delivery_method, null) : null,
             'note' => $ready ? $so->delivery_note : null];
     }
 
@@ -276,8 +296,8 @@ class ItemRequestController extends Controller
         }
         $asked = mb_strtoupper(trim((string) ($l->requested_unit ?? $l->satuan ?? '')));
         $ids = collect($recs)->pluck('id')->push($l->item_id)->filter()->unique()->values();
-        $items = $asked === '' || $ids->isEmpty() ? collect() : \App\Models\Item::with('unit:id,code')->whereIn('id', $ids)->get()->keyBy('id');
-        $uom = app(\App\Services\UomConverter::class);
+        $items = $asked === '' || $ids->isEmpty() ? collect() : Item::with('unit:id,code')->whereIn('id', $ids)->get()->keyBy('id');
+        $uom = app(UomConverter::class);
         $ratio = function (?int $itemId) use ($items, $asked, $uom, $l): array {
             $item = $itemId ? $items->get($itemId) : null;
             if (! $item || $asked === '' || ! $item->unit?->code || $item->unit->code === $asked) {
@@ -287,7 +307,7 @@ class ItemRequestController extends Controller
                 $snap = $uom->snapshot($item, $asked, $l->requestedText(), 'unit');
 
                 return [$snap['known'] ? (float) $snap['unit_ratio'] : 1.0, $snap['known'] ? null : "{$asked} is not in the UOM master: counted as written"];
-            } catch (\Illuminate\Validation\ValidationException) {
+            } catch (ValidationException) {
                 return [null, "No ratio for {$asked} on {$item->code} yet: set it in UOM, Per item tab."];
             }
         };
@@ -405,10 +425,10 @@ class ItemRequestController extends Controller
             abort(422, 'Barang ini sudah diverifikasi.');
         }
         // asked by a document (a Sales / production order): its item is not swapped
-        if (($origin = RequestOrigin::of($itemRequest)) && $line->item_id && (int) $line->item_id !== (int) $data['item_id']) {
+        if (($origin = RequestOrigin::of($itemRequest)) && ItemRequestService::itemFixed($origin, $line) && (int) $line->item_id !== (int) $data['item_id']) {
             abort(422, ItemRequestService::fixedItem($origin, $line));
         }
-        $item = \App\Models\Item::with('unit:id,code')->findOrFail($data['item_id']);
+        $item = Item::with('unit:id,code')->findOrFail($data['item_id']);
         abort_unless($item->is_active, 422, "{$item->description} nonaktif di Master Produk, aktifkan atau pilih barang lain.");
         $line->matchTo($item)->save();
 
@@ -458,10 +478,10 @@ class ItemRequestController extends Controller
             $sn = $this->serialInfo($r->lines->pluck('kode_barang'), $open->flatMap(fn ($f) => $f->lines->pluck('npbg_id')));
 
             return $open->map(fn (ItemRequestFulfillment $f) => ['id' => $f->id, 'seq' => $f->seq, 'status' => $f->status, 'no_npbg' => $f->no_npbg,
-                    'lines' => $f->lines->map(fn ($fl) => ['id' => $fl->id, 'line_id' => $fl->item_request_line_id, 'deskripsi' => $names[$fl->item_request_line_id][0] ?? null,
-                        'satuan' => $names[$fl->item_request_line_id][1] ?? null, 'qty' => (float) $fl->qty, 'handed_qty' => null, 'npbg_id' => $fl->npbg_id]
-                        + $this->serialFields($names[$fl->item_request_line_id][2] ?? null, $fl->npbg_id, $sn, $fl->item_request_line_id, (float) $fl->qty))->values()->all(),
-                ])->all();
+                'lines' => $f->lines->map(fn ($fl) => ['id' => $fl->id, 'line_id' => $fl->item_request_line_id, 'deskripsi' => $names[$fl->item_request_line_id][0] ?? null,
+                    'satuan' => $names[$fl->item_request_line_id][1] ?? null, 'qty' => (float) $fl->qty, 'handed_qty' => null, 'npbg_id' => $fl->npbg_id]
+                    + $this->serialFields($names[$fl->item_request_line_id][2] ?? null, $fl->npbg_id, $sn, $fl->item_request_line_id, (float) $fl->qty))->values()->all(),
+            ])->all();
         };
         // live stock of their items: the approver sees what the stock can give (NPBG) and what must be bought (PPB)
         $stock = ItemRequestFulfillmentService::availableMany($rows->flatMap(fn ($r) => $r->lines->pluck('item_id')));
@@ -480,8 +500,8 @@ class ItemRequestController extends Controller
                     // as asked (1 DUS), shown beside the name up to the approval
                     'requested_qty' => $l->requested_qty === null ? null : (float) $l->requested_qty, 'requested_unit' => $l->requested_unit,
                     'approved_qty' => $l->approved_qty, 'fulfilled_qty' => (float) $l->fulfilled_qty, 'remaining' => $l->remaining(),
-                // serials picked while verifying (an item with serial numbers)
-                'serials' => \App\Support\RiSerials::split($l->serials ?? null),
+                    // serials picked while verifying (an item with serial numbers)
+                    'serials' => RiSerials::split($l->serials ?? null),
                     'item_id' => $l->item_id, 'available' => $l->item_id && array_key_exists($l->item_id, $stock) ? $stock[$l->item_id] : null,
                     'on_hand' => $l->item_id && array_key_exists($l->item_id, $onHand) ? $onHand[$l->item_id] : null,
                 ]),
@@ -526,7 +546,7 @@ class ItemRequestController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
         ]);
         // quantities are revised by admin gudang (RETURN), never by the approver
-        \App\Support\ApprovalQuantities::refuseFromApprover($request->input('quantities'));
+        ApprovalQuantities::refuseFromApprover($request->input('quantities'));
         $this->approvals->decide($itemRequest, $request->user(), $data['action'], $data['note'] ?? null, []);
 
         return $this->show($request, $itemRequest->refresh());
@@ -559,8 +579,8 @@ class ItemRequestController extends Controller
         $ids = collect($npbgIds)->filter()->unique()->values();
 
         return [
-            'managed' => array_flip(\App\Services\SerialStock::managedCodes($codes)),
-            'serials' => $ids->isEmpty() ? collect() : \App\Models\Npbg::whereIn('id', $ids)->whereNotNull('no_seri')->pluck('no_seri', 'id'),
+            'managed' => array_flip(SerialStock::managedCodes($codes)),
+            'serials' => $ids->isEmpty() ? collect() : Npbg::whereIn('id', $ids)->whereNotNull('no_seri')->pluck('no_seri', 'id'),
         ];
     }
 
@@ -568,7 +588,7 @@ class ItemRequestController extends Controller
     private function serialFields(?string $code, ?int $npbgId, array $sn, ?int $lineId = null, float $qty = 0): array
     {
         $managed = $code !== null && isset($sn['managed'][$code]);
-        $serials = $npbgId ? \App\Support\RiSerials::split($sn['serials'][$npbgId] ?? null) : [];
+        $serials = $npbgId ? RiSerials::split($sn['serials'][$npbgId] ?? null) : [];
         // nothing on the NPBG yet: the serials admin gudang picked while verifying
         if ($managed && $serials === [] && $lineId) {
             $serials = array_slice(ItemRequestFulfillmentService::heldFor($lineId, $npbgId), 0, max(0, (int) $qty));
@@ -728,7 +748,7 @@ class ItemRequestController extends Controller
     public function requesters(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q', ''));
-        $rows = \App\Models\Employee::with('department:id,name')->where('is_active', true)
+        $rows = Employee::with('department:id,name')->where('is_active', true)
             ->when($q !== '', fn ($w) => $w->where('name', 'like', "%{$q}%"))->orderBy('name')->limit(20)->get();
 
         return response()->json(['data' => $rows->map(fn ($e) => [
@@ -741,11 +761,11 @@ class ItemRequestController extends Controller
     private function onBehalf(array $who): array
     {
         if (empty($who['employee_id']) && trim((string) ($who['name'] ?? '')) === '') {
-            throw \Illuminate\Validation\ValidationException::withMessages(['on_behalf.name' => 'Pilih pekerja dari Data Pekerja atau tulis nama peminta.']);
+            throw ValidationException::withMessages(['on_behalf.name' => 'Pilih pekerja dari Data Pekerja atau tulis nama peminta.']);
         }
         if (! empty($who['employee_id'])) {
-            $e = \App\Models\Employee::with('department:id,name')->findOrFail((int) $who['employee_id']);
-            $userId = $e->user_id ?: \App\Models\User::where('employee_id', $e->id)->value('id');
+            $e = Employee::with('department:id,name')->findOrFail((int) $who['employee_id']);
+            $userId = $e->user_id ?: User::where('employee_id', $e->id)->value('id');
 
             return ['user_id' => $userId ? (int) $userId : null, 'name' => $e->name, 'contact' => $e->phone_wa ?: $e->phone_office, 'divisi' => $e->department?->name];
         }
@@ -765,7 +785,7 @@ class ItemRequestController extends Controller
         return TrackingPhoto::where(['entity' => $entity, 'entity_id' => $id, 'slot' => $slot])->exists();
     }
 
-    private function step(\App\Models\ItemRequestApproval $a): array
+    private function step(ItemRequestApproval $a): array
     {
         return [
             'stage' => $a->stage, 'action' => $a->action, 'note' => $a->note, 'user_name' => $a->user_name,
@@ -783,10 +803,10 @@ class ItemRequestController extends Controller
             return "{$origin['label']} {$origin['number']}";
         }
         if ($r->entered_by && (int) $r->entered_by !== (int) $r->requester_id) {
-            return 'Made by '.(\App\Models\User::whereKey($r->entered_by)->value('name') ?? 'warehouse admin').' for the requester';
+            return 'Made by '.(User::whereKey($r->entered_by)->value('name') ?? 'warehouse admin').' for the requester';
         }
         if ($r->source === 'LINK') {
-            $link = $r->link_id ? \Illuminate\Support\Facades\DB::table('item_request_links')->where('id', $r->link_id)->value('label') : null;
+            $link = $r->link_id ? DB::table('item_request_links')->where('id', $r->link_id)->value('label') : null;
 
             return 'Form link'.($link ? " · {$link}" : '');
         }
@@ -801,7 +821,7 @@ class ItemRequestController extends Controller
             'form_type' => $r->form_type, 'form_label' => ItemRequestForms::label($r->form_type), 'urgency' => $r->urgency,
             'form_detail' => $r->form_detail, 'form_detail_label' => ItemRequestForms::describe($r->form_type ?? 'UMUM')['detail_label'],
             'requester_id' => $r->requester_id, 'requester_name' => $r->requester_name, 'requester_contact' => $r->requester_contact,
-            'entered_by_name' => $r->entered_by ? \App\Models\User::whereKey($r->entered_by)->value('name') : null,
+            'entered_by_name' => $r->entered_by ? User::whereKey($r->entered_by)->value('name') : null,
             'source_label' => self::sourceLabel($r),
             // the document it was made for (a Sales / Manufacturing / Disassembly Order); null = the requester's own
             'origin' => RequestOrigin::of($r),

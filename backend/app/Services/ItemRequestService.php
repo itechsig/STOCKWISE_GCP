@@ -5,13 +5,18 @@ namespace App\Services;
 use App\Models\Item;
 use App\Models\ItemRequest;
 use App\Models\ItemRequestLine;
+use App\Models\TrackingPhoto;
 use App\Models\User;
 use App\Services\Notifications\NotificationDispatcher;
+use App\Services\Tracking\TrackingPhotoService;
 use App\Support\ItemRequestForms;
 use App\Support\Network\IpClassifier;
 use App\Support\RequestOrigin;
+use App\Support\RiSerials;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -89,7 +94,7 @@ class ItemRequestService
      */
     private function holdSerials(ItemRequestLine $line, Item $item, ItemRequest $request, array $picked, string $field, array &$taken): void
     {
-        if (! \Illuminate\Support\Facades\Schema::hasColumn('item_request_lines', 'serials')) {
+        if (! Schema::hasColumn('item_request_lines', 'serials')) {
             return;
         }
         if (! $item->manage_sn) {
@@ -116,7 +121,7 @@ class ItemRequestService
             }
             $taken[SerialStock::key($sn)] = true;
         }
-        $line->serials = \App\Support\RiSerials::join($list);
+        $line->serials = RiSerials::join($list);
     }
 
     /** The unit a line is verified in: the correction given, else what was asked. */
@@ -145,7 +150,7 @@ class ItemRequestService
         }
         $items = Item::with('unit:id,code')->whereIn('id', array_map(fn ($p) => (int) $p['item_id'], $picks))->get()->keyBy('id');
         $rest = (float) $line->qty - $total; // asked but not given: stays on the first line's request
-        $images = \App\Models\TrackingPhoto::where(['entity' => self::LINE_IMAGE_ENTITY, 'entity_id' => $line->id])->get();
+        $images = TrackingPhoto::where(['entity' => self::LINE_IMAGE_ENTITY, 'entity_id' => $line->id])->get();
         foreach (array_values($picks) as $i => $p) {
             $item = $items->get((int) $p['item_id']);
             if (! $item->is_active) {
@@ -164,8 +169,8 @@ class ItemRequestService
             if ($i > 0) {
                 foreach ($images as $img) {
                     $path = preg_replace('/(\.[a-z0-9]+)?$/i', "-{$target->id}$1", $img->path, 1);
-                    if (\Illuminate\Support\Facades\Storage::disk('local')->exists($img->path)) {
-                        \Illuminate\Support\Facades\Storage::disk('local')->copy($img->path, $path);
+                    if (Storage::disk('local')->exists($img->path)) {
+                        Storage::disk('local')->copy($img->path, $path);
                         $img->replicate()->fill(['entity_id' => $target->id, 'path' => $path])->save();
                     }
                 }
@@ -181,20 +186,20 @@ class ItemRequestService
     {
         $ids = collect($lineIds)->filter()->values();
 
-        return $ids->isEmpty() ? [] : \App\Models\TrackingPhoto::where('entity', self::LINE_IMAGE_ENTITY)->whereIn('entity_id', $ids)
+        return $ids->isEmpty() ? [] : TrackingPhoto::where('entity', self::LINE_IMAGE_ENTITY)->whereIn('entity_id', $ids)
             ->orderBy('slot')->get(['entity_id', 'slot'])->groupBy('entity_id')->map(fn ($g) => $g->pluck('slot')->values()->all())->all();
     }
 
     /** @return list<string> the image slots of a request */
     public static function images(int $id): array
     {
-        return \App\Models\TrackingPhoto::where(['entity' => self::IMAGE_ENTITY, 'entity_id' => $id])->orderBy('slot')->pluck('slot')->values()->all();
+        return TrackingPhoto::where(['entity' => self::IMAGE_ENTITY, 'entity_id' => $id])->orderBy('slot')->pluck('slot')->values()->all();
     }
 
     /** The requester's images (data URLs, max 3) on the request. */
     private function storeImages(ItemRequest $request, array $images, ?int $userId): void
     {
-        $files = app(\App\Services\Tracking\TrackingPhotoService::class);
+        $files = app(TrackingPhotoService::class);
         foreach (array_slice(array_values($images), 0, self::MAX_IMAGES) as $i => $image) {
             $files->putDataUrl(self::IMAGE_ENTITY, $request->id, 'img'.($i + 1), $image, "gambar-{$request->number}-".($i + 1), $userId);
         }
@@ -237,7 +242,7 @@ class ItemRequestService
                     'note' => $line['note'] ?? null,
                 ]);
                 // the images of this item, beside its name from the request to its end
-                $files = app(\App\Services\Tracking\TrackingPhotoService::class);
+                $files = app(TrackingPhotoService::class);
                 foreach (array_slice(array_values($line['images'] ?? []), 0, self::MAX_IMAGES) as $i => $image) {
                     $files->putDataUrl(self::LINE_IMAGE_ENTITY, $made->id, 'img'.($i + 1), $image, "gambar-{$request->number}-{$made->id}-".($i + 1), $requester['id'] ?? null);
                 }
@@ -261,7 +266,7 @@ class ItemRequestService
      * Admin gudang verifies the open lines and sends the request to approval.
      *
      * @param  array<int, array{item_id?:?int, qty?:float|string|null}>  $lines  line id => master item (null = new item, keep the
-     *         requester's words) and the quantity proposed (≤ asked; default as asked)
+     *                                                                           requester's words) and the quantity proposed (≤ asked; default as asked)
      * @param  array{pelanggan?:?string,tipe_npbg?:?string}  $npbg  header of the NPBG(s) made later
      */
     public function process(ItemRequest $request, User $admin, array $lines, array $npbg, ?string $note = null): ItemRequest
@@ -291,7 +296,7 @@ class ItemRequestService
             foreach ($open as $id => $line) {
                 $in = $lines[$id] ?? [];
                 // asked by a document (a Sales / production order): that item and unit, the warehouse does not swap them
-                if ($origin && $line->item_id) {
+                if (self::itemFixed($origin, $line)) {
                     $picked = array_map(fn ($p) => (int) ($p['item_id'] ?? 0), ! empty($in['items']) ? $in['items'] : [['item_id' => $in['item_id'] ?? $line->item_id]]);
                     if (array_diff(array_filter($picked), [(int) $line->item_id]) !== []) {
                         throw ValidationException::withMessages(["lines.{$id}.item_id" => self::fixedItem($origin, $line)]);
@@ -359,6 +364,34 @@ class ItemRequestService
     }
 
     /** Why the item of a line cannot be swapped. */
+    /**
+     * The item of a line asked by a document (Sales / production order) is that document's and is not swapped,
+     * except a Sales Order line typed freely: there admin gudang picks the item (and may change the pick) until
+     * the verification writes it to the Sales Order.
+     */
+    public static function itemFixed(?array $origin, ItemRequestLine $line): bool
+    {
+        if (! $origin || ! $line->item_id) {
+            return false;
+        }
+
+        return ! (($origin['type'] ?? null) === RequestOrigin::SO && in_array($line->id, self::freeSaleLines([$line->id]), true));
+    }
+
+    /**
+     * @param  int[]  $lineIds
+     * @return int[] the lines a Sales Order typed freely and whose item is not written to the order yet
+     */
+    public static function freeSaleLines(array $lineIds): array
+    {
+        if (! $lineIds || ! SalesOrderService::freeLinesReady()) {
+            return [];
+        }
+
+        return DB::table('sales_order_lines')->whereIn('item_request_line_id', $lineIds)->whereNull('item_id')
+            ->pluck('item_request_line_id')->map(fn ($v) => (int) $v)->all();
+    }
+
     public static function fixedItem(array $origin, ItemRequestLine $line): string
     {
         return "{$line->requestedText()} ({$line->kode_barang}) mengikuti {$origin['label']} {$origin['number']}, barangnya tidak bisa diganti. Kalau barangnya salah, perbaiki di {$origin['label']}-nya.";

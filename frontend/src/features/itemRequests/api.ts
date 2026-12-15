@@ -98,6 +98,8 @@ export interface StockRecommendation {
 }
 
 export interface ItemRequestLine {
+  /** the item follows the origin document (Sales / production order) and is not swapped; a Sales Order line typed freely is picked by the warehouse */
+  item_fixed?: boolean
   id: number
   /** images of this item (img1..img3), shown beside its name */
   images?: string[]

@@ -132,7 +132,8 @@ function OpenLine({ line, requestId, origin, choice, onChange, onPatch, onPick, 
   const addExtra = (r: StockRecommendation) => setExtras((xs) => (xs.some((x) => x.id === r.id) ? xs : [r, ...xs]))
   const [searching, setSearching] = useState(false)
   const [adding, setAdding] = useState(false)
-  const fixed = !!origin && !!saved
+  // the origin document decides the item (a Sales Order line typed freely is picked here, and may be changed)
+  const fixed = line.item_fixed ?? (!!origin && !!saved)
   // the items ticked first (a searched one too), then the recommendations: what is picked is always in view
   const pool = [...choice.items, ...extras, ...line.recommendations].filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i)
     .map((r) => line.recommendations.find((x) => x.id === r.id) ?? extras.find((x) => x.id === r.id) ?? r)

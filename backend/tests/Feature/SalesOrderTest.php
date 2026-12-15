@@ -309,6 +309,13 @@ class SalesOrderTest extends TestCase
         $free = $lines->firstWhere('item_id', null);
         $this->assertSame('buku tulis tebal', $free['deskripsi_barang']);
         $pen = $lines->firstWhere('item_id', $this->pen->id)['id'];
+        // the order's own item is fixed; the one typed freely is the warehouse's pick, and a pick may be changed
+        $this->assertSame([true, false], [$lines->firstWhere('id', $pen)['item_fixed'], $free['item_fixed']]);
+        $match = fn (int $lineId, int $itemId) => $this->putJson("/api/item-requests/{$ir['id']}/lines/{$lineId}/match", ['item_id' => $itemId]);
+        $match($free['id'], $this->pen->id)->assertOk();
+        $this->assertFalse(collect($this->getJson("/api/item-requests/{$ir['id']}")->json('data.lines'))->firstWhere('id', $free['id'])['item_fixed']);
+        $match($free['id'], $this->book->id)->assertOk();
+        $match($pen, $this->book->id)->assertStatus(422);
         $process = fn (array $l) => $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => [$pen => ['item_id' => $this->pen->id], $free['id'] => $l]]);
         // one item of the order is one item of the master
         $process(['items' => [['item_id' => $this->book->id, 'qty' => 2], ['item_id' => $this->pen->id, 'qty' => 1]]])->assertStatus(422);
