@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileSignature, Loader2 } from 'lucide-react'
+import { CheckCircle2, FileDown, Loader2, Printer } from 'lucide-react'
+import logoUrl from '@/assets/logo.png'
+import { exportElementToPdf } from '@/lib/exportDashboardPdf'
 import { api, apiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,8 +15,10 @@ interface PublicQuotation {
   payment_terms?: string | null; delivery_terms?: string | null; delivery_address?: string | null; delivery?: string | null; notes?: string | null
   ppn_rate?: number; subtotal?: number; ppn_amount?: number; total?: number
   lines?: { description: string | null; code: string | null; qty: number; unit: string | null; price: number; discount_pct: number; line_total: number; note: string | null }[]
+  company?: Company
   response?: { value: 'ACCEPTED' | 'CHANGES' | 'DECLINED'; name: string | null; at: string | null } | null
 }
+type Company = { name: string | null; address: string | null; phone: string | null; email: string | null; website: string | null }
 const rp = (n?: number) => 'Rp ' + (n ?? 0).toLocaleString('id-ID')
 const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-')
 const STATE: Record<State, string> = {
@@ -23,6 +27,22 @@ const STATE: Record<State, string> = {
   CANCELLED: 'This quotation was withdrawn.', PENDING: 'This quotation is not ready yet.',
 }
 const ANSWER = { ACCEPTED: 'Accepted', CHANGES: 'Changes requested', DECLINED: 'Declined' }
+
+/** The company's letterhead (kop surat): logo, name, contact lines, a double blue rule under it. */
+function Letterhead({ company }: { company?: Company }) {
+  const name = company?.name ?? 'PT SURYA INTI GAS'
+  const contact = [company?.phone && `Telp. ${company.phone}`, company?.email, company?.website].filter(Boolean).join('  ·  ')
+  return (
+    <div className="flex items-center gap-4 border-b-4 border-double border-[#1e3a8a] pb-3 [print-color-adjust:exact]">
+      <img src={logoUrl} alt="" className="size-16 shrink-0 sm:size-20" />
+      <div className="min-w-0">
+        <div className="text-xl font-bold tracking-wide text-[#1e3a8a] sm:text-2xl">{name}</div>
+        {company?.address && <div className="text-xs text-slate-600 sm:text-sm">{company.address}</div>}
+        {contact && <div className="text-xs text-slate-600 sm:text-sm">{contact}</div>}
+      </div>
+    </div>
+  )
+}
 
 /** /quotation/:token — the customer's view of a quotation (no account). Answering never creates an order. */
 export function PublicQuotationPage() {
@@ -36,6 +56,15 @@ export function PublicQuotationPage() {
   const [files, setFiles] = useState<File[]>([])
   const [website, setWebsite] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const sheet = useRef<HTMLDivElement>(null)
+  const [saving, setSaving] = useState(false)
+  const downloadPdf = async () => {
+    if (!sheet.current || !data) return
+    setSaving(true)
+    try {
+      await exportElementToPdf(sheet.current, { title: 'Sales Quotation', subtitle: data.number, filename: `Sales Quotation ${data.number.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`, cover: false, jpeg: true })
+    } finally { setSaving(false) }
+  }
   const respond = useMutation({
     mutationFn: async () => {
       const form = new FormData()
@@ -58,44 +87,83 @@ export function PublicQuotationPage() {
   }
 
   return (
-    <div className="min-h-screen bg-muted/30 px-4 py-8">
+    <div className="min-h-screen bg-muted/30 px-4 py-8 print:bg-white print:p-0">
+      {/* printing: one clean A4 sheet, only the quotation */}
+      <style>{'@page { size: A4; margin: 12mm }'}</style>
       <div className="mx-auto max-w-3xl space-y-4">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground"><FileSignature className="size-5" /> Sales Quotation</div>
         {isLoading && <div className="flex justify-center py-24"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>}
         {isError && <div className="rounded-lg border bg-card p-8 text-center text-sm">{apiErrorMessage(error)}</div>}
         {data && (
-          <div className="space-y-4 rounded-lg border bg-card p-5 shadow-sm">
-            <div className="flex flex-wrap items-end justify-between gap-2 border-b pb-3">
-              <div><h1 className="font-mono text-xl font-semibold">{data.number}</h1><div className="text-sm text-muted-foreground">For {data.customer_name}</div></div>
-              {data.valid_until && <div className="text-right text-sm"><div className="text-muted-foreground">Valid until</div><div className="font-medium">{day(data.valid_until)}</div></div>}
+          <>
+          <div className="flex flex-wrap items-center justify-end gap-2 print:hidden">
+            <Button variant="outline" size="sm" disabled={saving} onClick={() => void downloadPdf()}>
+              {saving ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />} Download PDF
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="size-4" /> Print</Button>
+          </div>
+          {STATE[data.state] && <p className="rounded-md border bg-card px-3 py-2 text-sm print:hidden">{STATE[data.state]}{data.response ? ` (${ANSWER[data.response.value]} by ${data.response.name ?? '-'})` : ''}</p>}
+          <div className="rounded-lg border bg-card shadow-sm print:border-0 print:shadow-none">
+          <div ref={sheet} className="space-y-5 bg-white p-6 text-slate-900 sm:p-8 print:p-0">
+            <Letterhead company={data.company} />
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="text-xs uppercase tracking-wider text-slate-500">To</div>
+                <div className="text-base font-semibold">{data.customer_name}</div>
+                {data.delivery_address && <div className="max-w-xs whitespace-pre-wrap text-sm text-slate-600">{data.delivery_address}</div>}
+              </div>
+              <div className="text-right">
+                <div className="text-lg font-bold tracking-wide text-[#1e3a8a] [print-color-adjust:exact]">SALES QUOTATION</div>
+                <table className="ml-auto mt-1 text-sm">
+                  <tbody>
+                    <tr><td className="pr-3 text-left text-slate-500">Number</td><td className="font-mono font-medium">{data.number}</td></tr>
+                    {data.quotation_date && <tr><td className="pr-3 text-left text-slate-500">Date</td><td>{day(data.quotation_date)}</td></tr>}
+                    {data.valid_until && <tr><td className="pr-3 text-left text-slate-500">Valid until</td><td>{day(data.valid_until)}</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            {STATE[data.state] && <p className="rounded-md bg-muted px-3 py-2 text-sm">{STATE[data.state]}{data.response ? ` (${ANSWER[data.response.value]} by ${data.response.name ?? '-'})` : ''}</p>}
             {data.lines && (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2">Description</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Price</th><th className="py-2 text-right">Disc.</th><th className="py-2 text-right">Amount</th></tr></thead>
+                  <thead className="bg-[#1e3a8a] text-left text-xs [print-color-adjust:exact]"><tr className="[&>th]:font-semibold [&>th]:!text-white">
+                    <th className="px-2 py-2 text-center">No</th><th className="px-2 py-2">Description</th><th className="px-2 py-2 text-right">Qty</th>
+                    <th className="px-2 py-2 text-right">Price</th><th className="px-2 py-2 text-right">Disc.</th><th className="px-2 py-2 text-right">Amount</th></tr></thead>
                   <tbody>{data.lines.map((l, i) => (
-                    <tr key={i} className="border-t"><td className="py-2">{l.description}{l.note && <div className="text-xs text-muted-foreground">{l.note}</div>}</td>
-                      <td className="whitespace-nowrap py-2 text-right tabular-nums">{l.qty.toLocaleString('id-ID')} {l.unit}</td><td className="whitespace-nowrap py-2 text-right tabular-nums">{rp(l.price)}</td>
-                      <td className="py-2 text-right tabular-nums">{l.discount_pct ? `${l.discount_pct}%` : ''}</td><td className="whitespace-nowrap py-2 text-right tabular-nums">{rp(l.line_total)}</td></tr>
+                    <tr key={i} className="border-b border-slate-200 align-top">
+                      <td className="px-2 py-2 text-center tabular-nums text-slate-500">{i + 1}</td>
+                      <td className="px-2 py-2">{l.description}{l.note && <div className="text-xs text-slate-500">{l.note}</div>}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{l.qty.toLocaleString('id-ID')} {l.unit}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{rp(l.price)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{l.discount_pct ? `${l.discount_pct}%` : ''}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{rp(l.line_total)}</td></tr>
                   ))}</tbody>
-                  <tfoot className="border-t text-right">
-                    <tr><td colSpan={4} className="pt-2 text-muted-foreground">Subtotal</td><td className="pt-2 tabular-nums">{rp(data.subtotal)}</td></tr>
-                    <tr><td colSpan={4} className="text-muted-foreground">{data.ppn_rate ? `PPN ${data.ppn_rate}%` : 'No PPN'}</td><td className="tabular-nums">{rp(data.ppn_amount)}</td></tr>
-                    <tr className="font-semibold"><td colSpan={4} className="pb-2">Total</td><td className="pb-2 tabular-nums">{rp(data.total)}</td></tr>
+                  <tfoot className="text-right">
+                    <tr><td colSpan={5} className="px-2 pt-3 text-slate-500">Subtotal</td><td className="px-2 pt-3 tabular-nums">{rp(data.subtotal)}</td></tr>
+                    <tr><td colSpan={5} className="px-2 text-slate-500">{data.ppn_rate ? `PPN ${data.ppn_rate}%` : 'No PPN'}</td><td className="px-2 tabular-nums">{rp(data.ppn_amount)}</td></tr>
+                    <tr><td colSpan={4} /><td colSpan={2} className="px-2 pt-1.5"><div className="h-0.5 bg-slate-800 [print-color-adjust:exact]" /></td></tr>
+                    <tr className="font-semibold"><td colSpan={5} className="px-2 pb-2 pt-1.5">Total</td><td className="px-2 pb-2 pt-1.5 tabular-nums">{rp(data.total)}</td></tr>
                   </tfoot>
                 </table>
               </div>
             )}
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              {data.payment_terms && <div><dt className="text-xs text-muted-foreground">Payment terms</dt><dd>{data.payment_terms}</dd></div>}
-              {data.delivery_terms && <div><dt className="text-xs text-muted-foreground">Delivery terms</dt><dd>{data.delivery_terms}</dd></div>}
-              {data.delivery && <div><dt className="text-xs text-muted-foreground">Delivery</dt><dd>{data.delivery}</dd></div>}
-              {data.delivery_address && <div><dt className="text-xs text-muted-foreground">Delivery address</dt><dd>{data.delivery_address}</dd></div>}
-              {data.notes && <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap">{data.notes}</dd></div>}
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              {data.payment_terms && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Payment terms</dt><dd>{data.payment_terms}</dd></div>}
+              {data.delivery_terms && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Delivery terms</dt><dd>{data.delivery_terms}</dd></div>}
+              {data.delivery && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Delivery</dt><dd>{data.delivery}</dd></div>}
+              {data.notes && <div className="sm:col-span-2"><dt className="text-xs uppercase tracking-wider text-slate-500">Notes</dt><dd className="whitespace-pre-wrap">{data.notes}</dd></div>}
             </dl>
+            {data.lines && (
+              <div className="flex justify-end pt-4 [break-inside:avoid]">
+                <div className="w-56 text-center text-sm">
+                  <div>Best regards,</div>
+                  <div className="font-semibold">{data.company?.name ?? 'PT SURYA INTI GAS'}</div>
+                  <div className="mt-16 border-t border-slate-400" />
+                </div>
+              </div>
+            )}
+          </div>
             {data.state === 'OPEN' && (
-              <div className="space-y-3 border-t pt-4">
+              <div className="space-y-3 border-t px-6 py-4 sm:px-8 print:hidden">
                 {!choice ? (
                   <div className="flex flex-wrap gap-2">
                     <Button onClick={() => setChoice('ACCEPTED')}><CheckCircle2 className="size-4" /> Accept quotation</Button>
@@ -120,6 +188,7 @@ export function PublicQuotationPage() {
               </div>
             )}
           </div>
+          </>
         )}
       </div>
     </div>

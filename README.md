@@ -226,6 +226,15 @@ VM lama (34.50.121.183) sudah tidak ada.
 PostgreSQL dipakai sejak 2026-11-30; database MySQL lama (Laragon) disimpan sebagai rollback —
 [`docs/postgresql-setup.md`](docs/postgresql-setup.md). Log: `backend/storage/logs/laravel.log`.
 
+### Rilis: server lokal + Google Cloud sekaligus
+
+```bat
+rilis "pesan perubahan"
+```
+
+Build + pasang ke server lokal, migration lokal (ditanya dulu), commit, push ke `itechsig/STOCKWISE_GCP`,
+lalu menunggu deploy Cloud Run. Pilihan dan detailnya: [`docs/deployment/TUTORIAL.md`](docs/deployment/TUTORIAL.md) §3.
+
 ### Deploy perubahan UI (server lokal)
 
 Frontend produksi disajikan Laravel dari `backend/public` (index di-rename `app.html`). Klik-ganda

@@ -33,7 +33,7 @@ class PublicQuotationController extends Controller
         }
         $latest = $this->service->latest($root);
         if (! $q) {
-            return response()->json(['data' => ['state' => 'PENDING', 'number' => $root->number, 'customer_name' => $root->customer_name]]);
+            return response()->json(['data' => ['state' => 'PENDING', 'number' => $root->number, 'customer_name' => $root->customer_name, 'company' => $this->company()]]);
         }
         $state = match (true) {
             $q->status === 'CONFIRMED' => 'CONFIRMED',
@@ -45,7 +45,7 @@ class PublicQuotationController extends Controller
         };
 
         return response()->json(['data' => [
-            'state' => $state, 'number' => $q->label(), 'customer_name' => $q->customer_name,
+            'state' => $state, 'number' => $q->label(), 'customer_name' => $q->customer_name, 'company' => $this->company(),
             'quotation_date' => $q->quotation_date?->toDateString(), 'valid_until' => $q->valid_until?->toDateString(),
             'payment_terms' => $q->payment_terms, 'delivery_terms' => $q->delivery_terms, 'delivery_address' => $q->delivery_address,
             'delivery' => SalesOrderService::deliveryText($q->delivery_method, $q->delivery_note), 'notes' => $q->notes,
@@ -54,6 +54,12 @@ class PublicQuotationController extends Controller
                 'price' => (float) $l->price, 'discount_pct' => (float) $l->discount_pct, 'line_total' => (float) $l->line_total, 'note' => $l->note])->values(),
             'response' => $q->customer_response ? ['value' => $q->customer_response, 'name' => $q->customer_response_name, 'at' => $q->customer_responded_at?->toIso8601String()] : null,
         ]]);
+    }
+
+    /** the letterhead: name, address, phone, email, website (config stockwise.company) */
+    private function company(): array
+    {
+        return array_map(fn ($v) => filled($v) ? (string) $v : null, (array) config('stockwise.company'));
     }
 
     public function respond(Request $request, string $token): JsonResponse

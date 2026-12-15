@@ -10,6 +10,9 @@ import {
   RESPONSE, SQ_ACTIVITY, SQ_STATUS, deleteSqFile, downloadSqFile, uploadSqFiles, useSq, useSqStep,
   type CustomerResponse, type SqDetail, type SqFile,
 } from '@/features/salesQuotations/api'
+import { StepsBar } from '@/components/itemRequests/RequestTimeline'
+import type { TimelineStep } from '@/features/itemRequests/api'
+import { Card } from '@/components/ui/card'
 import { deliveryText } from '@/components/sales/DeliveryMethod'
 import { fmtDate, fmtDateTime, fmtQty } from '@/features/mrp/api'
 import { NoteModal } from '@/components/mrp/OrderParts'
@@ -122,28 +125,26 @@ export function SqDecision({ sq, onDone }: { sq: SqDetail; onDone?: () => void }
   )
 }
 
-/** SQ → Director → customer / PO → Sales Order → warehouse, where this quotation is. */
+/** SQ → Director → customer / PO → Sales Order → warehouse, where this quotation is: the same stepper as an Item Request. */
 function FlowSteps({ sq }: { sq: SqDetail }) {
   const s = sq.status
   const approvedOnce = ['APPROVED', 'EXPIRED', 'CONFIRMED', 'SUPERSEDED'].includes(s)
-  const steps: { label: string; state: 'done' | 'now' | 'todo' | 'bad'; note?: string | null }[] = [
-    { label: 'Quotation', state: ['DRAFT', 'REVISION'].includes(s) ? 'now' : 'done', note: s === 'REVISION' ? 'revision required' : null },
-    { label: 'Director approval', state: s === 'WAITING' ? 'now' : s === 'REJECTED' ? 'bad' : approvedOnce ? 'done' : 'todo', note: sq.approved?.by ?? (s === 'REJECTED' ? 'rejected' : null) },
-    { label: 'Customer / PO', state: sq.po.status === 'VERIFIED' ? 'done' : sq.po.status === 'MISMATCH' || sq.customer_response?.value === 'DECLINED' ? 'bad' : s === 'APPROVED' ? 'now' : s === 'CONFIRMED' ? 'done' : 'todo',
-      note: sq.po.number ? `PO ${sq.po.number}` : sq.customer_response ? RESPONSE[sq.customer_response.value].label : null },
-    { label: 'Sales Order', state: sq.order ? (sq.order.review_required ? 'bad' : 'done') : 'todo', note: sq.order?.number ?? null },
-    { label: 'Warehouse', state: sq.order && !sq.order.review_required ? (['DONE'].includes(sq.order.status) ? 'done' : 'now') : 'todo', note: sq.order?.status === 'DONE' ? 'delivered' : null },
+  type State = TimelineStep['state']
+  const step = (key: string, label: string, state: State, at: string | null | undefined, note: string | null): TimelineStep =>
+    ({ key, label, state, at: at ?? null, by: null, note })
+  const steps: TimelineStep[] = [
+    step('quotation', 'Quotation', ['DRAFT', 'REVISION'].includes(s) ? 'current' : s === 'CANCELLED' ? 'cancelled' : 'done', sq.submitted?.at,
+      s === 'REVISION' ? 'revision required' : null),
+    step('director', 'Director approval', s === 'WAITING' ? 'current' : s === 'REJECTED' ? 'rejected' : approvedOnce ? 'done' : 'todo', sq.approved?.at,
+      sq.approved?.by ?? (s === 'REJECTED' ? 'rejected' : null)),
+    step('customer', 'Customer / PO',
+      sq.po.status === 'VERIFIED' || s === 'CONFIRMED' ? 'done' : sq.po.status === 'MISMATCH' || sq.customer_response?.value === 'DECLINED' ? 'rejected' : s === 'APPROVED' ? 'current' : 'todo',
+      sq.po.checked?.at, sq.po.number ? `PO ${sq.po.number}` : sq.customer_response ? RESPONSE[sq.customer_response.value].label : null),
+    step('order', 'Sales Order', sq.order ? (sq.order.review_required ? 'rejected' : 'done') : 'todo', sq.confirmed?.at, sq.order?.number ?? null),
+    step('warehouse', 'Warehouse', sq.order && !sq.order.review_required ? (sq.order.status === 'DONE' ? 'done' : 'current') : 'todo', null,
+      sq.order?.status === 'DONE' ? 'delivered' : null),
   ]
-  return (
-    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-      {steps.map((x, i) => (
-        <li key={x.label} className={cn('rounded-md border px-3 py-2 text-xs', x.state === 'done' && 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30', x.state === 'now' && 'border-amber-300 bg-amber-50 dark:bg-amber-950/30', x.state === 'bad' && 'border-red-300 bg-red-50 dark:bg-red-950/30')}>
-          <div className="font-medium">{i + 1}. {x.label}</div>
-          <div className="text-muted-foreground">{x.note ?? (x.state === 'done' ? 'done' : x.state === 'now' ? 'now' : x.state === 'bad' ? 'blocked' : '—')}</div>
-        </li>
-      ))}
-    </ol>
-  )
+  return <Card className="rounded-lg px-4 py-4 sm:px-5"><StepsBar steps={steps} showNote /></Card>
 }
 
 /** Sales records the customer's PO and says what it orders per line; any difference blocks the Sales Order. */

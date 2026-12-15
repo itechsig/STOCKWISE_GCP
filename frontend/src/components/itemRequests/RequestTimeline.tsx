@@ -70,8 +70,11 @@ export function TimelineBar({ steps }: { steps: TimelineStep[] }) {
   )
 }
 
-/** The same steps as a horizontal stepper (desktop page headers); falls back to the bar on phones. */
-export function StepsBar({ steps }: { steps: TimelineStep[] }) {
+/**
+ * The same steps as a horizontal stepper (desktop page headers); falls back to the bar on phones.
+ * With showNote each step's note (e.g. a PO or order number) shows under its date.
+ */
+export function StepsBar({ steps, showNote = false }: { steps: TimelineStep[]; showNote?: boolean }) {
   return (
     <>
       <div className="md:hidden"><TimelineBar steps={steps} /></div>
@@ -85,6 +88,7 @@ export function StepsBar({ steps }: { steps: TimelineStep[] }) {
               <span className={cn('mt-1.5 text-xs font-medium leading-tight', s.state === 'current' && 'text-primary', s.state === 'rejected' && 'text-red-700',
                 (s.state === 'todo' || s.state === 'skipped') && 'text-muted-foreground')}>{s.label}</span>
               {when && <span className="text-[11px] text-muted-foreground">{when}</span>}
+              {showNote && s.note && <span className={cn('text-[11px]', s.state === 'rejected' ? 'text-red-700' : 'text-muted-foreground')}>{s.note}</span>}
             </li>
           )
         })}

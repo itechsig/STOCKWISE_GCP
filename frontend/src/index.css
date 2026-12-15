@@ -175,14 +175,14 @@
 .sw-float { animation: sw-float 4.5s ease-in-out infinite; }
 .sw-turn { animation: sw-turn 36s linear infinite; }
 .sw-halo { animation: sw-halo 4.5s ease-in-out infinite; }
-/* App Launcher cursor (LauncherCursor): a soft light behind the icons, a glowing tail over them */
+/* App Launcher cursor (LauncherCursor): a soft light and a short trail of bubbles, both behind the icons */
 .sw-cursor-spot { position: fixed; inset: 0; z-index: -9; pointer-events: none; opacity: 0; transition: opacity .6s ease;
   background: radial-gradient(560px circle at var(--mx, 50%) var(--my, 50%), rgb(99 102 241 / .14), transparent 60%),
               radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), rgb(59 130 246 / .14), transparent 70%); }
 .dark .sw-cursor-spot { background: radial-gradient(560px circle at var(--mx, 50%) var(--my, 50%), rgb(129 140 248 / .16), transparent 60%),
                                     radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), rgb(56 189 248 / .14), transparent 70%); }
 .sw-cursor[data-on] .sw-cursor-spot { opacity: 1; }
-.sw-cursor-trail { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+.sw-cursor-trail { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -8; pointer-events: none; }
 /* the backdrop's blobs drift a little against the pointer (--px/--py, -0.5 … 0.5) */
 .sw-aurora > i { translate: calc(var(--px, 0) * -60px) calc(var(--py, 0) * -60px); transition: translate .8s ease-out; }
 .sw-aurora > i:nth-child(2) { translate: calc(var(--px, 0) * 80px) calc(var(--py, 0) * 50px); }

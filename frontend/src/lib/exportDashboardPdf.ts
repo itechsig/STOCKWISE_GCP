@@ -55,7 +55,7 @@ function safeCut(blocks: Block[], pageStart: number, idealCut: number, hardMax: 
  */
 export async function exportElementToPdf(
   element: HTMLElement,
-  options: { title: string; subtitle: string; filename: string },
+  options: { title: string; subtitle: string; filename: string; /** false: no cover header (the element has its own letterhead) */ cover?: boolean; /** JPEG slices: a much smaller file (fine for a white document) */ jpeg?: boolean },
 ): Promise<void> {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')])
 
@@ -76,6 +76,7 @@ export async function exportElementToPdf(
 
   // ---- cover header: logo + centered title (page 1 only) ----
   let y = margin
+  if (options.cover !== false) {
   try {
     const logoData = await loadImageDataUrl(logoUrl)
     doc.addImage(logoData, 'PNG', margin, y, 16, 16)
@@ -101,6 +102,7 @@ export async function exportElementToPdf(
   doc.setDrawColor(210, 210, 210)
   doc.line(margin, y, pageW - margin, y)
   y += 6
+  }
 
   // ---- captured content, sliced across pages at safe boundaries ----
   const pxPerMm = canvas.width / contentW
@@ -119,7 +121,8 @@ export async function exportElementToPdf(
     slice.getContext('2d')!.drawImage(canvas, 0, srcY, canvas.width, sliceH, 0, 0, canvas.width, sliceH)
 
     const sliceY = firstPage ? y : margin
-    doc.addImage(slice.toDataURL('image/png'), 'PNG', margin, sliceY, contentW, sliceH / pxPerMm)
+    if (options.jpeg) doc.addImage(slice.toDataURL('image/jpeg', 0.9), 'JPEG', margin, sliceY, contentW, sliceH / pxPerMm)
+    else doc.addImage(slice.toDataURL('image/png'), 'PNG', margin, sliceY, contentW, sliceH / pxPerMm)
 
     srcY += sliceH
     if (srcY < canvas.height) {

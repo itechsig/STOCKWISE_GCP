@@ -58,7 +58,6 @@ return [
         ))),
     ],
 
-
     // the address shared links start with (request form, Cek Permintaan); empty = the server's LAN address
     'share_url' => env('STOCKWISE_SHARE_URL', ''),
 
@@ -84,7 +83,6 @@ return [
     */
     'chrome_path' => env('STOCKWISE_CHROME_PATH', 'C:/Program Files/Google/Chrome/Application/chrome.exe'),
 
-
     // Important Request: largest file per upload (MB); sent in chunks, so the PHP upload limit does not cap it
     'important_request_max_mb' => (int) env('IMPORTANT_REQUEST_MAX_MB', 20),
 
@@ -106,4 +104,16 @@ return [
     */
     'po_requires_pi' => (bool) env('STOCKWISE_PO_REQUIRES_PI', true),
     'conversion_warn_min_receipts' => (int) env('STOCKWISE_CONVERSION_WARN_MIN', 3),
+
+    /*
+    | The letterhead on documents for customers (the Sales Quotation link, its PDF and print).
+    | An empty line is left out.
+    */
+    'company' => [
+        'name' => env('COMPANY_NAME', 'PT SURYA INTI GAS'),
+        'address' => env('COMPANY_ADDRESS', ''),
+        'phone' => env('COMPANY_PHONE', ''),
+        'email' => env('COMPANY_EMAIL', ''),
+        'website' => env('COMPANY_WEBSITE', ''),
+    ],
 ];

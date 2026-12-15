@@ -111,6 +111,31 @@ CREATE DATABASE stockwise_test TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDE
 
 ## 3. Alur harian: ubah kode sampai live
 
+### Cara cepat: satu perintah `rilis`
+
+Setelah mengubah kode, dari folder project jalankan:
+
+```bat
+rilis "pesan perubahan"
+```
+
+(Di PowerShell: `.\rilis "pesan perubahan"`.) Perintah ini menjalankan [`deploy/rilis.ps1`](../../deploy/rilis.ps1):
+
+1. Build frontend dan pasang ke `backend/public`. Server PC kantor langsung memakai versi baru (Ctrl+F5).
+2. Migration yang tertunda di server lokal ditanyakan **satu per satu** (y/n), selalu dengan `--path`.
+3. `git add -A`, commit dengan pesan tadi, lalu push ke `main` di `itechsig/STOCKWISE_GCP`.
+   Kalau ada file migration baru, skrip bertanya apakah database GCP ikut di-migrate (menambah `[migrate]`).
+4. Menunggu GitHub Actions (test, build, deploy Cloud Run) dan melaporkan berhasil atau gagal.
+
+| Pilihan | Gunanya |
+|---|---|
+| `-Migrate` | paksa migration di Cloud Run |
+| `-Test` | jalankan test backend + frontend di PC dulu |
+| `-NoWait` | tidak menunggu deploy GCP selesai |
+| `-LocalOnly` | hanya server lokal, tanpa commit/push |
+
+Langkah manual di bawah ini tetap berlaku kalau perlu kontrol lebih.
+
 ### Langkah 1 — kerja di `development`
 
 ```bash
@@ -428,7 +453,7 @@ Selama cutover belum dilakukan, PC `10.10.20.14:8001` tetap server utama dan **t
 
 | Perubahan | Langkah |
 |---|---|
-| Frontend | klik-ganda `deploy.bat` (build + salin ke `backend/public`), lalu Ctrl+F5 |
+| Frontend | `rilis "pesan"` (lokal + GCP) atau klik-ganda `deploy.bat` (hanya lokal), lalu Ctrl+F5 |
 | Backend (PHP) | file yang disimpan langsung berlaku — test dulu, `php -l <file>` |
 | Migration | `php artisan migrate:status` → lalu **satu per satu** `php artisan migrate --path=database/migrations/<file>.php --force` |
 
