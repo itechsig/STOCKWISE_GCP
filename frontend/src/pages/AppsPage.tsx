@@ -65,15 +65,15 @@ function Greeting({ name }: { name: string }) {
             style={{ '--d': '280ms' } as React.CSSProperties}>{name}</span>
         )}
       </h1>
-      <p className="sw-rise mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-slate-600 sm:text-[15px] dark:text-slate-300" style={{ '--d': '440ms' } as React.CSSProperties}>
+      <p className="sw-rise mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-slate-600 sm:text-base dark:text-slate-300" style={{ '--d': '440ms' } as React.CSSProperties}>
         <span>{date}</span>
-        {weather && look && <>
-          <span aria-hidden className="hidden text-slate-400 sm:inline">•</span>
-          <span title="Data cuaca: MET Norway">{look.label}, {weather.temperature}°C{weather.place ? ` di ${weather.place}` : ''}</span>
-        </>}
+        <span aria-hidden className="text-slate-400">•</span>
+        <time dateTime={time} aria-label="Jam sekarang" className="font-medium tabular-nums text-slate-800 dark:text-slate-100">{time}</time>
       </p>
-      <time dateTime={time} aria-label="Jam sekarang" style={{ '--d': '520ms' } as React.CSSProperties}
-        className="sw-rise mt-4 rounded-full border border-white/70 bg-white/60 px-6 py-1.5 text-2xl font-semibold tabular-nums tracking-wide text-slate-800 shadow-sm sm:text-3xl dark:border-white/10 dark:bg-slate-900/50 dark:text-slate-100">{time}</time>
+      {/* its line is kept while the weather is asked, so the apps do not jump */}
+      <p className="mt-1 min-h-5 text-sm text-slate-500 dark:text-slate-400">
+        {weather && look && <span className="sw-rise inline-block" title="Data cuaca: MET Norway">{look.label}, {weather.temperature}°C{weather.place ? ` di ${weather.place}` : ''}</span>}
+      </p>
     </div>
   )
 }
