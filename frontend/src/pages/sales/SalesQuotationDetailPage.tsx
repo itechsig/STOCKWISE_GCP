@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Ban, CheckCircle2, ClipboardCheck, Copy, FilePlus2, GitBranch, Link2, Loader2, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, Copy, GitBranch, Link2, Loader2, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
@@ -126,10 +126,10 @@ export function SqDecision({ sq, onDone }: { sq: SqDetail; onDone?: () => void }
   )
 }
 
-/** SQ → Director → customer / PO → Sales Order → warehouse, where this quotation is: the same stepper as an Item Request. */
+/** SQ → Director → customer → Sales Order → warehouse, where this quotation is: the same stepper as an Item Request. */
 function FlowSteps({ sq }: { sq: SqDetail }) {
   const s = sq.status
-  const approvedOnce = ['APPROVED', 'EXPIRED', 'CONFIRMED', 'SUPERSEDED'].includes(s)
+  const approvedOnce = ['APPROVED', 'EXPIRED', 'CLOSED', 'CONFIRMED', 'SUPERSEDED'].includes(s)
   type State = TimelineStep['state']
   const step = (key: string, label: string, state: State, at: string | null | undefined, note: string | null): TimelineStep =>
     ({ key, label, state, at: at ?? null, by: null, note })
@@ -138,7 +138,7 @@ function FlowSteps({ sq }: { sq: SqDetail }) {
       s === 'REVISION' ? 'revision required' : null),
     step('director', 'Director approval', s === 'WAITING' ? 'current' : s === 'REJECTED' ? 'rejected' : approvedOnce ? 'done' : 'todo', sq.approved?.at,
       sq.approved?.by ?? (s === 'REJECTED' ? 'rejected' : null)),
-    step('customer', 'Customer / PO',
+    step('customer', 'Customer',
       sq.accepted || sq.po.status === 'VERIFIED' || s === 'CONFIRMED' ? 'done' : sq.po.status === 'MISMATCH' || sq.customer_response?.value === 'DECLINED' ? 'rejected' : s === 'APPROVED' ? 'current' : 'todo',
       sq.po.checked?.at ?? (sq.accepted ? sq.customer_response?.at : null), sq.po.number ? `PO ${sq.po.number}` : sq.customer_response ? RESPONSE[sq.customer_response.value].label : null),
     // an order is made on its own with the prices accepted here; one made from this quotation before is still followed
@@ -148,58 +148,6 @@ function FlowSteps({ sq }: { sq: SqDetail }) {
       sq.order?.status === 'DONE' ? 'delivered' : null)]),
   ]
   return <Card className="rounded-lg px-4 py-4 sm:px-5"><StepsBar steps={steps} showNote /></Card>
-}
-
-/** Sales records the customer's PO and says what it orders per line; any difference blocks the Sales Order. */
-function CheckPoModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
-  const step = useSqStep(sq.id)
-  const [number, setNumber] = useState(sq.po.number ?? '')
-  const [date, setDate] = useState(sq.po.date ?? new Date().toLocaleDateString('en-CA'))
-  const [extra, setExtra] = useState('')
-  const [lines, setLines] = useState<Record<number, { qty: string; price: string }>>(() => Object.fromEntries(sq.lines.map((l) => [l.id, { qty: String(l.po_qty ?? l.qty), price: String(l.po_price ?? l.price) }])))
-  const [err, setErr] = useState<string | null>(null)
-  const hasPo = sq.attachments.some((a) => a.kind === 'PO')
-  const differs = sq.lines.filter((l) => Number(lines[l.id]?.qty || 0) !== l.qty || (lines[l.id]?.price !== '' && Number(lines[l.id]?.price) !== l.price)).length + (extra.trim() ? 1 : 0)
-  const submit = () => {
-    setErr(null)
-    if (!number.trim()) return setErr("Fill in the customer's PO number.")
-    step.checkPo.mutate({ po_number: number.trim(), po_date: date, customer_matches: true, terms_match: true, extra_items: extra.trim() || null, lines }, {
-      onSuccess: (d) => { if (d.po.status === 'VERIFIED') toast.success('PO matches the approved quotation.'); else toast.error('The PO differs from the quotation: revise it and ask the Director again.'); onClose() },
-      onError: (e) => setErr(apiErrorMessage(e)),
-    })
-  }
-  return (
-    <Modal open onClose={onClose} form title={`Customer PO · ${sq.label}`} description="Type what the customer's PO says. Any difference from the approved quotation is listed and needs a revision."
-      footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" disabled={step.checkPo.isPending} onClick={submit}>{step.checkPo.isPending && <Loader2 className="size-4 animate-spin" />} Check PO</Button></>}>
-      <div className="space-y-3">
-        {!hasPo && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Upload the customer's PO document first (Documents › Customer PO).</p>}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1"><span className="text-xs text-muted-foreground">PO number *</span><Input value={number} maxLength={60} onChange={(e) => setNumber(e.target.value)} /></label>
-          <label className="space-y-1"><span className="text-xs text-muted-foreground">PO date *</span><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        </div>
-        <table className="w-full text-[13px]">
-          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Line</th><th className="py-1 text-right">Quotation</th><th className="w-28 py-1 text-right">PO qty</th><th className="w-32 py-1 text-right">PO price</th></tr></thead>
-          <tbody>
-            {sq.lines.map((l) => {
-              const v = lines[l.id] ?? { qty: '', price: '' }
-              const off = Number(v.qty || 0) !== l.qty || (v.price !== '' && Number(v.price) !== l.price)
-              return (
-                <tr key={l.id} className={cn('border-t', off && 'bg-red-50 dark:bg-red-950/30')}>
-                  <td className="py-1.5 pr-2">{l.description}<div className="text-[11px] text-muted-foreground">{l.item_code ?? (l.line_type === 'FREE' ? 'nama bebas' : 'jasa teks')}</div></td>
-                  <td className="whitespace-nowrap py-1.5 text-right tabular-nums text-muted-foreground">{fmtQty(l.qty)} {l.unit} × {rupiah(l.price)}</td>
-                  <td className="py-1.5 pl-2"><Input className="h-8 text-right" inputMode="decimal" aria-label={`PO qty ${l.description}`} value={v.qty} onChange={(e) => setLines((x) => ({ ...x, [l.id]: { ...v, qty: e.target.value } }))} placeholder="0 = missing" /></td>
-                  <td className="py-1.5 pl-2"><Input className="h-8 text-right" inputMode="decimal" aria-label={`PO price ${l.description}`} value={v.price} onChange={(e) => setLines((x) => ({ ...x, [l.id]: { ...v, price: e.target.value } }))} placeholder="not stated" /></td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        <label className="block space-y-1"><span className="text-xs text-muted-foreground">Items in the PO that are not in the quotation</span><Input value={extra} maxLength={500} onChange={(e) => setExtra(e.target.value)} placeholder="None" /></label>
-        <p className={cn('text-sm', differs ? 'text-red-700' : 'text-emerald-700')}>{differs ? `${differs} difference(s): the quotation will need a revision approved by the Director.` : 'Everything matches the approved quotation.'}</p>
-        {err && <p className="text-sm text-destructive">{err}</p>}
-      </div>
-    </Modal>
-  )
 }
 
 /** A new Sales Order started with what this quotation says; its prices come from Sales Information. */
@@ -245,7 +193,7 @@ function ConfirmModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
       footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" disabled={step.confirm.isPending} onClick={() => step.confirm.mutate(date || null, {
         onSuccess: (o) => { toast.success(applies ? `${o.number} updated.` : `${o.number} created.`); navigate(`/sales-orders/${o.id}`) }, onError: (e) => toast.fromError(e, apiErrorMessage(e)),
       })}>{step.confirm.isPending ? <Loader2 className="size-4 animate-spin" /> : <ShoppingBag className="size-4" />} {applies ? 'Apply revision' : 'Create Sales Order'}</Button></>}>
-      {!applies && <label className="block space-y-1"><span className="text-xs text-muted-foreground">Delivery date (from the PO, optional)</span><Input type="date" min={new Date().toLocaleDateString('en-CA')} value={date} onChange={(e) => setDate(e.target.value)} /></label>}
+      {!applies && <label className="block space-y-1"><span className="text-xs text-muted-foreground">Delivery date (optional)</span><Input type="date" min={new Date().toLocaleDateString('en-CA')} value={date} onChange={(e) => setDate(e.target.value)} /></label>}
     </Modal>
   )
 }
@@ -253,15 +201,14 @@ function ConfirmModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
 function SqDocuments({ sq }: { sq: SqDetail }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
-  const po = useRef<HTMLInputElement>(null)
   const other = useRef<HTMLInputElement>(null)
   const put = (d: SqDetail) => qc.setQueryData(['sales-quotations', sq.id], d)
-  const upload = async (files: FileList | null, kind: 'PO' | 'OTHER') => {
+  const upload = async (files: FileList | null) => {
     const list = Array.from(files ?? [])
     if (!list.length) return
     if (list.some((f) => f.size > 10 * 1024 * 1024)) return toast.error('Each document is at most 10 MB.')
     setBusy(true)
-    try { put(await uploadSqFiles(sq.id, list, kind)); toast.success('Documents uploaded.') } catch (e) { toast.error(apiErrorMessage(e)) } finally { setBusy(false) }
+    try { put(await uploadSqFiles(sq.id, list, 'OTHER')); toast.success('Documents uploaded.') } catch (e) { toast.error(apiErrorMessage(e)) } finally { setBusy(false) }
   }
   const remove = async (f: SqFile) => {
     if (!(await confirmDialog({ message: `Remove ${f.name}?`, danger: true }))) return
@@ -269,12 +216,10 @@ function SqDocuments({ sq }: { sq: SqDetail }) {
   }
   return (
     <DocSection title="Documents" count={sq.attachments.length} actions={sq.can.files && <div className="flex gap-2">
-      <input ref={po} type="file" multiple hidden onChange={(e) => { void upload(e.target.files, 'PO'); e.target.value = '' }} />
-      <input ref={other} type="file" multiple hidden onChange={(e) => { void upload(e.target.files, 'OTHER'); e.target.value = '' }} />
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => po.current?.click()}><FilePlus2 className="size-4" /> Customer PO</Button>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => other.current?.click()}><Paperclip className="size-4" /> Other</Button>
+      <input ref={other} type="file" multiple hidden onChange={(e) => { void upload(e.target.files); e.target.value = '' }} />
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => other.current?.click()}><Paperclip className="size-4" /> Add documents</Button>
     </div>}>
-      {sq.attachments.length === 0 ? <p className="text-sm text-muted-foreground">No documents. The customer's PO is uploaded here before it is checked.</p> : (
+      {sq.attachments.length === 0 ? <p className="text-sm text-muted-foreground">No documents.</p> : (
         <ul className="divide-y text-sm">
           {sq.attachments.map((f) => (
             <li key={f.id} className="flex items-center justify-between gap-2 py-1.5">
@@ -295,7 +240,7 @@ export function SalesQuotationDetailPage() {
   const { hasPermission: can } = useAuth()
   const { data: sq, isLoading } = useSq(id)
   const step = useSqStep(id)
-  const [ask, setAsk] = useState<'submit' | 'revise' | 'cancel' | 'po' | 'respond' | 'confirm' | null>(null)
+  const [ask, setAsk] = useState<'submit' | 'revise' | 'cancel' | 'respond' | 'confirm' | null>(null)
   const onError = (e: unknown) => toast.fromError(e, apiErrorMessage(e))
   if (isLoading || !sq) return <div className="space-y-4"><BackLink to="/sales-quotations" label="Sales Quotations" /><DetailFallback loading={isLoading} /></div>
   const done = (msg: string) => ({ onSuccess: () => { toast.success(msg); setAsk(null) }, onError })
@@ -309,7 +254,6 @@ export function SalesQuotationDetailPage() {
       ? <Button size="sm" variant="outline" onClick={() => void copyLink(linkUrl)}><Copy className="size-4" /> Copy customer link</Button>
       : <Button size="sm" variant="outline" disabled={step.link.isPending} onClick={() => step.link.mutate(false, { onSuccess: (d) => { if (d.link) void copyLink(`${window.location.origin}${d.link.path}`) }, onError })}><Link2 className="size-4" /> Customer link</Button>)}
     {sq.can.respond && <Button size="sm" variant="outline" onClick={() => setAsk('respond')}><MessageSquareReply className="size-4" /> Customer answer</Button>}
-    {sq.can.check_po && <Button size="sm" variant={sq.po.status || sq.accepted ? 'outline' : 'default'} onClick={() => setAsk('po')}><ClipboardCheck className="size-4" /> {sq.po.status ? 'Check PO again' : 'Record customer PO'}</Button>}
     {sq.can.confirm && <Button size="sm" onClick={() => setAsk('confirm')}><ShoppingBag className="size-4" /> {sq.can.confirm_applies ? 'Apply to Sales Order' : 'Confirm → Sales Order'}</Button>}
     {sq.can.order && sq.customer && <Button size="sm" onClick={() => navigate('/sales-orders/new', { state: orderFrom(sq) })}><ShoppingBag className="size-4" /> Create Sales Order</Button>}
     {sq.can.revise && <Button size="sm" variant="outline" onClick={() => setAsk('revise')}><GitBranch className="size-4" /> Revise</Button>}
@@ -398,7 +342,6 @@ export function SalesQuotationDetailPage() {
       {ask === 'revise' && <NoteModal title={`Revise ${sq.label}?`} description={sq.order ? `A new version is drafted. ${sq.order.number} is held for review until the revision is approved and applied, or withdrawn.` : 'A new version is drafted; this one stays as it is. The new version needs the Director again.'} label="Reason for the revision" required confirmLabel="Create revision" pending={step.revise.isPending} onClose={() => setAsk(null)}
         onSubmit={(n) => step.revise.mutate(n ?? '', { onSuccess: (d) => { toast.success(`${d.label} drafted.`); setAsk(null); navigate(`/sales-quotations/${d.id}/edit`) }, onError })} />}
       {ask === 'cancel' && <NoteModal title={`Cancel ${sq.label}?`} label={sq.status === 'DRAFT' ? 'Reason (optional)' : 'Reason'} required={sq.status !== 'DRAFT'} confirmLabel="Cancel quotation" pending={step.cancel.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.cancel.mutate(n, done('Quotation cancelled.'))} />}
-      {ask === 'po' && <CheckPoModal sq={sq} onClose={() => setAsk(null)} />}
       {ask === 'respond' && <RespondModal sq={sq} onClose={() => setAsk(null)} />}
       {ask === 'confirm' && <ConfirmModal sq={sq} onClose={() => setAsk(null)} />}
     </DocPage>

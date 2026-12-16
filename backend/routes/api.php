@@ -67,7 +67,6 @@ use App\Http\Controllers\Api\UpdateAlertController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VendorController;
 use App\Http\Controllers\Api\WarehouseMasterController;
-use App\Http\Controllers\Api\WorkshopController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -853,7 +852,6 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::post('/{quotation}/decide', [$c, 'decide'])->whereNumber('quotation')->middleware(['permission:sq.approve', 'throttle:60,1'])->name('api.sales-quotations.decide');
         Route::post('/{quotation}/revise', [$c, 'revise'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.revise');
         Route::post('/{quotation}/respond', [$c, 'respond'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.respond');
-        Route::post('/{quotation}/check-po', [$c, 'checkPo'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.check-po');
         Route::post('/{quotation}/confirm', [$c, 'confirm'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.confirm');
         Route::post('/{quotation}/cancel', [$c, 'cancel'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.cancel');
         Route::post('/{quotation}/link', [$c, 'link'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.link');
@@ -914,15 +912,6 @@ Route::middleware('auth:sanctum')->group(function (): void {
     });
     Route::get('/projects', [MasterDataController::class, 'projects'])
         ->middleware('permission:master.project.view')->name('api.projects');
-    // Master Workshop (bengkel): list for anyone who may view, changes for master.workshop.manage
-    Route::get('/workshops', [WorkshopController::class, 'index'])
-        ->middleware('permission:master.workshop.view')->name('api.workshops');
-    Route::post('/workshops', [WorkshopController::class, 'store'])
-        ->middleware('permission:master.workshop.manage')->name('api.workshops.store');
-    Route::put('/workshops/{workshop}', [WorkshopController::class, 'update'])->whereNumber('workshop')
-        ->middleware('permission:master.workshop.manage')->name('api.workshops.update');
-    Route::delete('/workshops/{workshop}', [WorkshopController::class, 'destroy'])->whereNumber('workshop')
-        ->middleware('permission:master.workshop.manage')->name('api.workshops.destroy');
     Route::get('/assets', [MasterDataController::class, 'assets'])
         ->middleware('permission:maintenance.view|tyre.view|item.view')->name('api.assets');
     Route::get('/serial-units', [MasterDataController::class, 'serialUnits'])

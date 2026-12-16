@@ -38,19 +38,23 @@ class SalesQuotationController extends Controller
             $want = array_filter(array_map(fn ($s) => strtoupper(trim($s)), explode(',', (string) $v)));
             $today = now()->timezone('Asia/Jakarta')->toDateString();
             $q->where(function ($x) use ($want, $today) {
-                // SalesQuotation::isAccepted(): accepted in time, it does not expire
+                // SalesQuotation::isAccepted() / isClosed(): accepted, it does not expire; without an order of its own it is closed
                 $accepted = fn ($z) => $z->where('po_status', 'VERIFIED')->orWhere(fn ($w) => $w->where('customer_response', 'ACCEPTED')->whereNull('po_status'));
-                $plain = array_values(array_diff($want, ['EXPIRED', 'APPROVED']));
+                $open = fn ($z) => $z->where(fn ($w) => $w->whereNull('customer_response')->orWhere('customer_response', '!=', 'ACCEPTED')->orWhere('po_status', 'MISMATCH'))
+                    ->where(fn ($w) => $w->whereNull('po_status')->orWhere('po_status', '!=', 'VERIFIED'));
+                $plain = array_values(array_diff($want, ['EXPIRED', 'APPROVED', 'CLOSED']));
                 if ($plain) {
                     $x->orWhereIn('status', $plain);
                 }
                 if (in_array('APPROVED', $want, true)) {
-                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->where(fn ($z) => $z->whereDate('valid_until', '>=', $today)->orWhere($accepted)));
+                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->where(fn ($z) => $z->where(fn ($w) => $w->where($open)->whereDate('valid_until', '>=', $today))
+                        ->orWhere(fn ($w) => $w->where($accepted)->whereNotNull('sales_order_id'))));
                 }
                 if (in_array('EXPIRED', $want, true)) {
-                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->whereDate('valid_until', '<', $today)
-                        ->where(fn ($z) => $z->whereNull('po_status')->orWhere('po_status', '!=', 'VERIFIED'))
-                        ->where(fn ($z) => $z->whereNull('customer_response')->orWhere('customer_response', '!=', 'ACCEPTED')->orWhere('po_status', 'MISMATCH')));
+                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->whereDate('valid_until', '<', $today)->where($open));
+                }
+                if (in_array('CLOSED', $want, true)) {
+                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->whereNull('sales_order_id')->where($accepted));
                 }
             });
         });
@@ -125,15 +129,14 @@ class SalesQuotationController extends Controller
                 'edit' => $create && $editable,
                 'submit' => $create && $editable,
                 'decide' => $q->status === 'WAITING' && $user->hasPermission('sq.approve'),
-                'revise' => $create && in_array($q->status, ['APPROVED', 'REJECTED', 'CONFIRMED'], true) && ! $open && $this->service->standing($q)->id === $q->id,
+                'revise' => $create && ! $q->isClosed() && in_array($q->status, ['APPROVED', 'REJECTED', 'CONFIRMED'], true) && ! $open && $this->service->standing($q)->id === $q->id,
                 'respond' => $create && $q->status === 'APPROVED' && ! $q->isExpired() && ! $q->customer_response && ! $open,
-                'check_po' => $create && $q->status === 'APPROVED' && ! $q->isExpired() && $q->customer_response !== 'DECLINED' && ! $open,
                 // a new order is made on its own (Sales Orders), priced from Sales Information; here only a revision is applied to an order made before
                 'confirm' => $create && $blockers === [] && ($order || ! SalesOrderService::standalone()),
                 'order' => SalesOrderService::standalone() && $user->hasPermission('so.create') && $q->status === 'APPROVED' && $q->isAccepted() && ! $order && ! $open,
                 'confirm_applies' => $applies,
                 'link' => $create && in_array($q->status, ['APPROVED', 'CONFIRMED'], true),
-                'cancel' => $create && in_array($q->status, ['DRAFT', 'WAITING', 'REVISION', 'APPROVED', 'REJECTED'], true),
+                'cancel' => $create && ! $q->isClosed() && in_array($q->status, ['DRAFT', 'WAITING', 'REVISION', 'APPROVED', 'REJECTED'], true),
                 'files' => $create && ! in_array($q->status, ['CANCELLED', 'SUPERSEDED'], true),
             ],
             'references' => $this->references($q),
@@ -202,17 +205,6 @@ class SalesQuotationController extends Controller
         return $this->show($request, $this->service->respond($quotation, $request->user(), $data['response'], $data['name'], $data['note'] ?? null));
     }
 
-    public function checkPo(Request $request, SalesQuotation $quotation): JsonResponse
-    {
-        $data = $request->validate([
-            'po_number' => ['required', 'string', 'max:60'], 'po_date' => ['required', 'date'],
-            'customer_matches' => ['required', 'boolean'], 'terms_match' => ['required', 'boolean'], 'extra_items' => ['nullable', 'string', 'max:500'],
-            'lines' => ['present', 'array'], 'lines.*.qty' => ['nullable'], 'lines.*.price' => ['nullable'],
-        ], ['po_number.required' => 'Isi nomor PO pelanggan.', 'po_date.required' => 'Isi tanggal PO.']);
-
-        return $this->show($request, $this->service->checkPo($quotation, $request->user(), $data));
-    }
-
     public function confirm(Request $request, SalesQuotation $quotation): JsonResponse
     {
         $data = $request->validate(['delivery_date' => ['nullable', 'date']]);
@@ -247,9 +239,9 @@ class SalesQuotationController extends Controller
     public function addAttachments(Request $request, SalesQuotation $quotation): JsonResponse
     {
         abort_if(in_array($quotation->status, ['CANCELLED', 'SUPERSEDED'], true), 422, 'Versi quotation ini sudah tidak berlaku.');
-        $data = $request->validate(['kind' => ['nullable', Rule::in(['PO', 'OTHER'])], 'files' => ['required', 'array', 'min:1', 'max:10'], 'files.*' => ['file', 'max:10240', 'mimes:'.self::FILE_MIMES]],
+        $request->validate(['files' => ['required', 'array', 'min:1', 'max:10'], 'files.*' => ['file', 'max:10240', 'mimes:'.self::FILE_MIMES]],
             ['files.*.max' => 'Ukuran tiap dokumen maksimal 10 MB.', 'files.*.mimes' => 'Dokumen harus PDF, gambar, Word, Excel, CSV, atau TXT.']);
-        self::storeFiles($quotation, $request->file('files'), $data['kind'] ?? 'OTHER', $request->user()->id, null);
+        self::storeFiles($quotation, $request->file('files'), 'OTHER', $request->user()->id, null);
         DB::table('sales_quotation_events')->insert(['sales_quotation_id' => $quotation->id, 'action' => 'FILES_ADDED', 'user_id' => $request->user()->id,
             'note' => collect($request->file('files'))->map(fn ($f) => $f->getClientOriginalName())->implode(', '), 'created_at' => now()]);
 

@@ -79,7 +79,16 @@ class SalesQuotation extends Model
     /** what the pages show: EXPIRED is read from the date (one the customer accepted in time does not expire) */
     public function displayStatus(): string
     {
-        return $this->isExpired() && ! $this->isAccepted() ? 'EXPIRED' : $this->status;
+        return $this->isClosed() ? 'CLOSED' : ($this->isExpired() && ! $this->isAccepted() ? 'EXPIRED' : $this->status);
+    }
+
+    /**
+     * The Direktur and the customer both agreed: finished, its prices are in Sales Information and nothing changes it any
+     * more (another price = a new quotation). Not a revision waiting to be applied to an order made from it before.
+     */
+    public function isClosed(): bool
+    {
+        return $this->status === 'APPROVED' && $this->isAccepted() && ! $this->sales_order_id;
     }
 
     public function rootId(): int

@@ -123,17 +123,17 @@ export function ItemsPage() {
   const activeFilters = {
     search: search || undefined,
     product_kind: kind || undefined,
-    status: status || undefined,
+    status: (kind !== 'JASA' && status) || undefined,
     accurate_category_induk: induk || undefined,
     accurate_category_anak_1: anak1 || undefined,
     accurate_category_anak_2: anak2 || undefined,
     accurate_category_anak_3: anak3 || undefined,
-    unit_id: unitId ? Number(unitId) : undefined,
-    warehouse_id: warehouseId ? Number(warehouseId) : undefined,
-    manage_sn: manageSn || undefined,
+    // the filters about units and stock are not there for services
+    unit_id: unitId && kind !== 'JASA' ? Number(unitId) : undefined,
+    warehouse_id: warehouseId && kind !== 'JASA' ? Number(warehouseId) : undefined,
+    manage_sn: (kind !== 'JASA' && manageSn) || undefined,
     brand: brand || undefined,
-    ...rangeParams('qty', qtyRange),
-    ...rangeParams('available', availRange),
+    ...(kind !== 'JASA' ? { ...rangeParams('qty', qtyRange), ...rangeParams('available', availRange) } : {}),
     ...rangeParams('lead_time', ltRange),
   }
 
@@ -162,7 +162,11 @@ export function ItemsPage() {
     del.mutate(item.id, { onError: (e) => setErr(apiErrorMessage(e)) })
   }
 
-  const columns: Column<Item>[] = [
+  // a service has no unit and no stock: nothing of those on its list, a dash on the list of everything
+  const services = kind === 'JASA'
+  const STOCK_COLUMNS = ['unit', 'qty', 'forecast', 'blueprint', 'gudang', 'rak', 'blueprint_img', 'blueprint_pdf', 'available', 'ss', 'min_pr', 'status', 'priority']
+
+  const allColumns: Column<Item>[] = [
     {
       key: 'code',
       header: 'Product Code',
@@ -201,12 +205,13 @@ export function ItemsPage() {
     { key: 'anak2', header: 'Sub Category 2', className: 'whitespace-nowrap', cell: (r) => r.category_breakdown?.anak_2 ?? '—' },
     { key: 'anak3', header: 'Sub Category 3', className: 'whitespace-nowrap', cell: (r) => r.category_breakdown?.anak_3 ?? '—' },
     { key: 'description', header: 'Product Description', className: 'whitespace-nowrap', cell: (r) => r.description },
-    { key: 'unit', header: 'UOM', className: 'whitespace-nowrap', cell: (r) => r.unit?.code ?? '—' },
+    { key: 'unit', header: 'UOM', className: 'whitespace-nowrap', cell: (r) => (r.product_kind === 'JASA' ? '—' : r.unit?.code ?? '—') },
     {
       key: 'qty',
       header: 'QTY',
       className: 'whitespace-nowrap',
       cell: (r) => {
+        if (r.product_kind === 'JASA') return '—'
         const q = r.stock_qty ?? r.accurate_qty_onhand
         return q != null ? <span className="tabular-nums">{q}</span> : '—'
       },
@@ -216,7 +221,7 @@ export function ItemsPage() {
       header: 'Forecast',
       className: 'whitespace-nowrap',
       cell: (r) => {
-        if (r.forecast_qty == null) return '—'
+        if (r.forecast_qty == null || r.product_kind === 'JASA') return '—'
         const inc = r.incoming
         const parts = [inc?.ppb ? `+${inc.ppb} Purchase Request` : '', inc?.po ? `+${inc.po} PO` : ''].filter(Boolean)
         return (
@@ -254,7 +259,7 @@ export function ItemsPage() {
       header: 'Available',
       className: 'whitespace-nowrap',
       cell: (r) =>
-        r.analysis
+        r.analysis && r.product_kind !== 'JASA'
           ? r.analysis.stock_known
             ? r.analysis.available
             : <span className="text-muted-foreground">UNKNOWN</span>
@@ -288,6 +293,8 @@ export function ItemsPage() {
       : []),
   ]
 
+  const columns = services ? allColumns.filter((c) => !STOCK_COLUMNS.includes(c.key)) : allColumns
+
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(loadHiddenColumns)
   const [colMenuOpen, setColMenuOpen] = useState(false)
 
@@ -317,7 +324,7 @@ export function ItemsPage() {
     <div className="space-y-4">
       <PageHeader
         title={kind === 'JASA' ? 'Master Data · Services' : kind === 'BARANG' ? 'Master Data · Items' : kind === 'LIQUID' ? 'Master Data · Liquid' : 'Master Data · Items & Services'}
-        subtitle={`${data ? `${data.meta.total.toLocaleString('id-ID')} product` : 'Loading…'} — items (with stock) and services, with their categories`}
+        subtitle={`${data ? `${data.meta.total.toLocaleString('id-ID')} product` : 'Loading…'} — ${services ? 'services: no unit, no stock' : 'items (with stock) and services, with their categories'}`}
         icon={<Package className="size-5" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -438,6 +445,7 @@ export function ItemsPage() {
             </option>
           ))}
         </select>
+        {!services && <>
         <select
           className="h-9 max-w-full rounded-md border border-input bg-card px-3 text-sm"
           value={unitId}
@@ -494,8 +502,9 @@ export function ItemsPage() {
           <option value="1">Uses serial number (SN)</option>
           <option value="0">No serial number</option>
         </select>
-        <RangeFilter label="QTY" value={qtyRange} onChange={(v) => { setQtyRange(v); setPage(1) }} />
-        <RangeFilter label="Available" value={availRange} onChange={(v) => { setAvailRange(v); setPage(1) }} />
+        </>}
+        {!services && <RangeFilter label="QTY" value={qtyRange} onChange={(v) => { setQtyRange(v); setPage(1) }} />}
+        {!services && <RangeFilter label="Available" value={availRange} onChange={(v) => { setAvailRange(v); setPage(1) }} />}
         <RangeFilter label="Lead Time" unit="days" step="1" value={ltRange} onChange={(v) => { setLtRange(v); setPage(1) }} />
       </FilterBar>
 
@@ -524,7 +533,7 @@ export function ItemsPage() {
         footer={scrollFooter}
       />
 
-      <ItemFormModal open={formOpen} onClose={() => setFormOpen(false)} item={editing} />
+      <ItemFormModal open={formOpen} onClose={() => setFormOpen(false)} item={editing} initial={kind === 'JASA' || kind === 'LIQUID' ? { kind } : undefined} />
       {smartOpen && <SmartSearchModal open onClose={() => setSmartOpen(false)} />}
       <ItemSerialsModal item={serialItem} onClose={() => setSerialItem(null)} />
       {historyItem && (

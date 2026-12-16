@@ -52,8 +52,6 @@ export function PublicQuotationPage() {
   const [choice, setChoice] = useState<'ACCEPTED' | 'CHANGES' | 'DECLINED' | null>(null)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
-  const [po, setPo] = useState('')
-  const [files, setFiles] = useState<File[]>([])
   const [website, setWebsite] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const sheet = useRef<HTMLDivElement>(null)
@@ -71,9 +69,7 @@ export function PublicQuotationPage() {
       form.append('response', choice!)
       form.append('name', name.trim())
       if (note.trim()) form.append('note', note.trim())
-      if (po.trim()) form.append('po_number', po.trim())
       form.append('website', website)
-      files.forEach((f) => form.append('files[]', f))
       return (await api.post<{ data: PublicQuotation }>(`/api/public/quotations/${token}/respond`, form)).data.data
     },
     onSuccess: (d) => { qc.setQueryData(['public-quotation', token], d); setChoice(null) },
@@ -175,11 +171,6 @@ export function PublicQuotationPage() {
                   <div className="space-y-3">
                     <div className="text-sm font-medium">{ANSWER[choice]}</div>
                     <Input aria-label="Your name" placeholder="Your name *" maxLength={150} value={name} onChange={(e) => setName(e.target.value)} />
-                    {choice === 'ACCEPTED' && <>
-                      <Input aria-label="PO number" placeholder="Your PO number (optional)" maxLength={60} value={po} onChange={(e) => setPo(e.target.value)} />
-                      <label className="block text-sm"><span className="text-xs text-muted-foreground">Attach your PO document (optional, PDF / image, max 10 MB each)</span>
-                        <Input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, 5))} /></label>
-                    </>}
                     <Textarea rows={3} maxLength={1000} aria-label="Note" placeholder={choice === 'CHANGES' ? 'What should be changed? *' : 'Note (optional)'} value={note} onChange={(e) => setNote(e.target.value)} />
                     <input type="text" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden value={website} onChange={(e) => setWebsite(e.target.value)} />
                     {err && <p className="text-sm text-destructive">{err}</p>}

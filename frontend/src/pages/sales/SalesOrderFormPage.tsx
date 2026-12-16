@@ -6,7 +6,7 @@ import { api, apiErrorMessage } from '@/lib/api'
 import { toast } from '@/lib/notify'
 import { matchesWords } from '@/lib/search'
 import { useAuth } from '@/auth/AuthContext'
-import { customerAddresses, LocationPicker, useCustomerAddresses } from '@/components/sales/CustomerLocations'
+import { AddressField, customerAddresses, useCustomerAddresses } from '@/components/sales/CustomerLocations'
 import { deleteSoFile, downloadSoFile, uploadSoFiles, quotationFor, useCustomers, useSaveSo, useSiPrices, useSo, type Customer, type SalesPrefill, type SiPrice, type SoDetail } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
 import { DeliveryMethodField, type DeliveryMethod } from '@/components/sales/DeliveryMethod'
@@ -43,6 +43,8 @@ export function UnitSelect({ line, onChange }: { line: Pick<Line, 'item_id' | 'u
     queryKey: ['sales-orders', 'units', line.item_id],
     queryFn: async () => (await api.get<{ data: { unit_id: number; code: string; ratio: number }[] }>(`/api/sales-orders/items/${line.item_id}/units`)).data.data,
   })
+  // a service has no unit in the master: typed
+  if (data?.length === 0) return <Input aria-label={`Unit ${line.description}`} placeholder="LOT" maxLength={20} value={line.unit} onChange={(e) => onChange(e.target.value.toUpperCase())} />
   const units = data ?? (line.unit ? [{ unit_id: 0, code: line.unit, ratio: 1 }] : [])
   return (
     <Select className="h-9" aria-label={`Unit ${line.description}`} value={line.unit} onChange={(e) => onChange(e.target.value)}>
@@ -92,7 +94,7 @@ export function CustomerPicker({ value, onChange }: { value: Customer | null; on
   if (value) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
-        <div className="min-w-0"><div className="font-medium">{value.name}</div>{value.address && <div className="truncate text-xs text-muted-foreground">{value.address}</div>}</div>
+        <div className="min-w-0 truncate font-medium">{value.name}</div>
         <Button variant="ghost" size="sm" aria-label="Change customer" onClick={() => onChange(null)}><X className="size-4" /></Button>
       </div>
     )
@@ -107,7 +109,7 @@ export function CustomerPicker({ value, onChange }: { value: Customer | null; on
       {open && (
         <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-md border bg-card shadow-md">
           {rows.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No customers.</li>}
-          {rows.map((c) => <li key={c.id}><button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { onChange(c); setOpen(false) }}>{c.name}{c.address && <span className="block truncate text-xs text-muted-foreground">{c.address}</span>}</button></li>)}
+          {rows.map((c) => <li key={c.id}><button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { onChange(c); setOpen(false) }}>{c.name}</button></li>)}
         </ul>
       )}
       {adding && <CustomerForm name={q} onClose={() => setAdding(false)} onSaved={onChange} />}
@@ -211,7 +213,7 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
         <div className="space-y-1.5"><Label htmlFor="so-date">Order date *</Label><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></div>
         <div className="space-y-1.5"><Label htmlFor="so-del">Delivery date</Label><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></div>
         <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="so-addr">Delivery address{si && method !== 'PICKUP' ? ' *' : ''}</Label>
-          <LocationPicker addresses={addresses} value={h.delivery_address} onPick={(a) => setH((x) => ({ ...x, delivery_address: a }))} placeholder="Pick a customer location, or type below" /><Input id="so-addr" maxLength={255} value={h.delivery_address} onChange={set('delivery_address')} /></div>
+          <AddressField key={customer?.id ?? 0} id="so-addr" addresses={addresses} value={h.delivery_address} onChange={(a) => setH((x) => ({ ...x, delivery_address: a }))} text={{ placeholder: 'Choose the delivery address', other: 'Another address (type it)…', back: 'Choose from the list' }} /></div>
         <div className="space-y-1.5 sm:col-span-2 lg:col-span-4"><Label>Delivery *</Label>
           <DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></div>
         {filesReady && (

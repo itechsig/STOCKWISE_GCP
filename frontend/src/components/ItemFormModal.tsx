@@ -150,7 +150,7 @@ export function ItemFormModal({ open, onClose, item, initial, onCreated }: Props
     const wrong = {
       ...(!code.trim() ? { code: 'Fill in the product code.' } : {}),
       ...(!description.trim() ? { description: 'Fill in the product name.' } : {}),
-      ...(altUnitId && !(ratio > 0) ? { alt: 'Fill in how many of the main unit one alternative unit holds.' } : {}),
+      ...(kind !== 'JASA' && altUnitId && !(ratio > 0) ? { alt: 'Fill in how many of the main unit one alternative unit holds.' } : {}),
     }
     setBad(wrong)
     const first = Object.values(wrong)[0]
@@ -172,7 +172,7 @@ export function ItemFormModal({ open, onClose, item, initial, onCreated }: Props
     }
     const withAlt = (saved: Item, finish: () => void) => {
       const done = () => withNames(saved, finish)
-      if (!altUnitId) return done()
+      if (!altUnitId || kind === 'JASA') return done()
       uomAct.saveItemConversion.mutate({ itemId: saved.id, unit_id: altUnitId, ratio }, {
         onSuccess: done,
         onError: (e) => setErr(`Item saved, but the alternative unit was not: ${apiErrorMessage(e)}`),
@@ -185,7 +185,7 @@ export function ItemFormModal({ open, onClose, item, initial, onCreated }: Props
       accurate_category_anak_1: cats.anak_1 || null,
       accurate_category_anak_2: cats.anak_2 || null,
       accurate_category_anak_3: cats.anak_3 || null,
-      unit_id: unitId || null,
+      unit_id: kind === 'JASA' ? null : unitId || null,
       needs_blueprint: needsBlueprint,
       lead_time_days: leadTime === '' ? null : Number(leadTime),
       default_warehouse_id: warehouseId || null,
@@ -232,14 +232,14 @@ export function ItemFormModal({ open, onClose, item, initial, onCreated }: Props
               <Field id="it-code" label="Product code" required error={bad.code}>
                 <Input id="it-code" ref={codeInput} autoFocus={!isEdit} value={code} aria-invalid={!!bad.code} className={cn(bad.code && 'border-destructive')} onChange={(e) => { setCode(e.target.value); setBad((b) => ({ ...b, code: undefined })) }} placeholder="e.g. PUI.0019" />
               </Field>
-              <Field id="it-unit" label="Unit (UOM)" hint={unitWarning ? <span className="text-amber-700">{unitWarning}</span> : rule ? `Units of ${cats.induk}` : undefined}>
+              {kind !== 'JASA' && <Field id="it-unit" label="Unit (UOM)" hint={unitWarning ? <span className="text-amber-700">{unitWarning}</span> : rule ? `Units of ${cats.induk}` : undefined}>
                 <Select id="it-unit" value={unitId} onChange={(e) => setUnitId(e.target.value ? Number(e.target.value) : '')}>
                   <option value="">Select…</option>
                   {/* an Accurate item may have a UOM outside the list: it stays selectable for that item */}
                   {item?.unit && !allowed.some((u) => u.id === item.unit!.id) && <option value={item.unit.id}>{item.unit.code} (current)</option>}
                   {allowed.map((u) => <option key={u.id} value={u.id}>{u.code} — {u.name}</option>)}
                 </Select>
-              </Field>
+              </Field>}
               <Field id="it-name" label="Product name" required error={bad.description} className="sm:col-span-2">
                 <Textarea id="it-name" rows={2} value={description} aria-invalid={!!bad.description} className={cn('min-h-0', bad.description && 'border-destructive')} onChange={(e) => { setDescription(e.target.value.replace(/\n/g, ' ')); setBad((b) => ({ ...b, description: undefined })) }} />
               </Field>

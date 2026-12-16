@@ -547,26 +547,28 @@ class SalesOrderService
             if (isset($lines[$item->id])) {
                 throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} tercantum dua kali. Gabungkan jumlahnya di satu baris."]);
             }
+            $service = $item->product_kind === 'JASA'; // no unit in the master: the unit is a word, nothing is converted
             $base = $item->unit_id ? $units->firstWhere('id', $item->unit_id) : null;
-            if (! $base) {
+            if (! $base && ! $service) {
                 throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} belum punya satuan. Atur dulu di menu UOM."]);
             }
-            $unit = $units->get(mb_strtoupper(trim((string) ($l['unit'] ?? ''))) ?: $base->code);
-            if (! $unit) {
+            $unit = $service ? null : $units->get(mb_strtoupper(trim((string) ($l['unit'] ?? ''))) ?: $base->code);
+            if (! $unit && ! $service) {
                 throw ValidationException::withMessages(["lines.{$i}.unit" => "Satuan {$l['unit']} tidak ada di Master UOM."]);
             }
             $item->setRelation('unit', $base);
             try {
-                $ratio = $this->uom->documentRatio($item, $unit);
+                $ratio = $service ? '1' : $this->uom->documentRatio($item, $unit);
             } catch (ValidationException $e) {
                 throw ValidationException::withMessages(["lines.{$i}.unit" => "{$item->code}: ".collect($e->errors())->flatten()->first()]);
             }
             $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$item->code}");
             $baseQty = MrpQty::mul($qty, $ratio, 8);
-            if (! MrpQty::fitsStock($baseQty)) {
+            if (! $service && ! MrpQty::fitsStock($baseQty)) {
                 throw ValidationException::withMessages(["lines.{$i}.qty" => MrpQty::show($qty)." {$unit->code} = ".MrpQty::show($baseQty)." {$base->code}; stok dicatat dengan 2 desimal. Sesuaikan jumlahnya."]);
             }
-            $hit = $prices ? $this->prices->price($prices, $item, null, $unit->code) : null;
+            $unitText = $service ? (mb_strtoupper((string) ($this->text($l['unit'] ?? null, 20) ?? $prices?->get(SalesPrices::key($item->id, null))['unit'] ?? '')) ?: null) : $unit->code;
+            $hit = $prices ? $this->prices->price($prices, $item, null, $unitText) : null;
             $price = trim((string) ($prices ? ($hit['price'] ?? '0') : ($l['price'] ?? '0')));
             $disc = trim((string) ($prices ? ($hit['discount_pct'] ?? '0') : ($l['discount_pct'] ?? '0'))) ?: '0';
             if (! is_numeric($price) || (float) $price < 0) {
@@ -580,7 +582,7 @@ class SalesOrderService
             $subtotal = bcadd($subtotal, $total, 2);
             $lines[$item->id] = ($hit ? ['sales_information_id' => $hit['sales_information_id']] : []) + [
                 'item_id' => $item->id, 'item_code' => $item->code, 'description' => mb_substr((string) $item->description, 0, 400),
-                'qty' => $qty, 'unit' => $unit->code, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $base->code,
+                'qty' => $qty, 'unit' => $unitText, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $service ? null : $base->code,
                 'price' => $price, 'discount_pct' => UomConverter::roundDec($disc, 2), 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i,
             ];
         }

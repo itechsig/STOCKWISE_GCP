@@ -93,6 +93,7 @@ class SalesPrices
         $price = $hit['price'];
         $unit = mb_strtoupper(trim((string) $unit));
         $from = mb_strtoupper(trim((string) $hit['unit']));
+        $item = $item?->product_kind === 'JASA' ? null : $item; // a service: its unit is a word, never converted
         if ($item) {
             $base = Unit::find($item->unit_id);
             $from = $from !== '' ? $from : (string) $base?->code;

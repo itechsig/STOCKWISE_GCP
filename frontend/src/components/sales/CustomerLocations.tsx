@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { useCustomers, type Customer } from '@/features/salesOrders/api'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 
 export interface CustomerAddress { label: string; address: string }
@@ -15,14 +18,31 @@ export function useCustomerAddresses(c: Customer | null): CustomerAddress[] {
   return customerAddresses(c && (data?.find((x) => x.id === c.id) ?? c))
 }
 
-/** Fills an address field from one of the customer's locations; nothing to choose = not shown. */
-export function LocationPicker({ addresses, value, onPick, placeholder }: { addresses: CustomerAddress[]; value: string; onPick: (address: string) => void; placeholder: string }) {
-  if (addresses.length < 2) return null
+/**
+ * One field for an address: chosen from the customer's addresses, or typed when it is another one (then the same field
+ * becomes a text box). A customer without addresses: typed.
+ */
+export function AddressField({ id, addresses, value, onChange, text }: {
+  id: string; addresses: CustomerAddress[]; value: string; onChange: (address: string) => void
+  text: { placeholder: string; other: string; back: string }
+}) {
+  const [other, setOther] = useState(false)
   const at = addresses.findIndex((a) => a.address === value)
+  if (addresses.length > 0 && !other && (at >= 0 || !value)) {
+    return (
+      <Select id={id} value={at < 0 ? '' : String(at)} onChange={(e) => {
+        if (e.target.value === 'other') { setOther(true); onChange('') } else onChange(e.target.value === '' ? '' : addresses[Number(e.target.value)].address)
+      }}>
+        <option value="">{text.placeholder}</option>
+        {addresses.map((a, i) => <option key={i} value={i}>{a.label}: {a.address}</option>)}
+        <option value="other">{text.other}</option>
+      </Select>
+    )
+  }
   return (
-    <Select aria-label={placeholder} value={at < 0 ? '' : String(at)} onChange={(e) => { if (e.target.value !== '') onPick(addresses[Number(e.target.value)].address) }}>
-      <option value="">{placeholder}</option>
-      {addresses.map((a, i) => <option key={i} value={i}>{a.label}: {a.address}</option>)}
-    </Select>
+    <div className="flex gap-2">
+      <Input id={id} maxLength={255} value={value} onChange={(e) => { setOther(true); onChange(e.target.value) }} />
+      {addresses.length > 0 && <Button type="button" variant="outline" size="sm" className="h-10 shrink-0" onClick={() => { setOther(false); onChange('') }}>{text.back}</Button>}
+    </div>
   )
 }

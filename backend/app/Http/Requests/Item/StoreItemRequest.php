@@ -12,6 +12,14 @@ class StoreItemRequest extends FormRequest
         return true;
     }
 
+    /** a service has no unit: it is never counted in stock */
+    protected function prepareForValidation(): void
+    {
+        if ($this->input('product_kind') === 'JASA') {
+            $this->merge(['unit_id' => null]);
+        }
+    }
+
     public function rules(): array
     {
         return [

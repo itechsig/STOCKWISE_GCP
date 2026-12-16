@@ -25,14 +25,13 @@ use Illuminate\Validation\ValidationException;
  *   submit            → WAITING: locked, the Direktur is told
  *   decide            the Direktur: APPROVE (frozen, its content hashed) / REJECT / REVISION (back to Sales)
  *   respond           the customer accepts, asks changes or declines (Quotation Link, or recorded by Sales)
- *   checkPo           Sales records the customer's PO against the approved version: any difference is listed and
- *                     blocks the order until a revision is approved
- *   confirm           approved + PO verified → ONE Sales Order (SalesOrderService::fromQuotation), or, for a
- *                     revision of an already confirmed quotation, the revision is applied to that order
+ *                     Accepted = CLOSED: its prices go to Sales Information, where Sales Orders take them from
+ *   confirm           only for orders made from a quotation before they stood on their own: an accepted revision is
+ *                     applied to that order
  *   revise            an approved / rejected / confirmed version is never edited: a new version (revision + 1)
  *                     is drafted with a reason; the older one is SUPERSEDED once the new one is approved
  *
- * One quotation (all its versions) makes at most one Sales Order. Nothing here moves stock.
+ * Nothing here moves stock.
  */
 class SalesQuotationService
 {
@@ -152,6 +151,7 @@ class SalesQuotationService
 
         return DB::transaction(function () use ($q, $user, $reason) {
             $q = $this->locked($q, ['APPROVED', 'REJECTED', 'CONFIRMED'], 'Hanya quotation yang sudah diputuskan Direktur yang direvisi. Draft diubah langsung.');
+            $this->notClosed($q);
             if ($open = $this->openRevision($q)) {
                 throw ValidationException::withMessages(['status' => "Revisi {$open->label()} masih berjalan."]);
             }
@@ -216,13 +216,13 @@ class SalesQuotationService
     }
 
     /** The customer's answer on an approved, valid version: once per version. $user null = through the link. */
-    public function respond(SalesQuotation $q, ?User $user, string $response, string $name, ?string $note, ?string $poNumber = null): SalesQuotation
+    public function respond(SalesQuotation $q, ?User $user, string $response, string $name, ?string $note): SalesQuotation
     {
         if (! isset(self::RESPONSES[$response])) {
             throw ValidationException::withMessages(['response' => 'Jawaban tidak dikenal.']);
         }
 
-        return DB::transaction(function () use ($q, $user, $response, $name, $note, $poNumber) {
+        return DB::transaction(function () use ($q, $user, $response, $name, $note) {
             $q = $this->locked($q, ['APPROVED'], 'Quotation ini tidak sedang menunggu jawaban pelanggan.');
             if ($q->isExpired()) {
                 throw ValidationException::withMessages(['status' => 'Masa berlaku quotation ini sudah lewat.']);
@@ -235,92 +235,14 @@ class SalesQuotationService
             }
             $name = mb_substr(trim($name), 0, 150);
             $q->update(['customer_response' => $response, 'customer_response_name' => $name, 'customer_response_note' => $this->text($note, 1000), 'customer_responded_at' => now()]
-                + ($poNumber && ! $q->po_number ? ['po_number' => mb_substr(trim($poNumber), 0, 60)] : []));
+                // a PO that differed, from when POs were checked here: the answer replaces it
+                + ($q->po_status === 'MISMATCH' ? ['po_status' => null, 'po_mismatch' => null] : []));
             if ($q->isAccepted()) {
                 $this->recordInformation($q, $user);
             }
-            $this->log($q, 'CUSTOMER_'.$response, $user, null, null, trim(($poNumber ? "PO {$poNumber}. " : '').($note ?? '')) ?: null, $user ? null : $name);
+            $this->log($q, 'CUSTOMER_'.$response, $user, null, null, $this->text($note, 1000), $user ? null : $name);
             $this->tell(fn () => NotificationDispatcher::toUser($q->responsible_id, 'sales', $response === 'ACCEPTED' ? 'success' : 'warning',
                 "{$q->label()}: pelanggan ".mb_strtolower(self::RESPONSES[$response]), "{$name}".($note ? ": {$note}" : ''), "/sales-quotations/{$q->id}"));
-
-            return $q->refresh();
-        });
-    }
-
-    // ------------------------------------------------------------------ the customer's PO
-
-    /**
-     * Sales records the customer's PO against the approved version and says what it orders per line. Differences
-     * (quantity, price, a line missing, items added, other terms, another customer) are listed and nothing is accepted
-     * silently: the quotation then needs a revision, approved again.
-     *
-     * @param  array{po_number:string, po_date:string, customer_matches:bool, terms_match:bool, extra_items:?string, lines:array<int|string, array{qty:mixed, price:mixed}>}  $data
-     */
-    public function checkPo(SalesQuotation $q, User $user, array $data): SalesQuotation
-    {
-        return DB::transaction(function () use ($q, $user, $data) {
-            $q = $this->locked($q, ['APPROVED'], 'PO pelanggan dicatat pada quotation yang sudah disetujui Direktur.');
-            if ($q->isExpired()) {
-                throw ValidationException::withMessages(['status' => 'Masa berlaku quotation ini sudah lewat: buat revisi.']);
-            }
-            if ($q->customer_response === 'DECLINED') {
-                throw ValidationException::withMessages(['status' => 'Pelanggan menolak quotation ini.']);
-            }
-            if ($this->openRevision($q)) {
-                throw ValidationException::withMessages(['status' => 'Quotation ini sedang direvisi.']);
-            }
-            $poDate = Carbon::parse($data['po_date'])->toDateString();
-            if ($poDate > $this->today()) {
-                throw ValidationException::withMessages(['po_date' => 'Tanggal PO tidak boleh setelah hari ini.']);
-            }
-            if (! DB::table('sales_quotation_attachments')->where(['sales_quotation_root_id' => $q->rootId(), 'kind' => 'PO'])->exists()) {
-                throw ValidationException::withMessages(['files' => 'Unggah dokumen PO pelanggan dulu.']);
-            }
-            $given = $data['lines'] ?? [];
-            $diff = [];
-            if (empty($data['customer_matches'])) {
-                $diff[] = ['type' => 'CUSTOMER', 'label' => "PO tidak diterbitkan oleh {$q->customer_name}"];
-            }
-            if (empty($data['terms_match'])) {
-                $diff[] = ['type' => 'TERMS', 'label' => 'Syarat pembayaran / pengiriman di PO berbeda dengan quotation'];
-            }
-            foreach ($q->lines as $l) {
-                $g = $given[$l->id] ?? null;
-                $name = $l->item_code ? "{$l->item_code} {$l->description}" : (string) $l->description;
-                $qty = $g === null ? null : trim((string) ($g['qty'] ?? ''));
-                if ($qty === null || $qty === '' || ! is_numeric($qty) || (float) $qty <= 0) {
-                    if ($qty !== null && $qty !== '' && (! is_numeric($qty) || (float) $qty < 0)) {
-                        throw ValidationException::withMessages(["lines.{$l->id}.qty" => "Jumlah PO {$name} tidak valid."]);
-                    }
-                    $diff[] = ['type' => 'MISSING', 'line_id' => $l->id, 'label' => "{$name} tidak ada di PO", 'quotation' => MrpQty::show($l->qty)." {$l->unit}", 'po' => null];
-                    $l->update(['po_qty' => 0, 'po_price' => null]);
-
-                    continue;
-                }
-                $price = trim((string) ($g['price'] ?? ''));
-                if ($price !== '' && (! is_numeric($price) || (float) $price < 0)) {
-                    throw ValidationException::withMessages(["lines.{$l->id}.price" => "Harga PO {$name} tidak valid."]);
-                }
-                $qty = MrpQty::dec($qty);
-                if (MrpQty::cmp($qty, $l->qty) !== 0) {
-                    $diff[] = ['type' => 'QTY', 'line_id' => $l->id, 'label' => "Jumlah {$name} berbeda", 'quotation' => MrpQty::show($l->qty)." {$l->unit}", 'po' => MrpQty::show($qty)." {$l->unit}"];
-                }
-                if ($price !== '' && bccomp(UomConverter::roundDec($price, 2), MrpQty::dec($l->price), 2) !== 0) {
-                    $diff[] = ['type' => 'PRICE', 'line_id' => $l->id, 'label' => "Harga {$name} berbeda", 'quotation' => $this->rp($l->price), 'po' => $this->rp($price)];
-                }
-                $l->update(['po_qty' => $qty, 'po_price' => $price === '' ? null : UomConverter::roundDec($price, 2)]);
-            }
-            if ($extra = $this->text($data['extra_items'] ?? null, 500)) {
-                $diff[] = ['type' => 'EXTRA', 'label' => "Barang di PO yang tidak ada di quotation: {$extra}"];
-            }
-            $status = $diff === [] ? 'VERIFIED' : 'MISMATCH';
-            $q->update(['po_number' => mb_substr(trim((string) $data['po_number']), 0, 60), 'po_date' => $poDate, 'po_status' => $status,
-                'po_mismatch' => $diff === [] ? null : json_encode($diff, JSON_UNESCAPED_UNICODE), 'po_checked_at' => now(), 'po_checked_by' => $user->id]);
-            if ($q->isAccepted()) {
-                $this->recordInformation($q, $user);
-            }
-            $this->log($q, $status === 'VERIFIED' ? 'PO_VERIFIED' : 'PO_MISMATCH', $user, null, null,
-                "PO {$q->po_number}".($diff ? ': '.collect($diff)->pluck('label')->implode('; ') : ' sesuai quotation'));
 
             return $q->refresh();
         });
@@ -330,7 +252,7 @@ class SalesQuotationService
 
     /**
      * Why this version cannot be confirmed now (empty = it can): approved by the Direktur and unchanged since,
-     * valid, the PO verified, no revision running, and no order yet (or a revision to apply to it).
+     * valid, accepted by the customer, no revision running, and no order yet (or a revision to apply to it).
      *
      * @return list<string>
      */
@@ -361,16 +283,14 @@ class SalesQuotationService
         if ($q->customer_response === 'DECLINED') {
             $why[] = 'Pelanggan menolak quotation ini.';
         }
-        if ($q->po_status === null) {
-            $why[] = 'PO pelanggan belum dicatat dan dicek.';
-        } elseif ($q->po_status === 'MISMATCH') {
-            $why[] = 'PO pelanggan berbeda dengan quotation: revisi quotation dan minta approval Direktur lagi.';
+        if (! $q->isAccepted() && $q->customer_response !== 'DECLINED') {
+            $why[] = 'Pelanggan belum menyetujui quotation ini.';
         }
 
         return $why;
     }
 
-    /** Approved + PO verified → the one Sales Order (or the revision applied to it). Its goods are asked from the warehouse at once. */
+    /** Approved + accepted by the customer → the one Sales Order (or the revision applied to it). Its goods are asked from the warehouse at once. */
     public function confirm(SalesQuotation $q, User $user, ?string $deliveryDate = null): SalesOrder
     {
         if ($deliveryDate !== null) {
@@ -400,6 +320,7 @@ class SalesQuotationService
     {
         return DB::transaction(function () use ($q, $user, $reason) {
             $q = $this->locked($q, ['DRAFT', 'WAITING', 'REVISION', 'APPROVED', 'REJECTED'], 'Quotation yang sudah jadi Sales Order tidak dibatalkan di sini.');
+            $this->notClosed($q);
             $reason = $this->text($reason, 255);
             if ($q->status !== 'DRAFT' && $reason === null) {
                 throw ValidationException::withMessages(['reason' => 'Isi alasan pembatalan.']);
@@ -614,27 +535,28 @@ class SalesQuotationService
                     throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} tercantum dua kali. Gabungkan jumlahnya di satu baris."]);
                 }
                 $seen[$item->id] = true;
+                $service = $item->product_kind === 'JASA'; // no unit in the master: the unit is a word, nothing is converted
                 $base = $item->unit_id ? $units->firstWhere('id', $item->unit_id) : null;
-                if (! $base) {
+                if (! $base && ! $service) {
                     throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} belum punya satuan. Atur dulu di menu UOM."]);
                 }
-                $unit = $units->get(mb_strtoupper(trim((string) ($l['unit'] ?? ''))) ?: $base->code);
-                if (! $unit) {
+                $unit = $service ? null : $units->get(mb_strtoupper(trim((string) ($l['unit'] ?? ''))) ?: $base->code);
+                if (! $unit && ! $service) {
                     throw ValidationException::withMessages(["lines.{$i}.unit" => "Satuan {$l['unit']} tidak ada di Master UOM."]);
                 }
                 $item->setRelation('unit', $base);
                 try {
-                    $ratio = $this->uom->documentRatio($item, $unit);
+                    $ratio = $service ? '1' : $this->uom->documentRatio($item, $unit);
                 } catch (ValidationException $e) {
                     throw ValidationException::withMessages(["lines.{$i}.unit" => "{$item->code}: ".collect($e->errors())->flatten()->first()]);
                 }
                 $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$item->code}");
                 $baseQty = MrpQty::mul($qty, $ratio, 8);
-                if (! MrpQty::fitsStock($baseQty)) {
+                if (! $service && ! MrpQty::fitsStock($baseQty)) {
                     throw ValidationException::withMessages(["lines.{$i}.qty" => MrpQty::show($qty)." {$unit->code} = ".MrpQty::show($baseQty)." {$base->code}; stok dicatat dengan 2 desimal. Sesuaikan jumlahnya."]);
                 }
                 $row = ['line_type' => 'ITEM', 'item_id' => $item->id, 'item_code' => $item->code, 'description' => $this->text($l['description'] ?? null, 400) ?? mb_substr((string) $item->description, 0, 400),
-                    'qty' => $qty, 'unit' => $unit->code, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $base->code];
+                    'qty' => $qty, 'unit' => $service ? (mb_strtoupper((string) $this->text($l['unit'] ?? null, 20)) ?: null) : $unit->code, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $service ? null : $base->code];
             }
             $total = UomConverter::roundDec(bcmul(bcmul(MrpQty::dec($row['qty']), MrpQty::dec($price), 8), bcdiv(bcsub('100', MrpQty::dec($disc), 4), '100', 8), 8), 2);
             $subtotal = bcadd($subtotal, $total, 2);
@@ -667,6 +589,13 @@ class SalesQuotationService
         }
 
         return [UomConverter::roundDec($price, 2), UomConverter::roundDec($disc, 2)];
+    }
+
+    private function notClosed(SalesQuotation $q): void
+    {
+        if ($q->isClosed()) {
+            throw ValidationException::withMessages(['status' => 'Quotation ini sudah Closed: Direktur dan pelanggan sudah setuju. Untuk harga baru, buat quotation baru.']);
+        }
     }
 
     private function locked(SalesQuotation $q, array $allowed, string $message): SalesQuotation

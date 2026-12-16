@@ -164,7 +164,6 @@ export const NAV: NavGroup[] = [
       { to: '/items?kind=LIQUID', label: 'Liquid', icon: Package, keywords: 'liquid gas cair master produk', permissions: ['item.view'] },
       { to: '/warehouses', label: 'Warehouses', icon: WarehouseIcon, keywords: 'master gudang rak lokasi zona baris kolom bin warehouse rack location', permissions: ['master.warehouse.view'] },
       { to: '/customers', label: 'Customers', icon: Contact, keywords: 'master pelanggan customer', permissions: ['master.customer.manage'] },
-      { to: '/workshops', label: 'Workshop', icon: Wrench, keywords: 'workshop bengkel servis internal luar master sales quotation', permissions: ['master.workshop.view'] },
       { to: '/vendors', label: 'Vendor', icon: Store, keywords: 'master vendor supplier pemasok', permissions: ['master.vendor.view'] },
       { to: '/employees', label: 'Pekerja', icon: Users, keywords: 'employees master pekerja karyawan pegawai roster', permissions: ['master.employee.view'] },
       { to: '/item-categories', label: 'Kategori Barang', icon: FolderTree, keywords: 'item categories master kategori induk anak prefix barang produk', permissions: ['master.category.view'] },

@@ -4,7 +4,7 @@ import type { Paginated } from '@/types/inventory'
 import type { Customer } from '@/features/salesOrders/api'
 import type { DeliveryMethod } from '@/components/sales/DeliveryMethod'
 
-export type SqStatus = 'DRAFT' | 'WAITING' | 'REVISION' | 'APPROVED' | 'EXPIRED' | 'REJECTED' | 'CONFIRMED' | 'SUPERSEDED' | 'CANCELLED'
+export type SqStatus = 'DRAFT' | 'WAITING' | 'REVISION' | 'APPROVED' | 'EXPIRED' | 'REJECTED' | 'CONFIRMED' | 'SUPERSEDED' | 'CLOSED' | 'CANCELLED'
 export type CustomerResponse = 'ACCEPTED' | 'CHANGES' | 'DECLINED'
 type Variant = 'warning' | 'default' | 'success' | 'neutral' | 'danger'
 
@@ -16,6 +16,7 @@ export const SQ_STATUS: Record<SqStatus, { label: string; variant: Variant }> = 
   EXPIRED: { label: 'Expired', variant: 'danger' },
   REJECTED: { label: 'Rejected', variant: 'danger' },
   CONFIRMED: { label: 'Confirmed · Sales Order', variant: 'success' },
+  CLOSED: { label: 'Closed', variant: 'success' },
   SUPERSEDED: { label: 'Superseded', variant: 'neutral' },
   CANCELLED: { label: 'Cancelled', variant: 'neutral' },
 }
@@ -90,7 +91,7 @@ export interface SqDetail extends Sq {
   accepted?: boolean
   /** its Sales Order is made on its own, in Sales Orders (no order was made from it) */
   order_apart?: boolean
-  can: { order?: boolean; edit: boolean; submit: boolean; decide: boolean; revise: boolean; respond: boolean; check_po: boolean; confirm: boolean; confirm_applies: boolean; link: boolean; cancel: boolean; files: boolean }
+  can: { order?: boolean; edit: boolean; submit: boolean; decide: boolean; revise: boolean; respond: boolean; confirm: boolean; confirm_applies: boolean; link: boolean; cancel: boolean; files: boolean }
   references: SiRow[]
   attachments: SqFile[]
   activity: { id: number; action: string; note: string | null; user_name: string | null; revision: number; at: string | null }[]
@@ -143,7 +144,6 @@ export function useSqStep(id: number) {
     decide: useMutation({ mutationFn: (d: { action: 'APPROVE' | 'REJECT' | 'REVISION'; note: string | null }) => post('decide', d), onSuccess }),
     revise: useMutation({ mutationFn: (reason: string) => post('revise', { reason }), onSuccess }),
     respond: useMutation({ mutationFn: (d: { response: CustomerResponse; name: string; note: string | null }) => post('respond', d), onSuccess }),
-    checkPo: useMutation({ mutationFn: (d: { po_number: string; po_date: string; customer_matches: boolean; terms_match: boolean; extra_items: string | null; lines: Record<number, { qty: string; price: string }> }) => post('check-po', d), onSuccess }),
     confirm: useMutation({ mutationFn: async (delivery_date: string | null) => (await api.post<{ data: { id: number; number: string } }>(`/api/sales-quotations/${id}/confirm`, { delivery_date })).data.data, onSuccess }),
     cancel: useMutation({ mutationFn: (reason: string | null) => post('cancel', { reason }), onSuccess }),
     link: useMutation({ mutationFn: (renew: boolean) => post('link', { renew }), onSuccess }),

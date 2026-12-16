@@ -52,10 +52,11 @@ flowchart LR
 flowchart LR
     SQ["Sales Quotation<br/>DRAFT · Sales isi harga"] -->|Simpan & Ajukan| DIR["Approval Direktur<br/>WAITING"]
     DIR -->|disetujui| LK["Link ke customer<br/>terima / ubah / tolak"]
-    DIR -.->|tiap baris dicatat| SI["Sales Information<br/>riwayat harga per customer"]
-    LK -->|PO masuk| CP{"Cek PO customer<br/>qty & harga"}
-    CP -.->|PO beda → revisi SQ| SQ
-    CP -->|cocok → confirm| SO["Sales Order<br/>tanpa approval lagi"]
+    LK -.->|minta ubah → revisi SQ| SQ
+    LK -->|diterima| CL["SQ CLOSED"]
+    CL -->|harga disepakati| SI["Sales Information<br/>harga per customer"]
+    SI -->|isi harga| SO["Sales Order<br/>berdiri sendiri · Manager → Direktur"]
+    SO -.->|item belum ada harga| SQ
     SO --> IR["Item Request<br/>admin gudang pilih item"]
     IR --> DO["Delivery Order<br/>stok −"]
     DO --> DL["Delivered<br/>penerima + foto surat jalan"]
@@ -184,10 +185,12 @@ Approval umum: **Manager → Direktur**. Semua perubahan stok lewat ledger dalam
 
 Catatan penting:
 
-- **Sales Quotation**: header (Business Unit, Contact Person, Workshop, Pengirim, Terms & Condition, Referensi
+- **Sales Quotation**: header (Business Unit, Contact Person, Alamat Penagihan, Pengirim, Terms & Condition, Referensi
   RFQ, dokumen lain) + item tab Barang / Jasa / Liquid. Barang boleh **nama bebas** (admin gudang memilih item
   sebenarnya di Item Request) atau dipilih dari master. **Simpan & Ajukan ke Direktur** langsung masuk Approval;
-  SQ yang disetujui tercatat di Sales Information sebagai riwayat penawaran ke customer.
+  SQ yang disetujui Direktur **dan customer** masuk Sales Information (SI).
+- **Sales Order** dibuat sendiri: customer, alamat kirim (lokasi dari Master Customer), barang; harga terakhir diambil
+  otomatis dari SI. Barang tanpa harga di SI dibuatkan SQ dulu.
 - **Harga**: role Gudang (`admin_gudang`) tidak pernah melihat harga — diputuskan di `App\Support\Prices`.
 - **Nomor dokumen**: `DOK/sumber/BULAN-ROMAWI/YY/URUT` (sejak 2026-11-27).
 - **Data Accurate** hanya arsip: tabel `accurate_*` dan riwayat sync tidak diperbarui lagi (Sync Agent dihapus
@@ -202,7 +205,7 @@ Catatan penting:
 | Manager | Approval tahap 1 |
 | Gudang (`admin_gudang`) | Master produk, stok, verifikasi & serah terima, Receipt, opname — **tanpa harga** |
 | Purchasing | Purchase Information, PO, vendor |
-| Sales | SQ, link ke customer, cek PO customer, Sales Order |
+| Sales | SQ, link ke customer, Sales Information, Sales Order |
 | Karyawan | Buat Item Request & pantau statusnya |
 
 Detail hak akses: [`docs/roles-permissions.md`](docs/roles-permissions.md) dan `App\Support\Rbac\Rbac`.

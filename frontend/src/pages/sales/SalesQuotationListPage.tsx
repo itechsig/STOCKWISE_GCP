@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 
 type Scope = 'open' | 'done' | 'all'
-const SCOPE: Record<Scope, string | undefined> = { open: 'DRAFT,WAITING,REVISION,APPROVED,EXPIRED', done: 'CONFIRMED,REJECTED,CANCELLED,SUPERSEDED', all: undefined }
+const SCOPE: Record<Scope, string | undefined> = { open: 'DRAFT,WAITING,REVISION,APPROVED,EXPIRED', done: 'CLOSED,CONFIRMED,REJECTED,CANCELLED,SUPERSEDED', all: undefined }
 const rupiah = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
 
 const columns: Column<Sq>[] = [
@@ -28,7 +28,6 @@ const columns: Column<Sq>[] = [
   { key: 'status', header: 'Status', cell: (q) => <div className="flex flex-wrap gap-1">
     <Badge variant={SQ_STATUS[q.status].variant}>{SQ_STATUS[q.status].label}</Badge>
     {q.customer_answer && q.status === 'APPROVED' && <Badge variant={RESPONSE[q.customer_answer].variant}>{RESPONSE[q.customer_answer].label}</Badge>}
-    {q.po_status && q.status === 'APPROVED' && <Badge variant={q.po_status === 'VERIFIED' ? 'success' : 'danger'}>{q.po_status === 'VERIFIED' ? 'PO verified' : 'PO differs'}</Badge>}
     {q.order_number && <Badge variant="neutral">{q.order_number}</Badge>}
   </div> },
 ]
@@ -49,7 +48,7 @@ export function SalesQuotationListPage() {
       <PageHeader title="Sales Quotations" icon={<FileSignature className="size-5" />} actions={hasPermission('sq.create') && <Button size="sm" onClick={() => navigate('/sales-quotations/new')}><Plus className="size-4" /> New Quotation</Button>} />
       <Tabs<Scope> value={scope} onChange={(v) => { setScope(v); setStatus(''); setPage(1) }} tabs={[{ key: 'open', label: 'In progress' }, { key: 'done', label: 'Closed' }, { key: 'all', label: 'All' }]} />
       <FilterBar>
-        <Input className="w-full sm:max-w-sm" placeholder="Search quotation, customer, PO no., item…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
+        <Input className="w-full sm:max-w-sm" placeholder="Search quotation, customer, item…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
         <div className="w-full sm:w-52"><Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
           <option value="">All in this tab</option>{Object.entries(SQ_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </Select></div>

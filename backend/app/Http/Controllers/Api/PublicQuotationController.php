@@ -9,7 +9,6 @@ use App\Services\SalesOrderService;
 use App\Services\SalesQuotationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -73,16 +72,8 @@ class PublicQuotationController extends Controller
             'response' => ['required', Rule::in(array_keys(SalesQuotationService::RESPONSES))],
             'name' => ['required', 'string', 'max:150'],
             'note' => [Rule::requiredIf(fn () => $request->input('response') === 'CHANGES'), 'nullable', 'string', 'max:1000'],
-            'po_number' => ['nullable', 'string', 'max:60'],
-            'files' => ['nullable', 'array', 'max:5'],
-            'files.*' => ['file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,heic,doc,docx,xls,xlsx'],
-        ], ['name.required' => 'Isi nama Anda.', 'note.required' => 'Tulis perubahan yang Anda minta.', 'files.*.max' => 'Ukuran tiap dokumen maksimal 10 MB.']);
-        DB::transaction(function () use ($q, $data, $request) {
-            $this->service->respond($q, null, $data['response'], $data['name'], $data['note'] ?? null, $data['po_number'] ?? null);
-            if ($request->hasFile('files')) {
-                SalesQuotationController::storeFiles($q, $request->file('files'), $data['response'] === 'ACCEPTED' ? 'PO' : 'OTHER', null, mb_substr(trim($data['name']), 0, 150));
-            }
-        });
+        ], ['name.required' => 'Isi nama Anda.', 'note.required' => 'Tulis perubahan yang Anda minta.']);
+        $this->service->respond($q, null, $data['response'], $data['name'], $data['note'] ?? null);
 
         return $this->show($token);
     }

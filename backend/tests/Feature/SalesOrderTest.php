@@ -65,7 +65,7 @@ class SalesOrderTest extends TestCase
 
     /**
      * A Sales Order made from its quotation, as before orders stood on their own (those run on): quotation → Direktur →
-     * the customer's PO checked → confirmed.
+     * the customer → confirmed.
      *
      * @return array{0:int, 1:string, 2:User}
      */
@@ -82,10 +82,8 @@ class SalesOrderTest extends TestCase
         $this->actingAsRole('direktur');
         $this->postJson("{$at}/decide", ['action' => 'APPROVE'])->assertOk();
         Sanctum::actingAs($sales);
-        $this->post("{$at}/attachments", ['kind' => 'PO', 'files' => [UploadedFile::fake()->create('PO-77.pdf', 50, 'application/pdf')]], ['Accept' => 'application/json'])->assertOk();
-        $lines = collect($this->getJson($at)->json('data.lines'))->mapWithKeys(fn ($l) => [$l['id'] => ['qty' => $l['qty'], 'price' => $l['price']]])->all();
-        $this->postJson("{$at}/check-po", ['po_number' => 'PO-77', 'po_date' => now()->toDateString(), 'customer_matches' => true, 'terms_match' => true, 'lines' => $lines])
-            ->assertOk()->assertJsonPath('data.po.status', 'VERIFIED');
+        $this->postJson("{$at}/respond", ['response' => 'ACCEPTED', 'name' => 'Ibu Sinta'])->assertOk();
+        DB::table('sales_quotations')->where('id', $q['id'])->update(['po_number' => 'PO-77']);
         $so = app(SalesQuotationService::class)->confirm(SalesQuotation::findOrFail($q['id']), $sales);
 
         return [$so->id, "/api/sales-orders/{$so->id}", $sales];
@@ -144,7 +142,7 @@ class SalesOrderTest extends TestCase
         // the time to accept it is over: the price agreed goes on
         DB::table('sales_informations')->update(['valid_until' => now()->subDay()->toDateString()]);
         DB::table('sales_quotations')->update(['valid_until' => now()->subDay()->toDateString()]);
-        $this->getJson($at)->assertJsonPath('data.status', 'APPROVED')->assertJsonPath('data.can.order', true);
+        $this->getJson($at)->assertJsonPath('data.status', 'CLOSED')->assertJsonPath('data.can.order', true);
 
         $prices = collect($this->getJson("/api/sales-orders/prices?customer_id={$this->customer->id}")->assertOk()->json('data'));
         $this->assertEqualsCanonicalizing([5000, 15000], $prices->pluck('price')->all());
@@ -193,6 +191,19 @@ class SalesOrderTest extends TestCase
         // changed while a draft: priced again
         $o = $this->putJson("/api/sales-orders/{$o['id']}", $this->payload(['delivery_method' => 'PICKUP', 'lines' => [['item_id' => $this->pen->id, 'qty' => 2, 'price' => 1]]]))->assertOk()->json('data');
         $this->assertEquals([1000, 2000], [$o['lines'][0]['price'], $o['subtotal']]);
+    }
+
+    public function test_a_service_of_the_master_has_no_unit_and_is_still_sold(): void
+    {
+        $this->actingAsRole('super_admin');
+        $id = $this->postJson('/api/items', ['code' => 'JSA.001', 'description' => 'JASA PASANG', 'product_kind' => 'JASA', 'unit_id' => $this->pen->unit_id])->assertCreated()->json('data.id');
+        $this->assertNull(Item::find($id)->unit_id);
+        $this->putJson("/api/items/{$id}", ['product_kind' => 'JASA', 'unit_id' => $this->pen->unit_id])->assertOk();
+        $this->assertNull(Item::find($id)->unit_id);
+        $sales = $this->actingAsRole('sales');
+        $this->quoted($sales, [['item_id' => $id, 'qty' => 1, 'unit' => 'kunjungan', 'price' => 300000]]);
+        $o = $this->postJson('/api/sales-orders', $this->payload(['delivery_method' => 'PICKUP', 'lines' => [['item_id' => $id, 'qty' => 2]]]))->assertCreated()->json('data');
+        $this->assertEquals(['KUNJUNGAN', null, 300000, 600000], [$o['lines'][0]['unit'], $o['lines'][0]['base_unit'], $o['lines'][0]['price'], $o['subtotal']]);
     }
 
     public function test_a_legacy_order_is_still_approved_by_the_manager_then_the_direktur(): void

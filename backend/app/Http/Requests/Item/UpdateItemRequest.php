@@ -12,6 +12,15 @@ class UpdateItemRequest extends FormRequest
         return true;
     }
 
+    /** a service has no unit: it is never counted in stock (goods turned into a service keep theirs while stock is recorded) */
+    protected function prepareForValidation(): void
+    {
+        $item = $this->route('item');
+        if ($this->input('product_kind', $item->product_kind) === 'JASA' && ! \Illuminate\Support\Facades\DB::table('inventory')->where('item_id', $item->id)->where('actual_qty', '!=', 0)->exists()) {
+            $this->merge(['unit_id' => null]);
+        }
+    }
+
     public function rules(): array
     {
         $id = $this->route('item')->id;

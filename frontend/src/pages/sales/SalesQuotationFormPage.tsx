@@ -7,7 +7,7 @@ import { toast } from '@/lib/notify'
 import { useAuth } from '@/auth/AuthContext'
 import type { Customer, SalesPrefill } from '@/features/salesOrders/api'
 import { SQ_STATUS, uploadSqFiles, useSaveSq, useSiReference, useSq, useSqFormOptions, type SiRow, type SqDetail } from '@/features/salesQuotations/api'
-import { customerAddresses, LocationPicker, useCustomerAddresses } from '@/components/sales/CustomerLocations'
+import { AddressField, customerAddresses, useCustomerAddresses } from '@/components/sales/CustomerLocations'
 import { DeliveryMethodSelect, type DeliveryMethod } from '@/components/sales/DeliveryMethod'
 import { useItemLookup, type ItemLookupResult } from '@/features/inventory/api'
 import { CustomerPicker, UnitSelect } from './SalesOrderFormPage'
@@ -144,7 +144,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const quotationNo = sq && !['DRAFT', 'WAITING', 'REVISION'].includes(sq.status) ? sq.label : 'Auto Generate By System'
 
   // a master item picked: the numbers already typed stay
-  const pickItem = (it: ItemLookupResult) => setDraft((d) => ({ ...d, type: 'ITEM', kind: tab, item_id: it.id, code: it.code, description: it.description, unit: it.unit ?? '', baseUnit: it.unit }))
+  const pickItem = (it: ItemLookupResult) => setDraft((d) => ({ ...d, type: 'ITEM', kind: tab, item_id: it.id, code: it.code, description: it.description, unit: tab === 'JASA' ? d.unit || 'LOT' : it.unit ?? '', baseUnit: it.unit }))
   const unpick = () => setDraft((d) => blankDraft(tab, { description: d.description, qty: d.qty, price: d.price, discount: d.discount }))
   const addToList = () => {
     setErr(null)
@@ -272,7 +272,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         <div className="space-y-1.5"><Label htmlFor="sq-rfq">Referensi RFQ</Label><Input id="sq-rfq" maxLength={100} value={h.rfq_reference} onChange={set('rfq_reference')} /></div>
         <div className="space-y-1.5"><Label htmlFor="sq-notes">Catatan</Label><Textarea id="sq-notes" rows={2} maxLength={2000} value={h.notes} onChange={set('notes')} /></div>
         <div className="space-y-1.5 md:col-span-2"><Label htmlFor="sq-addr">Alamat kirim</Label>
-          <LocationPicker addresses={addresses} value={h.delivery_address} onPick={(a) => setH((x) => ({ ...x, delivery_address: a }))} placeholder="Pilih dari lokasi customer, atau ketik di bawah" /><Input id="sq-addr" maxLength={255} value={h.delivery_address} onChange={set('delivery_address')} /></div>
+          <AddressField key={customer?.id ?? 0} id="sq-addr" addresses={addresses} value={h.delivery_address} onChange={(a) => setH((x) => ({ ...x, delivery_address: a }))} text={{ placeholder: 'Pilih Alamat Kirim', other: 'Alamat lain (ketik sendiri)…', back: 'Pilih dari daftar' }} /></div>
         <div className="space-y-1.5 md:col-span-2"><Label>Pengiriman</Label>
           <DeliveryMethodSelect value={method} note={h.delivery_note} onChange={setMethod} onNote={(n) => setH((x) => ({ ...x, delivery_note: n }))} /></div>
         {siTerms.length > 0 && (
