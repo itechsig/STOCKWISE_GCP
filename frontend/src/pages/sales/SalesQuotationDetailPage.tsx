@@ -10,6 +10,7 @@ import {
   RESPONSE, SQ_ACTIVITY, SQ_STATUS, deleteSqFile, downloadSqFile, uploadSqFiles, useSq, useSqStep,
   type CustomerResponse, type SqDetail, type SqFile,
 } from '@/features/salesQuotations/api'
+import type { SalesPrefill } from '@/features/salesOrders/api'
 import { StepsBar } from '@/components/itemRequests/RequestTimeline'
 import type { TimelineStep } from '@/features/itemRequests/api'
 import { Card } from '@/components/ui/card'
@@ -138,11 +139,13 @@ function FlowSteps({ sq }: { sq: SqDetail }) {
     step('director', 'Director approval', s === 'WAITING' ? 'current' : s === 'REJECTED' ? 'rejected' : approvedOnce ? 'done' : 'todo', sq.approved?.at,
       sq.approved?.by ?? (s === 'REJECTED' ? 'rejected' : null)),
     step('customer', 'Customer / PO',
-      sq.po.status === 'VERIFIED' || s === 'CONFIRMED' ? 'done' : sq.po.status === 'MISMATCH' || sq.customer_response?.value === 'DECLINED' ? 'rejected' : s === 'APPROVED' ? 'current' : 'todo',
-      sq.po.checked?.at, sq.po.number ? `PO ${sq.po.number}` : sq.customer_response ? RESPONSE[sq.customer_response.value].label : null),
+      sq.accepted || sq.po.status === 'VERIFIED' || s === 'CONFIRMED' ? 'done' : sq.po.status === 'MISMATCH' || sq.customer_response?.value === 'DECLINED' ? 'rejected' : s === 'APPROVED' ? 'current' : 'todo',
+      sq.po.checked?.at ?? (sq.accepted ? sq.customer_response?.at : null), sq.po.number ? `PO ${sq.po.number}` : sq.customer_response ? RESPONSE[sq.customer_response.value].label : null),
+    // an order is made on its own with the prices accepted here; one made from this quotation before is still followed
+    ...(sq.order_apart ? [step('si', 'Sales Information', sq.accepted ? 'done' : 'todo', null, sq.accepted ? 'price ready for Sales Orders' : null)] : [
     step('order', 'Sales Order', sq.order ? (sq.order.review_required ? 'rejected' : 'done') : 'todo', sq.confirmed?.at, sq.order?.number ?? null),
     step('warehouse', 'Warehouse', sq.order && !sq.order.review_required ? (sq.order.status === 'DONE' ? 'done' : 'current') : 'todo', null,
-      sq.order?.status === 'DONE' ? 'delivered' : null),
+      sq.order?.status === 'DONE' ? 'delivered' : null)]),
   ]
   return <Card className="rounded-lg px-4 py-4 sm:px-5"><StepsBar steps={steps} showNote /></Card>
 }
@@ -166,7 +169,7 @@ function CheckPoModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
     })
   }
   return (
-    <Modal open onClose={onClose} form title={`Customer PO · ${sq.label}`} description="Type what the customer's PO says. Any difference from the approved quotation is listed and blocks the Sales Order."
+    <Modal open onClose={onClose} form title={`Customer PO · ${sq.label}`} description="Type what the customer's PO says. Any difference from the approved quotation is listed and needs a revision."
       footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" disabled={step.checkPo.isPending} onClick={submit}>{step.checkPo.isPending && <Loader2 className="size-4 animate-spin" />} Check PO</Button></>}>
       <div className="space-y-3">
         {!hasPo && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Upload the customer's PO document first (Documents › Customer PO).</p>}
@@ -198,6 +201,12 @@ function CheckPoModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
     </Modal>
   )
 }
+
+/** A new Sales Order started with what this quotation says; its prices come from Sales Information. */
+const orderFrom = (sq: SqDetail): SalesPrefill => ({
+  customer: sq.customer!, delivery_address: sq.delivery_address, delivery_method: sq.delivery_method, delivery_note: sq.delivery_note, customer_po: sq.po.number, payment_terms: sq.payment_terms,
+  lines: sq.lines.map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: String(l.qty), note: l.note })),
+})
 
 /** The customer's answer, recorded by Sales (phone, e-mail …). */
 function RespondModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
@@ -300,12 +309,13 @@ export function SalesQuotationDetailPage() {
       ? <Button size="sm" variant="outline" onClick={() => void copyLink(linkUrl)}><Copy className="size-4" /> Copy customer link</Button>
       : <Button size="sm" variant="outline" disabled={step.link.isPending} onClick={() => step.link.mutate(false, { onSuccess: (d) => { if (d.link) void copyLink(`${window.location.origin}${d.link.path}`) }, onError })}><Link2 className="size-4" /> Customer link</Button>)}
     {sq.can.respond && <Button size="sm" variant="outline" onClick={() => setAsk('respond')}><MessageSquareReply className="size-4" /> Customer answer</Button>}
-    {sq.can.check_po && <Button size="sm" variant={sq.po.status ? 'outline' : 'default'} onClick={() => setAsk('po')}><ClipboardCheck className="size-4" /> {sq.po.status ? 'Check PO again' : 'Record customer PO'}</Button>}
+    {sq.can.check_po && <Button size="sm" variant={sq.po.status || sq.accepted ? 'outline' : 'default'} onClick={() => setAsk('po')}><ClipboardCheck className="size-4" /> {sq.po.status ? 'Check PO again' : 'Record customer PO'}</Button>}
     {sq.can.confirm && <Button size="sm" onClick={() => setAsk('confirm')}><ShoppingBag className="size-4" /> {sq.can.confirm_applies ? 'Apply to Sales Order' : 'Confirm → Sales Order'}</Button>}
+    {sq.can.order && sq.customer && <Button size="sm" onClick={() => navigate('/sales-orders/new', { state: orderFrom(sq) })}><ShoppingBag className="size-4" /> Create Sales Order</Button>}
     {sq.can.revise && <Button size="sm" variant="outline" onClick={() => setAsk('revise')}><GitBranch className="size-4" /> Revise</Button>}
     {sq.can.cancel && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('cancel')}><Ban className="size-4" /> Cancel</Button>}
   </>
-  const showBlockers = sq.status === 'APPROVED' || sq.status === 'EXPIRED'
+  const showBlockers = !sq.order_apart && (sq.status === 'APPROVED' || sq.status === 'EXPIRED')
 
   return (
     <DocPage back={{ to: '/sales-quotations', label: 'Sales Quotations' }} kind="Sales Quotation" number={sq.label} subtitle={sq.customer_name} actions={actions}
@@ -365,7 +375,7 @@ export function SalesQuotationDetailPage() {
       <DocSection title="Quotation">
         <FieldGrid items={[
           { label: 'Business Unit', value: sq.business_unit, hidden: !sq.business_unit }, { label: 'Contact Person', value: sq.contact_person, hidden: !sq.contact_person },
-          { label: 'Workshop', value: sq.workshop_name, hidden: !sq.workshop_name }, { label: 'Pengirim', value: sq.sender_name, hidden: !sq.sender_name },
+          { label: 'Alamat Penagihan', value: sq.billing_address, hidden: !sq.billing_address }, { label: 'Pengirim', value: sq.sender_name, hidden: !sq.sender_name },
           { label: 'Referensi RFQ', value: sq.rfq_reference, hidden: !sq.rfq_reference },
           { label: 'Customer', value: sq.customer_name }, { label: 'Quotation date', value: fmtDate(sq.quotation_date) }, { label: 'Valid until', value: fmtDate(sq.valid_until) },
           { label: 'Payment terms', value: sq.payment_terms, hidden: !sq.payment_terms }, { label: 'Delivery terms', value: sq.delivery_terms, hidden: !sq.delivery_terms }, { label: 'Delivery', value: deliveryText(sq.delivery_method, sq.delivery_note) ?? '-' },

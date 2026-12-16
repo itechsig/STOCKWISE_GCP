@@ -877,6 +877,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::prefix('sales-orders')->group(function (): void {
         $c = SalesOrderController::class;
         Route::get('/', [$c, 'index'])->middleware('permission:so.view')->name('api.sales-orders.index');
+        Route::get('/prices', [$c, 'prices'])->middleware('permission:so.create')->name('api.sales-orders.prices');
         Route::get('/items/{item}/units', [$c, 'units'])->whereNumber('item')->middleware('permission:so.create')->name('api.sales-orders.units');
         Route::get('/{order}', [$c, 'show'])->whereNumber('order')->middleware('permission:so.view')->name('api.sales-orders.show');
         Route::post('/', [$c, 'store'])->middleware(['permission:so.create', 'throttle:60,1'])->name('api.sales-orders.store');

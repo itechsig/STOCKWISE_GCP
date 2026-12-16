@@ -1,17 +1,19 @@
 import { useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Plus, Trash2, X } from 'lucide-react'
 import { api, apiErrorMessage } from '@/lib/api'
 import { toast } from '@/lib/notify'
 import { matchesWords } from '@/lib/search'
 import { useAuth } from '@/auth/AuthContext'
-import { deleteSoFile, downloadSoFile, uploadSoFiles, useCustomers, useSaveSo, useSo, type Customer, type SoDetail } from '@/features/salesOrders/api'
+import { customerAddresses, LocationPicker, useCustomerAddresses } from '@/components/sales/CustomerLocations'
+import { deleteSoFile, downloadSoFile, uploadSoFiles, quotationFor, useCustomers, useSaveSo, useSiPrices, useSo, type Customer, type SalesPrefill, type SiPrice, type SoDetail } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
 import { DeliveryMethodField, type DeliveryMethod } from '@/components/sales/DeliveryMethod'
-import { fmtQty } from '@/features/mrp/api'
+import { fmtDate, fmtQty } from '@/features/mrp/api'
 import { useItemLookup, type ItemLookupResult } from '@/features/inventory/api'
 import { CustomerForm } from './CustomersPage'
+import { rupiah } from './SalesOrderDetailPage'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
 import { PageHeader } from '@/components/PageHeader'
@@ -53,18 +55,24 @@ export function UnitSelect({ line, onChange }: { line: Pick<Line, 'item_id' | 'u
  * The item name, typed freely (admin sales does not have to know the warehouse's names): the warehouse matches it later.
  * While typing, items of the master that look alike are offered; picking one is optional.
  */
-function NameInput({ line, onType, onPick }: { line: Line; onType: (v: string) => void; onPick: (it: ItemLookupResult) => void }) {
+function NameInput({ line, prices, onType, onPick, onPrice }: { line: Line; prices: SiPrice[]; onType: (v: string) => void; onPick: (it: ItemLookupResult) => void; onPrice: (p: SiPrice) => void }) {
   const [open, setOpen] = useState(false)
   const lookup = useItemLookup(open && !line.item_id ? line.description : '')
-  const found = (lookup.data ?? []).slice(0, 8)
+  const priced = line.item_id ? [] : prices.filter((p) => matchesWords(`${p.item_code ?? ''} ${p.description ?? ''}`, line.description)).slice(0, 8)
+  const found = (lookup.data ?? []).filter((it) => !priced.some((p) => p.item_id === it.id)).slice(0, 8)
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <Input data-name aria-label={`Item name ${line.key}`} placeholder="e.g. thick notebook, blue cover" maxLength={400} value={line.description}
         onFocus={() => setOpen(true)} onChange={(e) => { onType(e.target.value); setOpen(true) }} />
       {line.item_id ? <div className="mt-0.5 text-[11px] text-emerald-700">{line.code} · from the Product Master</div> : null}
-      {open && !line.item_id && found.length > 0 && (
+      {open && !line.item_id && (found.length > 0 || priced.length > 0) && (
         <ul className="absolute z-20 mt-1 max-h-64 w-full min-w-[20rem] overflow-auto rounded-md border bg-card text-sm shadow-md">
-          <li className="px-3 py-1.5 text-[11px] text-muted-foreground">Maybe one of these (optional): otherwise the warehouse matches it</li>
+          {priced.length > 0 && <li className="px-3 py-1.5 text-[11px] text-muted-foreground">With a price in Sales Information</li>}
+          {priced.map((p) => (
+            <li key={`si${p.si_id}`}><button type="button" className="flex w-full justify-between gap-3 px-3 py-2 text-left hover:bg-muted" onClick={() => { onPrice(p); setOpen(false) }}>
+              <span><span className="text-[13px] text-muted-foreground">{p.item_code}</span> {p.description}</span><span className="shrink-0 tabular-nums">{rupiah(p.price)}{p.unit ? ` / ${p.unit}` : ''}</span></button></li>
+          ))}
+          {found.length > 0 && <li className="px-3 py-1.5 text-[11px] text-muted-foreground">Maybe one of these (optional): otherwise the warehouse matches it</li>}
           {found.map((it) => (
             <li key={it.id}><button type="button" className="block w-full px-3 py-2 text-left hover:bg-muted" onClick={() => { onPick(it); setOpen(false) }}>
               <span className="text-[13px] text-muted-foreground">{it.code}</span> {it.description}</button></li>
@@ -89,7 +97,7 @@ export function CustomerPicker({ value, onChange }: { value: Customer | null; on
       </div>
     )
   }
-  const rows = (data ?? []).filter((c) => matchesWords(`${c.name} ${c.code ?? ''} ${c.address ?? ''}`, q)).slice(0, 30)
+  const rows = (data ?? []).filter((c) => matchesWords(`${c.name} ${c.code ?? ''} ${c.address ?? ''} ${(c.locations ?? []).map((l) => `${l.name} ${l.address}`).join(' ')}`, q)).slice(0, 30)
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <div className="flex gap-2">
@@ -107,17 +115,34 @@ export function CustomerPicker({ value, onChange }: { value: Customer | null; on
   )
 }
 
-function SoForm({ so }: { so?: SoDetail }) {
+const plain = (v: string | null) => (v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+/** the price a line gets: by its item, or by the name it was quoted under (the server decides the same way) */
+const priceOf = (prices: SiPrice[], l: Line) => prices.find((p) => (l.item_id ? p.item_id === l.item_id : !p.item_id && plain(p.description) === plain(l.description)))
+
+function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
   const navigate = useNavigate()
+  // an order of before keeps the prices it has
+  const si = !so || !!so.price_from_si
+  const { hasPermission } = useAuth()
   const save = useSaveSo()
-  const [customer, setCustomer] = useState<Customer | null>(so?.customer ?? null)
-  const [h, setH] = useState({ customer_po: so?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? '', payment_terms: so?.payment_terms ?? '', notes: so?.notes ?? '' })
+  const [customer, setCustomer] = useState<Customer | null>(so?.customer ?? from?.customer ?? null)
+  const priceList = useSiPrices(si ? customer?.id ?? null : null)
+  const prices = priceList.data?.prices ?? []
+  const [h, setH] = useState({ customer_po: so?.customer_po ?? from?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? from?.delivery_address ?? '', payment_terms: so?.payment_terms ?? from?.payment_terms ?? '', notes: so?.notes ?? '' })
+  const addresses = useCustomerAddresses(customer)
+  /** another customer: its address when there is one; with several, the admin says which. One typed by hand stays. */
+  const pickCustomer = (c: Customer | null) => {
+    const before = addresses.map((a) => a.address)
+    const own = customerAddresses(c)
+    setCustomer(c)
+    setH((x) => ({ ...x, delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? (own.length === 1 ? own[0].address : '') : x.delivery_address }))
+  }
   // a price already on an older order is kept as it is
-  const [lines, setLines] = useState<Line[]>(() => [...(so?.lines ?? []).map((l) => ({ key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: String(l.qty), note: l.note ?? '', price: l.price ? String(l.price) : '', discount: l.discount_pct ? String(l.discount_pct) : '' })), emptyLine()])
+  const [lines, setLines] = useState<Line[]>(() => [...(so?.lines ?? []).map((l) => ({ key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: String(l.qty), note: l.note ?? '', price: l.price ? String(l.price) : '', discount: l.discount_pct ? String(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), emptyLine()])
   const [err, setErr] = useState<string | null>(null)
   // how the goods reach the customer: always asked
-  const [method, setMethod] = useState<DeliveryMethod | ''>(so?.delivery_method ?? '')
-  const [methodNote, setMethodNote] = useState(so?.delivery_note ?? '')
+  const [method, setMethod] = useState<DeliveryMethod | ''>(so?.delivery_method ?? from?.delivery_method ?? '')
+  const [methodNote, setMethodNote] = useState(so?.delivery_note ?? from?.delivery_note ?? '')
   // documents: on a new order picked here and uploaded with it; on a draft uploaded at once
   const qc = useQueryClient()
   const [pending, setPending] = useState<File[]>([])
@@ -137,11 +162,19 @@ function SoForm({ so }: { so?: SoDetail }) {
   const filled = lines.filter((l) => l.description.trim() || l.qty.trim())
   const add = () => { setLines((ls) => [...ls, emptyLine()]); setTimeout(() => { const all = root.current?.querySelectorAll<HTMLInputElement>('[data-name]'); all?.[all.length - 1]?.focus() }, 0) }
 
-  const submit = () => {
+  const unpriced = si && customer && priceList.data ? filled.filter((l) => l.description.trim() && !priceOf(prices, l)).length : 0
+  // shown while typing; an item ordered in another unit than its price is converted by the server when saved
+  const known = filled.map((l) => ({ l, p: priceOf(prices, l) })).filter((x) => x.p)
+  const sameUnits = known.every(({ l, p }) => !p!.unit || !l.unit.trim() || l.unit.trim().toUpperCase() === p!.unit)
+  const subtotal = known.reduce((sum, { l, p }) => sum + Math.round(num(l.qty) * p!.price * (100 - p!.discount_pct)) / 100, 0)
+
+  /** saves the draft; with `quote`, then starts the quotation for its items without a price */
+  const submit = (quote = false) => {
     setErr(null)
     if (!customer) return setErr('Select the customer.')
     if (filled.length === 0) return setErr('Fill in at least one item.')
     if (!method) return setErr('Choose how the goods reach the customer (delivered by us, picked up, or parcel).')
+    if (si && method !== 'PICKUP' && !h.delivery_address.trim()) return setErr('Choose the delivery address of the customer.')
     const bad = filled.findIndex((l) => !l.description.trim() || !(num(l.qty) > 0))
     if (bad >= 0) return setErr(`Item ${bad + 1}: fill in the item name and quantity (more than 0).`)
     save.mutate({
@@ -160,6 +193,8 @@ function SoForm({ so }: { so?: SoDetail }) {
           try { await uploadSoFiles(d.id, pending) } catch (e) { toast.error(`Documents not uploaded: ${apiErrorMessage(e)}`) }
         }
         navigate(`/sales-orders/${d.id}`, { replace: true })
+        const ask = quote ? quotationFor(d) : null
+        if (ask?.lines.length) navigate('/sales-quotations/new', { state: ask })
       },
       onError: (e) => setErr(apiErrorMessage(e)),
     })
@@ -168,14 +203,15 @@ function SoForm({ so }: { so?: SoDetail }) {
   return (
     <div className="space-y-4">
       <BackLink to={so ? `/sales-orders/${so.id}` : '/sales-orders'} label={so ? so.number : 'Sales Orders'} />
-      <PageHeader title={so ? `Edit ${so.number}` : 'New Sales Order'} actions={<Button size="sm" disabled={save.isPending} onClick={submit}>{save.isPending && <Loader2 className="size-4 animate-spin" />} Save draft</Button>} />
+      <PageHeader title={so ? `Edit ${so.number}` : 'New Sales Order'} actions={<Button size="sm" disabled={save.isPending} onClick={() => submit()}>{save.isPending && <Loader2 className="size-4 animate-spin" />} Save draft</Button>} />
       <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-1.5 sm:col-span-2"><Label>Customer *</Label><CustomerPicker value={customer} onChange={(c) => { setCustomer(c); if (c?.address && !h.delivery_address) setH((x) => ({ ...x, delivery_address: c.address ?? '' })) }} /></div>
+        <div className="space-y-1.5 sm:col-span-2"><Label>Customer *</Label><CustomerPicker value={customer} onChange={pickCustomer} /></div>
         <div className="space-y-1.5"><Label htmlFor="so-po">Customer PO no.</Label><Input id="so-po" maxLength={60} value={h.customer_po} onChange={set('customer_po')} /></div>
         <div className="space-y-1.5"><Label htmlFor="so-terms">Payment terms</Label><Input id="so-terms" maxLength={100} placeholder="e.g. Net 30" value={h.payment_terms} onChange={set('payment_terms')} /></div>
         <div className="space-y-1.5"><Label htmlFor="so-date">Order date *</Label><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></div>
         <div className="space-y-1.5"><Label htmlFor="so-del">Delivery date</Label><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></div>
-        <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="so-addr">Delivery address</Label><Input id="so-addr" maxLength={255} value={h.delivery_address} onChange={set('delivery_address')} /></div>
+        <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="so-addr">Delivery address{si && method !== 'PICKUP' ? ' *' : ''}</Label>
+          <LocationPicker addresses={addresses} value={h.delivery_address} onPick={(a) => setH((x) => ({ ...x, delivery_address: a }))} placeholder="Pick a customer location, or type below" /><Input id="so-addr" maxLength={255} value={h.delivery_address} onChange={set('delivery_address')} /></div>
         <div className="space-y-1.5 sm:col-span-2 lg:col-span-4"><Label>Delivery *</Label>
           <DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></div>
         {filesReady && (
@@ -188,6 +224,7 @@ function SoForm({ so }: { so?: SoDetail }) {
         )}
       </Card>
 
+      {si && priceList.data?.ready === false && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">Sales Orders cannot be made here until the database migration has run.</p>}
       <div ref={root} className="overflow-visible rounded-lg border bg-card">
         <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2">
           <span className="text-sm font-semibold">Ordered items</span>
@@ -202,8 +239,10 @@ function SoForm({ so }: { so?: SoDetail }) {
             <li key={l.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 px-3 py-2.5 sm:grid-cols-[2rem_minmax(0,1.6fr)_6rem_7rem_minmax(0,1fr)_2.25rem] sm:items-start">
               <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground sm:block">{i + 1}</span>
               <div className="col-span-3 sm:col-span-1">
-                <NameInput line={l} onType={(v) => change(l.key, { description: v, ...(l.item_id ? { item_id: null, code: null, baseUnit: null } : {}) })}
-                  onPick={(it) => change(l.key, { item_id: it.id, code: it.code, description: it.description, unit: it.unit ?? l.unit, baseUnit: it.unit })} />
+                <NameInput line={l} prices={prices} onType={(v) => change(l.key, { description: v, ...(l.item_id ? { item_id: null, code: null, baseUnit: null } : {}) })}
+                  onPick={(it) => change(l.key, { item_id: it.id, code: it.code, description: it.description, unit: prices.find((p) => p.item_id === it.id)?.unit ?? it.unit ?? l.unit, baseUnit: it.unit })}
+                  onPrice={(p) => change(l.key, { item_id: p.item_id, code: p.item_code, description: p.description ?? '', unit: p.unit ?? l.unit, baseUnit: p.unit })} />
+                {si && customer && priceList.data && l.description.trim() && <PriceNote line={l} price={priceOf(prices, l)} />}
               </div>
               <Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${i + 1}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} />
               {l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
@@ -214,6 +253,13 @@ function SoForm({ so }: { so?: SoDetail }) {
           ))}
         </ul>
         <div className="border-t px-3 py-2"><Button variant="outline" size="sm" onClick={add}><Plus className="size-4" /> Add item</Button></div>
+        {si && customer && (known.length > 0 || unpriced > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm">
+            {unpriced > 0 ? <div className="flex flex-wrap items-center gap-2"><span className="text-amber-700">{unpriced} item(s) without a price in Sales Information: a quotation is needed first.</span>
+              {hasPermission('sq.create') && <Button size="sm" variant="outline" disabled={save.isPending} onClick={() => submit(true)}>Save draft &amp; create quotation</Button>}</div> : <span />}
+            <span className="tabular-nums">{sameUnits ? <>Subtotal <span className="font-semibold">{rupiah(subtotal)}</span></> : <span className="text-muted-foreground">Totals are calculated when saved</span>}</span>
+          </div>
+        )}
         <div className="space-y-1.5 border-t p-4"><Label htmlFor="so-notes">Notes</Label><Textarea id="so-notes" rows={3} maxLength={2000} value={h.notes} onChange={set('notes')} /></div>
       </div>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
@@ -221,10 +267,23 @@ function SoForm({ so }: { so?: SoDetail }) {
   )
 }
 
+/** The price a line takes from Sales Information, or that there is none. */
+function PriceNote({ line, price }: { line: Line; price?: SiPrice }) {
+  if (!price) return <div className="mt-0.5 text-[11px] text-amber-700">No price in Sales Information yet</div>
+  const other = price.unit && line.unit.trim() && line.unit.trim().toUpperCase() !== price.unit
+  return (
+    <div className="mt-0.5 text-[11px] text-sky-700 dark:text-sky-300">
+      {rupiah(price.price)}{price.unit ? ` / ${price.unit}` : ''}{price.discount_pct ? ` · disc. ${fmtQty(price.discount_pct)}%` : ''} · {price.source}{price.date ? ` · ${fmtDate(price.date)}` : ''}{price.every_customer ? ' · every customer' : ''}
+      {other && <span className="text-amber-700"> · {line.item_id ? `converted to ${line.unit.trim().toUpperCase()} when saved` : `only in ${price.unit}`}</span>}
+    </div>
+  )
+}
+
 /** New Sales Order, or an existing draft. */
 export function SalesOrderFormPage() {
   const { id } = useParams()
-  return id ? <EditForm id={Number(id)} /> : <SoForm />
+  const from = useLocation().state as SalesPrefill | null
+  return id ? <EditForm id={Number(id)} /> : <SoForm from={from?.customer ? from : null} />
 }
 
 function EditForm({ id }: { id: number }) {

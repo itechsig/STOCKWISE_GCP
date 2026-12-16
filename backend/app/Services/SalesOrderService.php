@@ -59,7 +59,7 @@ class SalesOrderService
         return (self::DELIVERY_METHODS[$method] ?? $method).($note ? " ({$note})" : '');
     }
 
-    public function __construct(private readonly DocumentNumberService $numbers, private readonly UomConverter $uom, private readonly WarehouseGate $gate) {}
+    public function __construct(private readonly DocumentNumberService $numbers, private readonly UomConverter $uom, private readonly WarehouseGate $gate, private readonly SalesPrices $prices) {}
 
     /**
      * The Manager / Direktur decides. Approved by the Direktur (CONFIRMED): its goods are asked from the warehouse at
@@ -115,14 +115,24 @@ class SalesOrderService
         return 'so';
     }
 
+    /**
+     * Until migration 2026_12_16_110000 has run, an order is only made from a quotation. Then it stands on its own: a
+     * customer, one of its addresses and the items, each priced from Sales Information.
+     */
+    public static function standalone(): bool
+    {
+        return SchemaCache::hasColumn('sales_orders', 'price_from_si');
+    }
+
     // ------------------------------------------------------------------ draft
 
-    public function create(User $user, array $data): SalesOrder
+    /** $fromSi: priced from Sales Information, a price given is not used. False: the orders of before, priced by hand. */
+    public function create(User $user, array $data, bool $fromSi = false): SalesOrder
     {
-        [$head, $lines] = $this->values($data);
+        [$head, $lines] = $this->values($data, $fromSi);
 
-        return DB::transaction(function () use ($user, $head, $lines) {
-            $order = SalesOrder::create($head + ['number' => $this->numbers->nextShort('SO'), 'status' => 'DRAFT', 'created_by' => $user->id, 'responsible_id' => $user->id]);
+        return DB::transaction(function () use ($user, $head, $lines, $fromSi) {
+            $order = SalesOrder::create($head + ($fromSi ? ['price_from_si' => true] : []) + ['number' => $this->numbers->nextShort('SO'), 'status' => 'DRAFT', 'created_by' => $user->id, 'responsible_id' => $user->id]);
             $order->lines()->createMany($lines);
             $this->logStep($order, 'CREATED', $user, null, 'DRAFT', null);
 
@@ -132,7 +142,7 @@ class SalesOrderService
 
     public function update(SalesOrder $order, User $user, array $data): SalesOrder
     {
-        [$head, $lines] = $this->values($data);
+        [$head, $lines] = $this->values($data, (bool) $order->price_from_si);
 
         return DB::transaction(function () use ($order, $user, $head, $lines) {
             $order = $this->locked($order, ['DRAFT'], 'Hanya SO draft yang bisa diubah.');
@@ -154,10 +164,52 @@ class SalesOrderService
             if ($order->lines()->count() === 0) {
                 throw ValidationException::withMessages(['lines' => 'SO belum punya barang.']);
             }
+            if ($order->price_from_si) {
+                $this->priceMissing($order);
+            }
             $this->submitToApproval($order, $user, $this->text($note, 500));
 
             return $order->refresh();
         });
+    }
+
+    /**
+     * Lines saved before their price was in Sales Information take it now (the quotation made for them was accepted
+     * since); one still without a price stops the order: it needs a quotation first.
+     */
+    private function priceMissing(SalesOrder $order): void
+    {
+        $open = $order->lines()->with('item')->whereNull('sales_information_id')->get();
+        if ($open->isEmpty()) {
+            return;
+        }
+        $prices = $this->prices->forCustomer((int) $order->customer_id);
+        $none = [];
+        foreach ($open as $l) {
+            if ($hit = $this->prices->price($prices, $l->item, $l->description, $l->unit)) {
+                $l->update($hit + ['line_total' => $this->lineTotal($l->qty, $hit['price'], $hit['discount_pct'])]);
+            } else {
+                $none[] = $l->item_code ? "{$l->item_code} {$l->description}" : (string) $l->description;
+            }
+        }
+        if ($none) {
+            throw ValidationException::withMessages(['lines' => 'Belum ada harga di Sales Information untuk '.implode(', ', $none).'. Buat Sales Quotation dulu; setelah disetujui Direktur dan customer, harganya terisi otomatis.']);
+        }
+        $subtotal = $order->lines()->get()->reduce(fn ($sum, $l) => bcadd($sum, MrpQty::dec($l->line_total), 2), '0');
+        $order->update($this->totals($subtotal, (float) $order->ppn_rate));
+    }
+
+    private function lineTotal(mixed $qty, string $price, string $disc): string
+    {
+        return UomConverter::roundDec(bcmul(bcmul(MrpQty::dec($qty), MrpQty::dec($price), 8), bcdiv(bcsub('100', MrpQty::dec($disc), 4), '100', 8), 8), 2);
+    }
+
+    /** @return array{subtotal:string, ppn_amount:string, total:string} */
+    private function totals(string $subtotal, float $ppn): array
+    {
+        $tax = UomConverter::roundDec(bcdiv(bcmul($subtotal, (string) $ppn, 8), '100', 8), 2);
+
+        return ['subtotal' => $subtotal, 'ppn_amount' => $tax, 'total' => bcadd($subtotal, $tax, 2)];
     }
 
     // ------------------------------------------------------------------ after the approval
@@ -327,7 +379,7 @@ class SalesOrderService
 
     // ------------------------------------------------------------------ from a Sales Quotation
 
-    /** Until migration 2026_11_28_100000 has run, orders are made by hand (legacy). */
+    /** Since migration 2026_11_28_100000 there are quotations (an order without one is legacy, or stands on its own: standalone). */
     public static function fromQuotationsOnly(): bool
     {
         return SalesQuotation::ready();
@@ -441,7 +493,7 @@ class SalesOrderService
     // ------------------------------------------------------------------ internals
 
     /** @return array{0: array<string, mixed>, 1: list<array<string, mixed>>} the header and the lines, checked and calculated */
-    private function values(array $data): array
+    private function values(array $data, bool $fromSi = false): array
     {
         $customer = Customer::find((int) ($data['customer_id'] ?? 0));
         if (! $customer || ! $customer->is_active) {
@@ -452,6 +504,10 @@ class SalesOrderService
         if ($delivery && $delivery < $order) {
             throw ValidationException::withMessages(['delivery_date' => 'Tanggal kirim tidak boleh sebelum tanggal SO.']);
         }
+        if ($fromSi && ($data['delivery_method'] ?? null) !== 'PICKUP' && $this->text($data['delivery_address'] ?? null, 255) === null) {
+            throw ValidationException::withMessages(['delivery_address' => 'Pilih alamat kirim customer.']);
+        }
+        $prices = $fromSi ? $this->prices->forCustomer($customer->id) : null;
         $ppn = (float) ($data['ppn_rate'] ?? 0);
         if (! in_array($ppn, array_map('floatval', SalesOrder::PPN_RATES), true)) {
             throw ValidationException::withMessages(['ppn_rate' => 'PPN harus 0%, 11% atau 12%.']);
@@ -474,10 +530,13 @@ class SalesOrderService
                     throw ValidationException::withMessages(["lines.{$i}.description" => 'Isi nama barang baris '.($i + 1).'.']);
                 }
                 $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$name}");
-                $unit = $this->text($l['unit'] ?? null, 20);
-                $lines["free-{$i}"] = ['item_id' => null, 'item_code' => null, 'description' => $name, 'qty' => $qty, 'unit' => $unit ? mb_strtoupper($unit) : null,
+                $unit = $this->text($l['unit'] ?? null, 20) ?? $prices?->get(SalesPrices::key(null, $name))['unit'] ?? null;
+                $hit = $prices ? $this->prices->price($prices, null, $name, $unit) : null;
+                $total = $hit ? $this->lineTotal($qty, $hit['price'], $hit['discount_pct']) : '0';
+                $subtotal = bcadd($subtotal, $total, 2);
+                $lines["free-{$i}"] = ($hit ?? []) + ['item_id' => null, 'item_code' => null, 'description' => $name, 'qty' => $qty, 'unit' => $unit ? mb_strtoupper($unit) : null,
                     'unit_ratio' => 1, 'base_qty' => MrpQty::floor2($qty), 'base_unit' => $unit ? mb_strtoupper($unit) : null,
-                    'price' => 0, 'discount_pct' => 0, 'line_total' => 0, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i];
+                    'price' => 0, 'discount_pct' => 0, 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i];
 
                 continue;
             }
@@ -507,8 +566,9 @@ class SalesOrderService
             if (! MrpQty::fitsStock($baseQty)) {
                 throw ValidationException::withMessages(["lines.{$i}.qty" => MrpQty::show($qty)." {$unit->code} = ".MrpQty::show($baseQty)." {$base->code}; stok dicatat dengan 2 desimal. Sesuaikan jumlahnya."]);
             }
-            $price = trim((string) ($l['price'] ?? '0'));
-            $disc = trim((string) ($l['discount_pct'] ?? '0')) ?: '0';
+            $hit = $prices ? $this->prices->price($prices, $item, null, $unit->code) : null;
+            $price = trim((string) ($prices ? ($hit['price'] ?? '0') : ($l['price'] ?? '0')));
+            $disc = trim((string) ($prices ? ($hit['discount_pct'] ?? '0') : ($l['discount_pct'] ?? '0'))) ?: '0';
             if (! is_numeric($price) || (float) $price < 0) {
                 throw ValidationException::withMessages(["lines.{$i}.price" => "Harga {$item->code} tidak valid."]);
             }
@@ -516,22 +576,20 @@ class SalesOrderService
                 throw ValidationException::withMessages(["lines.{$i}.discount_pct" => "Diskon {$item->code} harus 0–100%."]);
             }
             $price = UomConverter::roundDec($price, 2);
-            $total = UomConverter::roundDec(bcmul(bcmul(MrpQty::dec($qty), MrpQty::dec($price), 8), bcdiv(bcsub('100', MrpQty::dec($disc), 4), '100', 8), 8), 2);
+            $total = $this->lineTotal($qty, $price, $disc);
             $subtotal = bcadd($subtotal, $total, 2);
-            $lines[$item->id] = [
+            $lines[$item->id] = ($hit ? ['sales_information_id' => $hit['sales_information_id']] : []) + [
                 'item_id' => $item->id, 'item_code' => $item->code, 'description' => mb_substr((string) $item->description, 0, 400),
                 'qty' => $qty, 'unit' => $unit->code, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $base->code,
                 'price' => $price, 'discount_pct' => UomConverter::roundDec($disc, 2), 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i,
             ];
         }
-        $tax = UomConverter::roundDec(bcdiv(bcmul($subtotal, (string) $ppn, 8), '100', 8), 2);
 
         return [[
             'customer_id' => $customer->id, 'customer_name' => $customer->name, 'customer_po' => $this->text($data['customer_po'] ?? null, 60),
             'order_date' => $order, 'delivery_date' => $delivery, 'delivery_address' => $this->text($data['delivery_address'] ?? null, 255),
             'payment_terms' => $this->text($data['payment_terms'] ?? null, 100), 'ppn_rate' => $ppn, 'notes' => $this->text($data['notes'] ?? null),
-            'subtotal' => $subtotal, 'ppn_amount' => $tax, 'total' => bcadd($subtotal, $tax, 2),
-        ] + (self::deliveryMethodReady() ? [
+        ] + $this->totals($subtotal, $ppn) + (self::deliveryMethodReady() ? [
             'delivery_method' => $data['delivery_method'] ?? null, 'delivery_note' => $this->text($data['delivery_note'] ?? null, 150),
         ] : []), array_values($lines)];
     }

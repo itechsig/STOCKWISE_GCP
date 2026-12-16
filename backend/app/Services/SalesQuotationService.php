@@ -10,7 +10,6 @@ use App\Models\SalesQuotation;
 use App\Models\SalesQuotationLine;
 use App\Models\Unit;
 use App\Models\User;
-use App\Models\Workshop;
 use App\Services\Mrp\MrpQty;
 use App\Services\Notifications\NotificationDispatcher;
 use Illuminate\Support\Carbon;
@@ -117,9 +116,6 @@ class SalesQuotationService
                 $set += ['approved_at' => now(), 'approved_by' => $user->id, 'approved_hash' => $this->hash($q)];
             }
             $q->update($set);
-            if ($to === 'APPROVED') {
-                $this->recordInformation($q, $user);
-            }
             $this->log($q, $to === 'APPROVED' ? 'APPROVED' : ($to === 'REJECTED' ? 'REJECTED' : 'REVISION_REQUESTED'), $user, 'WAITING', $to, $note);
             if ($previous = $this->previous($q)) {
                 if ($to === 'APPROVED') {
@@ -165,7 +161,7 @@ class SalesQuotationService
             $copy = collect($q->getAttributes())->only([
                 'number', 'root_id', 'customer_id', 'customer_name', 'quotation_date', 'valid_until', 'delivery_address', 'delivery_method', 'delivery_note',
                 'delivery_terms', 'payment_terms', 'ppn_rate', 'subtotal', 'ppn_amount', 'total', 'notes', 'responsible_id', 'po_number', 'po_date', 'sales_order_id',
-                'business_unit', 'contact_person', 'workshop_id', 'sender_name', 'terms_conditions', 'rfq_reference',
+                'business_unit', 'contact_person', 'workshop_id', 'billing_address', 'sender_name', 'terms_conditions', 'rfq_reference',
             ])->all();
             $new = SalesQuotation::create($copy + ['revision' => (int) SalesQuotation::where('number', $q->number)->max('revision') + 1, 'previous_id' => $q->id,
                 'revision_reason' => $reason, 'status' => 'DRAFT', 'created_by' => $user->id, 'quotation_date' => $this->today()]);
@@ -240,6 +236,9 @@ class SalesQuotationService
             $name = mb_substr(trim($name), 0, 150);
             $q->update(['customer_response' => $response, 'customer_response_name' => $name, 'customer_response_note' => $this->text($note, 1000), 'customer_responded_at' => now()]
                 + ($poNumber && ! $q->po_number ? ['po_number' => mb_substr(trim($poNumber), 0, 60)] : []));
+            if ($q->isAccepted()) {
+                $this->recordInformation($q, $user);
+            }
             $this->log($q, 'CUSTOMER_'.$response, $user, null, null, trim(($poNumber ? "PO {$poNumber}. " : '').($note ?? '')) ?: null, $user ? null : $name);
             $this->tell(fn () => NotificationDispatcher::toUser($q->responsible_id, 'sales', $response === 'ACCEPTED' ? 'success' : 'warning',
                 "{$q->label()}: pelanggan ".mb_strtolower(self::RESPONSES[$response]), "{$name}".($note ? ": {$note}" : ''), "/sales-quotations/{$q->id}"));
@@ -317,6 +316,9 @@ class SalesQuotationService
             $status = $diff === [] ? 'VERIFIED' : 'MISMATCH';
             $q->update(['po_number' => mb_substr(trim((string) $data['po_number']), 0, 60), 'po_date' => $poDate, 'po_status' => $status,
                 'po_mismatch' => $diff === [] ? null : json_encode($diff, JSON_UNESCAPED_UNICODE), 'po_checked_at' => now(), 'po_checked_by' => $user->id]);
+            if ($q->isAccepted()) {
+                $this->recordInformation($q, $user);
+            }
             $this->log($q, $status === 'VERIFIED' ? 'PO_VERIFIED' : 'PO_MISMATCH', $user, null, null,
                 "PO {$q->po_number}".($diff ? ': '.collect($diff)->pluck('label')->implode('; ') : ' sesuai quotation'));
 
@@ -463,7 +465,7 @@ class SalesQuotationService
         }
         $out = [];
         $fields = ['valid_until' => 'Berlaku sampai', 'payment_terms' => 'Syarat pembayaran', 'delivery_terms' => 'Syarat pengiriman', 'delivery_method' => 'Cara kirim',
-            'delivery_note' => 'Catatan kirim', 'delivery_address' => 'Alamat kirim', 'ppn_rate' => 'PPN %', 'total' => 'Total', 'notes' => 'Catatan',
+            'delivery_note' => 'Catatan kirim', 'delivery_address' => 'Alamat kirim', 'billing_address' => 'Alamat penagihan', 'ppn_rate' => 'PPN %', 'total' => 'Total', 'notes' => 'Catatan',
             'contact_person' => 'Contact person', 'terms_conditions' => 'Terms & Condition', 'rfq_reference' => 'Referensi RFQ'];
         foreach ($fields as $f => $label) {
             $a = $this->plain($old->{$f});
@@ -508,8 +510,11 @@ class SalesQuotationService
 
     // ------------------------------------------------------------------ internals
 
-    /** Each line of the approved version becomes a Sales Information row: this item was quoted to this customer at this price (history). */
-    private function recordInformation(SalesQuotation $q, User $user): void
+    /**
+     * The Direktur approved it and the customer accepted it: each line becomes a Sales Information row, the price this
+     * customer buys at from now on (SalesPrices). $user null = accepted through the link.
+     */
+    private function recordInformation(SalesQuotation $q, ?User $user): void
     {
         if (! SalesInformation::fromQuotationReady() || SalesInformation::where('sales_quotation_id', $q->id)->exists()) {
             return;
@@ -523,9 +528,9 @@ class SalesQuotationService
                 'price' => $l->price, 'unit' => $l->unit, 'qty' => $l->qty, 'discount_pct' => $l->discount_pct,
                 'payment_terms' => $q->payment_terms, 'delivery_terms' => $q->delivery_terms,
                 'valid_from' => $q->quotation_date?->toDateString(), 'valid_until' => $q->valid_until?->toDateString(), 'is_active' => true,
-                'sales_quotation_id' => $q->id, 'created_by' => $user->id, 'updated_by' => $user->id,
+                'sales_quotation_id' => $q->id, 'created_by' => $user?->id, 'updated_by' => $user?->id,
             ]);
-            DB::table('sales_information_events')->insert(['sales_information_id' => $si->id, 'action' => 'FROM_SQ', 'changes' => null, 'user_id' => $user->id, 'created_at' => now()]);
+            DB::table('sales_information_events')->insert(['sales_information_id' => $si->id, 'action' => 'FROM_SQ', 'changes' => null, 'user_id' => $user?->id, 'created_at' => now()]);
         }
     }
 
@@ -570,13 +575,13 @@ class SalesQuotationService
             if (! in_array($unit, SalesQuotation::BUSINESS_UNITS, true)) {
                 throw ValidationException::withMessages(['business_unit' => 'Business unit tidak dikenal.']);
             }
-            $workshop = (int) ($data['workshop_id'] ?? 0) ?: null;
-            if ($workshop && ! Workshop::whereKey($workshop)->exists()) {
-                throw ValidationException::withMessages(['workshop_id' => 'Workshop tidak ditemukan.']);
-            }
-            $head = ['business_unit' => $unit, 'contact_person' => $this->text($data['contact_person'] ?? null, 150), 'workshop_id' => $workshop,
+            $head = ['business_unit' => $unit, 'contact_person' => $this->text($data['contact_person'] ?? null, 150),
                 'sender_name' => $this->text($data['sender_name'] ?? null, 150), 'terms_conditions' => $this->text($data['terms_conditions'] ?? null, 5000),
                 'rfq_reference' => $this->text($data['rfq_reference'] ?? null, 100)];
+        }
+        if (SalesQuotation::billingReady()) {
+            // one of the customer's addresses, kept as text; it replaces the workshop older quotations had in this field
+            $head += ['billing_address' => $this->text($data['billing_address'] ?? null, 255), 'workshop_id' => null];
         }
         $given = $data['lines'] ?? [];
         ksort($given);

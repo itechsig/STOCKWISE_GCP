@@ -6,12 +6,13 @@ import { SalesOrderFormPage } from './SalesOrderFormPage'
 
 const save = vi.fn()
 const customer = { id: 5, name: 'PT PELANGGAN', code: null, address: 'Jl. Satu', phone: null, email: null, tax_no: null, is_active: true }
-vi.mock('@/features/salesOrders/api', () => ({ useCustomers: () => ({ data: [customer] }), useSaveSo: () => ({ mutate: save, isPending: false }), useSo: () => ({}) }))
+vi.mock('@/features/salesOrders/api', () => ({ useCustomers: () => ({ data: [customer] }), useSaveSo: () => ({ mutate: save, isPending: false }), useSo: () => ({}),
+  useSiPrices: () => ({ data: { ready: true, prices: [{ si_id: 1, item_id: 9, item_code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS', price: 5000, discount_pct: 10, non_stock: false, source: 'SQ/XII/26/001', date: '2026-12-01', every_customer: false }] } }) }))
 vi.mock('@/features/inventory/api', () => ({ useItemLookup: (q: string) => ({ data: q.length >= 2 ? [{ id: 9, code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS' }] : [] }) }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => false }) }))
 vi.mock('./CustomersPage', () => ({ CustomerForm: () => null }))
 
-it('items are typed freely, no price; a suggestion of the master may be picked', () => {
+it('the price comes from Sales Information, never typed; an item without one asks for a quotation', () => {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SalesOrderFormPage /></MemoryRouter></QueryClientProvider>)
   expect(screen.queryByLabelText(/^Price/)).toBeNull()
   fireEvent.focus(screen.getByLabelText('Customer'))
@@ -25,6 +26,10 @@ it('items are typed freely, no price; a suggestion of the master may be picked',
   fireEvent.change(names()[1], { target: { value: 'buku' } })
   fireEvent.click(screen.getAllByText(/BUKU TULIS 58/).at(-1)!)
   fireEvent.change(screen.getByLabelText('Quantity 2'), { target: { value: '2' } })
+  expect(screen.getByText(/Rp 5.000 \/ PCS · disc. 10% · SQ\/XII\/26\/001/)).toBeInTheDocument()
+  expect(screen.getByText('No price in Sales Information yet')).toBeInTheDocument()
+  expect(screen.getByText(/1 item\(s\) without a price/)).toBeInTheDocument()
+  expect(screen.getByText('Rp 9.000')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('radio', { name: /Picked up by the customer/ }))
   fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
   expect(save.mock.calls[0][0].data.delivery_method).toBe('PICKUP')

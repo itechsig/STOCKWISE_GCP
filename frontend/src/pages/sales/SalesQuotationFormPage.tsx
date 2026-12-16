@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Info, ListPlus, Loader2, Paperclip, RotateCcw, Save, Send, Trash2, X } from 'lucide-react'
 import { api, apiErrorMessage } from '@/lib/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/notify'
 import { useAuth } from '@/auth/AuthContext'
-import type { Customer } from '@/features/salesOrders/api'
+import type { Customer, SalesPrefill } from '@/features/salesOrders/api'
 import { SQ_STATUS, uploadSqFiles, useSaveSq, useSiReference, useSq, useSqFormOptions, type SiRow, type SqDetail } from '@/features/salesQuotations/api'
+import { customerAddresses, LocationPicker, useCustomerAddresses } from '@/components/sales/CustomerLocations'
 import { DeliveryMethodSelect, type DeliveryMethod } from '@/components/sales/DeliveryMethod'
 import { useItemLookup, type ItemLookupResult } from '@/features/inventory/api'
 import { CustomerPicker, UnitSelect } from './SalesOrderFormPage'
@@ -95,27 +96,38 @@ const blankDraft = (tab: Kind, keep?: Partial<Draft>): Draft => ({
   qty: '', price: '', discount: '', note: '', ...keep,
 })
 
-function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
+function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales Order that have no price yet */ from?: SalesPrefill | null; onReset: () => void }) {
   const navigate = useNavigate()
   const save = useSaveSq()
   const qc = useQueryClient()
   const { user, hasPermission } = useAuth()
-  const [customer, setCustomer] = useState<Customer | null>(sq?.customer ?? null)
+  const [customer, setCustomer] = useState<Customer | null>(sq?.customer ?? from?.customer ?? null)
   const opts = useSqFormOptions(customer?.id ?? null)
   const [h, setH] = useState({
     quotation_date: sq?.quotation_date ?? ymd(new Date()), valid_until: sq?.valid_until ?? inDays(14),
-    business_unit: sq?.business_unit ?? 'Surya Inti Gas', contact_person: sq?.contact_person ?? '', workshop_id: sq?.workshop_id ? String(sq.workshop_id) : '',
+    business_unit: sq?.business_unit ?? 'Surya Inti Gas', contact_person: sq?.contact_person ?? '', billing_address: sq?.billing_address ?? from?.customer.address ?? '',
     sender_name: sq?.sender_name ?? (sq ? '' : user?.name ?? ''), terms_conditions: sq?.terms_conditions ?? '', rfq_reference: sq?.rfq_reference ?? '',
-    delivery_address: sq?.delivery_address ?? '', delivery_note: sq?.delivery_note ?? '', notes: sq?.notes ?? '', ppn_rate: String(sq?.ppn_rate ?? 11),
+    delivery_address: sq?.delivery_address ?? from?.delivery_address ?? '', delivery_note: sq?.delivery_note ?? from?.delivery_note ?? '', notes: sq?.notes ?? '', ppn_rate: String(sq?.ppn_rate ?? 11),
   })
+  const addresses = useCustomerAddresses(customer)
+  /** another customer: its main address; an address typed by hand stays, one of the customer before does not */
+  const pickCustomer = (c: Customer | null) => {
+    const before = addresses.map((a) => a.address)
+    const main = c ? customerAddresses(c)[0]?.address ?? '' : ''
+    setCustomer(c)
+    setH((x) => ({ ...x, billing_address: main, delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? main : x.delivery_address }))
+  }
   // filled once from the last terms used, while the user has not typed any
   const [termsTouched, setTermsTouched] = useState(!!sq)
   const terms = termsTouched ? h.terms_conditions : (h.terms_conditions || opts.data?.last_terms || '')
-  const [method, setMethod] = useState<DeliveryMethod | ''>(sq?.delivery_method ?? '')
-  const [lines, setLines] = useState<Line[]>(() => (sq?.lines ?? []).map((l) => ({
+  const [method, setMethod] = useState<DeliveryMethod | ''>(sq?.delivery_method ?? from?.delivery_method ?? '')
+  const [lines, setLines] = useState<Line[]>(() => (from && !sq ? from.lines.map((l): Line => ({
+    key: `n${++seq}`, type: l.item_id ? 'ITEM' : 'FREE', kind: l.item_id ? 'BARANG' : 'FREE', item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit,
+    qty: l.qty, price: '', discount: '', note: l.note ?? '',
+  })) : (sq?.lines ?? []).map((l) => ({
     key: `l${l.id}`, type: l.line_type, kind: l.line_type === 'TEXT' ? 'TEXT' : l.kind, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit,
     qty: String(l.qty), price: String(l.price), discount: l.discount_pct ? String(l.discount_pct) : '', note: l.note ?? '',
-  })))
+  }))))
   const [tab, setTab] = useState<Kind>('BARANG')
   const [draft, setDraft] = useState<Draft>(() => blankDraft('BARANG'))
   const [files, setFiles] = useState<File[]>([])
@@ -168,7 +180,7 @@ function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
         // older quotations keep the terms they had; new ones write them in Terms & Condition
         payment_terms: sq?.payment_terms ?? null, delivery_terms: sq?.delivery_terms ?? null,
         delivery_address: h.delivery_address.trim() || null, delivery_method: method || null, delivery_note: h.delivery_note.trim() || null, ppn_rate: Number(h.ppn_rate), notes: h.notes.trim() || null,
-        business_unit: h.business_unit, contact_person: h.contact_person.trim() || null, workshop_id: h.workshop_id ? Number(h.workshop_id) : null,
+        business_unit: h.business_unit, contact_person: h.contact_person.trim() || null, billing_address: h.billing_address.trim() || null,
         sender_name: h.sender_name.trim() || null, terms_conditions: terms.trim() || null, rfq_reference: h.rfq_reference.trim() || null,
         lines: lines.map((l) => ({ line_type: l.type, item_id: l.type === 'ITEM' ? l.item_id : null, description: l.description.trim() || null, qty: String(num(l.qty)), unit: l.unit.trim() || null,
           price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null, section: null })),
@@ -205,7 +217,8 @@ function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
     <div className="space-y-4">
       <BackLink to={sq ? `/sales-quotations/${sq.id}` : '/sales-quotations'} label={sq ? sq.label : 'Sales Quotations'} />
       <PageHeader title="Sales Quotation" subtitle={sq ? `Edit ${sq.label}` : 'New Data'} />
-      {!formReady && <Card className="border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/30">Business Unit, Contact Person, Workshop, Pengirim, Terms &amp; Condition, dan Referensi RFQ belum disimpan sampai migrasi database dijalankan.</Card>}
+      {from && !sq && <Card className="border-sky-300 bg-sky-50/60 p-3 text-sm dark:bg-sky-950/30">Dari Sales Order: item di bawah belum punya harga di Sales Information. Isi harganya; setelah Direktur dan customer setuju, harga terisi otomatis di Sales Order.</Card>}
+      {!formReady && <Card className="border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/30">Business Unit, Contact Person, Pengirim, Terms &amp; Condition, dan Referensi RFQ belum disimpan sampai migrasi database dijalankan.</Card>}
       {sq?.revision_reason && <Card className="border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/30">Revisi {sq.revision}: {sq.revision_reason}</Card>}
       {sq?.decision?.value === 'REVISION' && sq.decision.note && <Card className="border-orange-300 bg-orange-50/60 p-3 text-sm dark:bg-orange-950/30">Permintaan Direktur: {sq.decision.note}</Card>}
 
@@ -222,20 +235,21 @@ function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
         <div className="space-y-1.5"><Label htmlFor="sq-valid">Tanggal Berlaku</Label><Input id="sq-valid" type="date" min={h.quotation_date} value={h.valid_until} onChange={set('valid_until')} /></div>
         <div className="space-y-1.5"><Label>Nama Customer *</Label>
           {sq && sq.revision > 0 ? <div className="rounded-md border px-3 py-2 text-sm font-medium">{customer?.name}</div>
-            : <CustomerPicker value={customer} onChange={(c) => { setCustomer(c); if (c?.address && !h.delivery_address) setH((x) => ({ ...x, delivery_address: c.address ?? '' })) }} />}
+            : <CustomerPicker value={customer} onChange={pickCustomer} />}
         </div>
         <div className="space-y-1.5"><Label htmlFor="sq-contact">Contact Person</Label>
           <Input id="sq-contact" list="sq-contacts" maxLength={150} placeholder={customer ? 'Pilih / ketik Contact Person' : 'Pilih Nama Customer dulu'} disabled={!customer} value={h.contact_person} onChange={set('contact_person')} />
           <datalist id="sq-contacts">{(opts.data?.contacts ?? []).map((c) => <option key={c} value={c} />)}</datalist>
         </div>
-        <div className="space-y-1.5"><Label htmlFor="sq-ws">Workshop</Label>
-          <Select id="sq-ws" value={h.workshop_id} onChange={set('workshop_id')}>
-            <option value="">Pilih Workshop</option>
-            {(opts.data?.workshops ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-            {/* an older quotation may hold a workshop that was deactivated since: keep it shown */}
-            {sq?.workshop_id && sq.workshop_name && !(opts.data?.workshops ?? []).some((w) => String(w.id) === String(sq.workshop_id))
-              && <option value={sq.workshop_id}>{sq.workshop_name} (nonaktif)</option>}
+        <div className="space-y-1.5"><Label htmlFor="sq-ws">Alamat Penagihan</Label>
+          <Select id="sq-ws" value={h.billing_address} disabled={!customer || opts.data?.billing_ready === false} onChange={set('billing_address')}>
+            <option value="">{customer ? 'Pilih Alamat Penagihan' : 'Pilih Nama Customer dulu'}</option>
+            {addresses.map((a) => <option key={a.label} value={a.address}>{a.label}: {a.address}</option>)}
+            {/* the address it was saved with, changed in Master Customer since: keep it shown */}
+            {h.billing_address && !addresses.some((a) => a.address === h.billing_address) && <option value={h.billing_address}>{h.billing_address}</option>}
           </Select>
+          {opts.data?.billing_ready === false && <p className="text-xs text-amber-700">Belum bisa diisi sampai migrasi database dijalankan.</p>}
+          {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground">Customer ini belum punya alamat. Tambahkan di Master Data › Customers.</p>}
         </div>
         <div className="space-y-1.5"><Label htmlFor="sq-sender">Pengirim</Label><Input id="sq-sender" maxLength={150} value={h.sender_name} onChange={set('sender_name')} /></div>
         <div className="space-y-1.5 md:col-span-2"><Label htmlFor="sq-terms">Terms &amp; Condition</Label>
@@ -257,7 +271,8 @@ function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
         </div>
         <div className="space-y-1.5"><Label htmlFor="sq-rfq">Referensi RFQ</Label><Input id="sq-rfq" maxLength={100} value={h.rfq_reference} onChange={set('rfq_reference')} /></div>
         <div className="space-y-1.5"><Label htmlFor="sq-notes">Catatan</Label><Textarea id="sq-notes" rows={2} maxLength={2000} value={h.notes} onChange={set('notes')} /></div>
-        <div className="space-y-1.5 md:col-span-2"><Label htmlFor="sq-addr">Alamat kirim</Label><Input id="sq-addr" maxLength={255} value={h.delivery_address} onChange={set('delivery_address')} /></div>
+        <div className="space-y-1.5 md:col-span-2"><Label htmlFor="sq-addr">Alamat kirim</Label>
+          <LocationPicker addresses={addresses} value={h.delivery_address} onPick={(a) => setH((x) => ({ ...x, delivery_address: a }))} placeholder="Pilih dari lokasi customer, atau ketik di bawah" /><Input id="sq-addr" maxLength={255} value={h.delivery_address} onChange={set('delivery_address')} /></div>
         <div className="space-y-1.5 md:col-span-2"><Label>Pengiriman</Label>
           <DeliveryMethodSelect value={method} note={h.delivery_note} onChange={setMethod} onNote={(n) => setH((x) => ({ ...x, delivery_note: n }))} /></div>
         {siTerms.length > 0 && (
@@ -360,8 +375,9 @@ function SqForm({ sq, onReset }: { sq?: SqDetail; onReset: () => void }) {
 export function SalesQuotationFormPage() {
   const { id } = useParams()
   const [round, setRound] = useState(0)
+  const from = useLocation().state as SalesPrefill | null
   const reset = () => setRound((r) => r + 1)
-  return id ? <EditForm key={round} id={Number(id)} onReset={reset} /> : <SqForm key={round} onReset={reset} />
+  return id ? <EditForm key={round} id={Number(id)} onReset={reset} /> : <SqForm key={round} from={from?.customer ? from : null} onReset={reset} />
 }
 
 function EditForm({ id, onReset }: { id: number; onReset: () => void }) {

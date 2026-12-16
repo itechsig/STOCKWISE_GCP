@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { DELIVERY, SO_ACTIVITY, SO_STATUS, deleteSoFile, downloadSoFile, shipmentProof, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
+import { DELIVERY, SO_ACTIVITY, SO_STATUS, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
 import { deliveryText } from '@/components/sales/DeliveryMethod'
 import { useQueryClient } from '@tanstack/react-query'
@@ -30,7 +30,7 @@ export const rupiah = (n: number | null) => (n == null ? '' : 'Rp ' + n.toLocale
 export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: boolean }) {
   // the warehouse sees what is asked and shipped, not what it costs; no price is typed on a new order: the columns only when there is one
   const { sale: canSee } = usePrices()
-  const sale = canSee && so.lines.some((l) => (l.price ?? 0) > 0)
+  const sale = canSee && so.lines.some((l) => (l.price ?? 0) > 0 || l.price_source || l.price_missing)
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[13px]">
@@ -44,7 +44,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
               <td className="px-3 py-2"><div className="font-medium">{l.description}</div><div className="text-xs text-muted-foreground">{l.free ? <span className="text-amber-700">to be matched by the warehouse</span> : l.item_code}{l.note ? ` · ${l.note}` : ''}</div></td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{fmtQty(l.qty)} {l.unit}{l.unit !== l.base_unit && !l.free && <div className="text-[11px] text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>
               {sale && <>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(l.price)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{l.price_source && <div className="max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : ''}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">{rupiah(l.line_total)}</td>
               </>}
@@ -144,6 +144,12 @@ export function SalesOrderDetailPage() {
       {so.quotation && <div className="rounded-md border px-3 py-2 text-sm">From quotation <Link className="font-medium text-primary hover:underline" to={`/sales-quotations/${so.quotation.id}`}>{so.quotation.label}</Link>
         {so.quotation.current_id !== so.quotation.id && so.quotation.current_label && <> · now on <Link className="text-primary hover:underline" to={`/sales-quotations/${so.quotation.current_id}`}>{so.quotation.current_label}</Link></>}
         {so.quotation.approved_by && <span className="text-muted-foreground"> · prices approved by {so.quotation.approved_by} {fmtDate(so.quotation.approved_at)}</span>}</div>}
+      {so.status === 'DRAFT' && so.lines.some((l) => l.price_missing) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">
+          <span>{so.lines.filter((l) => l.price_missing).length} item(s) have no price in Sales Information for this customer. Make a quotation first; once the Direktur and the customer agree, send this order to approval and the price is filled in.</span>
+          {can('sq.create') && so.customer && <Button size="sm" onClick={() => navigate('/sales-quotations/new', { state: quotationFor(so) })}>Create Quotation</Button>}
+        </div>
+      )}
       {so.legacy && <div className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-muted-foreground dark:bg-muted">Legacy Sales Order: made by hand before quotations, without a quotation reference.</div>}
       <ApprovalPanel approval={so.approval} pending={step.decide.isPending}
         onDecide={(action, note, close) => step.decide.mutate({ action, note }, { onSuccess: () => { toast.success(action === 'APPROVE' ? 'Approved.' : 'Returned to draft.'); close() }, onError })} />

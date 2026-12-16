@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ItemAlias;
+use App\Models\SalesInformation;
 use App\Models\SalesOrder;
 use App\Services\Mrp\MrpQty;
 use App\Services\SalesOrderService;
+use App\Services\SalesPrices;
 use App\Services\WarehouseGate;
 use App\Support\LooseSearch;
 use App\Support\Prices;
@@ -56,6 +58,7 @@ class SalesOrderController extends Controller
         $dos = DB::table('item_request_fulfillments')->whereIn('item_request_id', array_column($requests, 'id'))->whereNotNull('no_npbg')->orderBy('id')->get(['no_npbg', 'status']);
         $doIds = DB::table('npbg')->whereIn('no_npbg', $dos->pluck('no_npbg'))->groupBy('no_npbg')->selectRaw('no_npbg, MIN(id) id')->pluck('id', 'no_npbg');
         $lines = $o->lines()->with('item:id,product_kind')->get();
+        $sources = $o->price_from_si && $money ? SalesInformation::with('quotation')->whereIn('id', $lines->pluck('sales_information_id')->filter())->get()->keyBy('id') : collect();
         // what the warehouse has of each item (free = on hand − reserved): a guide, the stock leaves only at the handover
         $stock = DB::table('inventory')->whereIn('item_id', $lines->pluck('item_id')->filter())->groupBy('item_id')
             ->selectRaw('item_id, SUM(actual_qty) - SUM(COALESCE(reserved_qty, 0)) free')->pluck('free', 'item_id');
@@ -67,7 +70,9 @@ class SalesOrderController extends Controller
             'quotation' => $sq ? ['id' => $sq->id, 'label' => $sq->label(), 'current_id' => $current?->id, 'current_label' => $current?->label(),
                 'approved_at' => $sq->approved_at?->copy()->timezone(config('app.timezone'))->toIso8601String(), 'approved_by' => \App\Models\User::whereKey($sq->approved_by)->value('name'),
                 'latest_id' => app(\App\Services\SalesQuotationService::class)->latest($sq)->id] : null,
-            'legacy' => SalesOrderService::fromQuotationsOnly() && ! $o->sales_quotation_id,
+            'legacy' => SalesOrderService::fromQuotationsOnly() && ! $o->sales_quotation_id && ! $o->price_from_si,
+            // made on its own, priced from Sales Information
+            'price_from_si' => (bool) $o->price_from_si,
             'review_required' => (bool) $o->review_required, 'review_note' => $o->review_note,
             'customer_id' => $o->customer_id, 'customer' => $o->customer?->only('id', 'name', 'code', 'address', 'phone', 'email', 'tax_no'),
             'delivery_address' => $o->delivery_address, 'payment_terms' => $money ? $o->payment_terms : null, 'notes' => $o->notes,
@@ -86,6 +91,9 @@ class SalesOrderController extends Controller
                 'available' => $l->item_id ? MrpQty::num($stock[(int) $l->item_id] ?? 0) : null,
                 'qty' => MrpQty::num($l->qty), 'unit' => $l->unit, 'base_qty' => MrpQty::num($l->base_qty), 'base_unit' => $l->base_unit,
                 'price' => $money ? (float) $l->price : null, 'discount_pct' => $money ? (float) $l->discount_pct : null, 'line_total' => $money ? (float) $l->line_total : null, 'note' => $l->note,
+                // where its price comes from; none yet = it needs a quotation first
+                'price_missing' => $o->price_from_si && ! $l->sales_information_id,
+                'price_source' => $money && $l->sales_information_id ? ($sources->get($l->sales_information_id)?->sales_quotation_id ? $sources->get($l->sales_information_id)->quotation?->label() : $sources->get($l->sales_information_id)?->title) : null,
                 'requested' => MrpQty::num($delivery['requested'][(int) $l->item_id] ?? 0), 'issued' => MrpQty::num($delivery['issued'][(int) $l->item_id] ?? 0),
             ]),
             'requests' => $requests,
@@ -102,10 +110,20 @@ class SalesOrderController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        // a Sales Order comes from a Sales Quotation approved by the Direktur and the customer's PO, never by hand
-        abort_if(SalesOrderService::fromQuotationsOnly(), 422, 'Sales Order dibuat dari Sales Quotation yang disetujui Direktur dan PO pelanggan yang sudah dicek. Buat quotation dulu.');
+        // it stands on its own; its prices come from Sales Information, never from what is sent here
+        abort_unless(SalesOrderService::standalone(), 422, 'Sales Order belum bisa dibuat langsung: migrasi database belum dijalankan. Sementara ini dibuat dari Sales Quotation.');
 
-        return $this->show($this->service->create($request->user(), $this->input($request)))->setStatusCode(201);
+        return $this->show($this->service->create($request->user(), $this->input($request), true))->setStatusCode(201);
+    }
+
+    /** GET /sales-orders/prices?customer_id= — the last price in Sales Information of everything this customer has one for. */
+    public function prices(Request $request, SalesPrices $prices): JsonResponse
+    {
+        abort_unless(Prices::sale($request->user()), 403);
+        $data = $request->validate(['customer_id' => ['required', 'integer']]);
+
+        return response()->json(['data' => $prices->forCustomer((int) $data['customer_id'])->values()->map(fn ($p) => ['price' => (float) $p['price'], 'discount_pct' => (float) $p['discount_pct']] + $p),
+            'meta' => ['ready' => SalesOrderService::standalone()]]);
     }
 
     public function update(Request $request, SalesOrder $order): JsonResponse

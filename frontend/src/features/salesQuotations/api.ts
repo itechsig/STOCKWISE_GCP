@@ -71,7 +71,7 @@ export interface SqDetail extends Sq {
   ppn_rate: number; subtotal: number; ppn_amount: number
   /** false until migration 2026_12_14_100000 has run: the fields below are not kept yet */
   form_ready?: boolean
-  business_unit?: string | null; contact_person?: string | null; workshop_id?: number | null; workshop_name?: string | null
+  business_unit?: string | null; contact_person?: string | null; billing_address?: string | null
   sender_name?: string | null; terms_conditions?: string | null; rfq_reference?: string | null
   created_by_name: string | null; created_at: string | null
   submitted: Step; approved: Step; confirmed: Step; cancelled: Step; cancel_reason: string | null
@@ -86,7 +86,11 @@ export interface SqDetail extends Sq {
   open_revision: { id: number; label: string; status: SqStatus } | null
   /** why it cannot become a Sales Order now (empty = it can) */
   blockers: string[]
-  can: { edit: boolean; submit: boolean; decide: boolean; revise: boolean; respond: boolean; check_po: boolean; confirm: boolean; confirm_applies: boolean; link: boolean; cancel: boolean; files: boolean }
+  /** the customer accepted it: its prices are in Sales Information */
+  accepted?: boolean
+  /** its Sales Order is made on its own, in Sales Orders (no order was made from it) */
+  order_apart?: boolean
+  can: { order?: boolean; edit: boolean; submit: boolean; decide: boolean; revise: boolean; respond: boolean; check_po: boolean; confirm: boolean; confirm_applies: boolean; link: boolean; cancel: boolean; files: boolean }
   references: SiRow[]
   attachments: SqFile[]
   activity: { id: number; action: string; note: string | null; user_name: string | null; revision: number; at: string | null }[]
@@ -95,15 +99,15 @@ export interface SqDetail extends Sq {
 export interface SqPayload {
   customer_id: number; quotation_date: string; valid_until: string; delivery_address: string | null; delivery_method: DeliveryMethod | null; delivery_note: string | null
   delivery_terms: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
-  business_unit: string | null; contact_person: string | null; workshop_id: number | null; sender_name: string | null; terms_conditions: string | null; rfq_reference: string | null
+  business_unit: string | null; contact_person: string | null; billing_address: string | null; sender_name: string | null; terms_conditions: string | null; rfq_reference: string | null
   lines: { line_type: 'ITEM' | 'FREE' | 'TEXT'; item_id: number | null; description: string | null; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null; section: string | null }[]
 }
 
 export interface SqFormOptions {
-  form_ready: boolean; business_units: string[]; workshops: { id: number; name: string }[]; contacts: string[]; last_terms: string | null
+  form_ready: boolean; business_units: string[]; /** false until migration 2026_12_16_100000 has run: the billing address is not kept yet */ billing_ready?: boolean; contacts: string[]; last_terms: string | null
 }
 
-/** Business units, workshops, and the contact persons / last terms used for this customer. */
+/** Business units, and the contact persons / last terms used for this customer. */
 export function useSqFormOptions(customerId: number | null) {
   return useQuery({
     queryKey: [KEY, 'form-options', customerId],

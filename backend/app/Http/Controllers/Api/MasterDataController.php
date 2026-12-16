@@ -17,6 +17,7 @@ use App\Support\LooseSearch;
 use App\Support\SchemaCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class MasterDataController extends Controller
@@ -90,7 +91,12 @@ class MasterDataController extends Controller
         $query = Customer::query()->orderBy('name');
         $request->whenFilled('is_active', fn ($v) => $query->where('is_active', filter_var($v, FILTER_VALIDATE_BOOL)));
         foreach (LooseSearch::words($request->string('search')->value()) as $s) {
-            $query->where('name', 'like', "%{$s}%");
+            // a customer is also found by one of its locations
+            $query->where(fn ($q) => $q->where('name', 'like', "%{$s}%")->when(Customer::locationsReady(), fn ($q) => $q
+                ->orWhereHas('locations', fn ($l) => $l->where('name', 'like', "%{$s}%")->orWhere('address', 'like', "%{$s}%"))));
+        }
+        if (Customer::locationsReady()) {
+            $query->with('locations');
         }
 
         $cols = ['id', 'name', 'code', 'is_active'];
@@ -103,14 +109,39 @@ class MasterDataController extends Controller
 
     public function storeCustomer(Request $request): JsonResponse
     {
-        return response()->json(['data' => Customer::create($this->customerInput($request, null) + ['is_active' => true])], 201);
+        return response()->json(['data' => $this->saveCustomer(new Customer(['is_active' => true]), $this->customerInput($request, null))], 201);
     }
 
     public function updateCustomer(Request $request, Customer $customer): JsonResponse
     {
-        $customer->update($this->customerInput($request, $customer));
+        return response()->json(['data' => $this->saveCustomer($customer, $this->customerInput($request, $customer))]);
+    }
 
-        return response()->json(['data' => $customer->refresh()]);
+    /** The customer with its locations; a list of locations sent replaces the old one, none sent leaves it as it is. */
+    private function saveCustomer(Customer $customer, array $data): Customer
+    {
+        $locations = $data['locations'] ?? null;
+        unset($data['locations']);
+        abort_if($locations && ! Customer::locationsReady(), 422, 'Lokasi customer belum bisa disimpan: migrasi database belum dijalankan.');
+
+        return DB::transaction(function () use ($customer, $data, $locations) {
+            $customer->fill($data)->save();
+            if (! Customer::locationsReady()) {
+                return $customer->refresh();
+            }
+            if ($locations !== null) {
+                $own = $customer->locations()->get()->keyBy('id');
+                $kept = [];
+                foreach ($locations as $l) {
+                    $row = $own->get((int) ($l['id'] ?? 0)) ?? $customer->locations()->make();
+                    $row->fill(['name' => trim($l['name']), 'address' => trim($l['address']), 'contact_person' => $l['contact_person'] ?? null, 'phone' => $l['phone'] ?? null])->save();
+                    $kept[] = $row->id;
+                }
+                $customer->locations()->whereNotIn('id', $kept)->delete();
+            }
+
+            return $customer->refresh()->load('locations');
+        });
     }
 
     private function customerInput(Request $request, ?Customer $customer): array
@@ -123,7 +154,14 @@ class MasterDataController extends Controller
             'email' => ['sometimes', 'nullable', 'email', 'max:150'],
             'tax_no' => ['sometimes', 'nullable', 'string', 'max:40'],
             'is_active' => ['sometimes', 'boolean'],
-        ], ['name.unique' => 'Nama pelanggan ini sudah ada.']);
+            'locations' => ['sometimes', 'array', 'max:200'],
+            'locations.*.id' => ['nullable', 'integer'],
+            'locations.*.name' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
+            'locations.*.address' => ['required', 'string', 'max:255'],
+            'locations.*.contact_person' => ['nullable', 'string', 'max:150'],
+            'locations.*.phone' => ['nullable', 'string', 'max:40'],
+        ], ['name.unique' => 'Nama pelanggan ini sudah ada.', 'locations.*.name.required' => 'Isi nama tiap lokasi.', 'locations.*.name.distinct' => 'Nama lokasi tidak boleh sama dalam satu customer.',
+            'locations.*.address.required' => 'Isi alamat tiap lokasi.']);
     }
 
     public function projects(Request $request): JsonResponse

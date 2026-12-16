@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 type State = 'OPEN' | 'ANSWERED' | 'EXPIRED' | 'UPDATING' | 'CONFIRMED' | 'CANCELLED' | 'PENDING'
 interface PublicQuotation {
   state: State; number: string; customer_name: string; quotation_date?: string; valid_until?: string
-  payment_terms?: string | null; delivery_terms?: string | null; delivery_address?: string | null; delivery?: string | null; notes?: string | null
+  payment_terms?: string | null; delivery_terms?: string | null; delivery_address?: string | null; billing_address?: string | null; delivery?: string | null; notes?: string | null
   ppn_rate?: number; subtotal?: number; ppn_amount?: number; total?: number
   lines?: { description: string | null; code: string | null; qty: number; unit: string | null; price: number; discount_pct: number; line_total: number; note: string | null }[]
   company?: Company
@@ -109,7 +109,7 @@ export function PublicQuotationPage() {
               <div>
                 <div className="text-xs uppercase tracking-wider text-slate-500">To</div>
                 <div className="text-base font-semibold">{data.customer_name}</div>
-                {data.delivery_address && <div className="max-w-xs whitespace-pre-wrap text-sm text-slate-600">{data.delivery_address}</div>}
+                {(data.billing_address || data.delivery_address) && <div className="max-w-xs whitespace-pre-wrap text-sm text-slate-600">{data.billing_address || data.delivery_address}</div>}
               </div>
               <div className="text-right">
                 <div className="text-lg font-bold tracking-wide text-[#1e3a8a] [print-color-adjust:exact]">SALES QUOTATION</div>
@@ -150,6 +150,7 @@ export function PublicQuotationPage() {
               {data.payment_terms && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Payment terms</dt><dd>{data.payment_terms}</dd></div>}
               {data.delivery_terms && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Delivery terms</dt><dd>{data.delivery_terms}</dd></div>}
               {data.delivery && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Delivery</dt><dd>{data.delivery}</dd></div>}
+              {data.billing_address && data.delivery_address && data.delivery_address !== data.billing_address && <div><dt className="text-xs uppercase tracking-wider text-slate-500">Delivery address</dt><dd>{data.delivery_address}</dd></div>}
               {data.notes && <div className="sm:col-span-2"><dt className="text-xs uppercase tracking-wider text-slate-500">Notes</dt><dd className="whitespace-pre-wrap">{data.notes}</dd></div>}
             </dl>
             {data.lines && (

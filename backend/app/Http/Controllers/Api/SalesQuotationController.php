@@ -38,15 +38,19 @@ class SalesQuotationController extends Controller
             $want = array_filter(array_map(fn ($s) => strtoupper(trim($s)), explode(',', (string) $v)));
             $today = now()->timezone('Asia/Jakarta')->toDateString();
             $q->where(function ($x) use ($want, $today) {
+                // SalesQuotation::isAccepted(): accepted in time, it does not expire
+                $accepted = fn ($z) => $z->where('po_status', 'VERIFIED')->orWhere(fn ($w) => $w->where('customer_response', 'ACCEPTED')->whereNull('po_status'));
                 $plain = array_values(array_diff($want, ['EXPIRED', 'APPROVED']));
                 if ($plain) {
                     $x->orWhereIn('status', $plain);
                 }
                 if (in_array('APPROVED', $want, true)) {
-                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->whereDate('valid_until', '>=', $today));
+                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->where(fn ($z) => $z->whereDate('valid_until', '>=', $today)->orWhere($accepted)));
                 }
                 if (in_array('EXPIRED', $want, true)) {
-                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->whereDate('valid_until', '<', $today));
+                    $x->orWhere(fn ($y) => $y->where('status', 'APPROVED')->whereDate('valid_until', '<', $today)
+                        ->where(fn ($z) => $z->whereNull('po_status')->orWhere('po_status', '!=', 'VERIFIED'))
+                        ->where(fn ($z) => $z->whereNull('customer_response')->orWhere('customer_response', '!=', 'ACCEPTED')->orWhere('po_status', 'MISMATCH')));
                 }
             });
         });
@@ -89,8 +93,9 @@ class SalesQuotationController extends Controller
             'customer_id' => $q->customer_id, 'customer' => $q->customer?->only('id', 'name', 'code', 'address', 'phone', 'email', 'tax_no'),
             'delivery_address' => $q->delivery_address, 'delivery_method' => $q->delivery_method, 'delivery_note' => $q->delivery_note,
             'delivery_terms' => $q->delivery_terms, 'payment_terms' => $q->payment_terms, 'notes' => $q->notes,
-            'form_ready' => SalesQuotation::formReady(), 'business_unit' => $q->business_unit, 'contact_person' => $q->contact_person, 'workshop_id' => $q->workshop_id,
-            'workshop_name' => $q->workshop_id ? $q->workshop?->name : null, 'sender_name' => $q->sender_name, 'terms_conditions' => $q->terms_conditions, 'rfq_reference' => $q->rfq_reference,
+            'form_ready' => SalesQuotation::formReady(), 'business_unit' => $q->business_unit, 'contact_person' => $q->contact_person,
+            // an older quotation has a workshop in this field
+            'billing_ready' => SalesQuotation::billingReady(), 'billing_address' => $q->billing_address ?? ($q->workshop_id ? $q->workshop?->name : null), 'sender_name' => $q->sender_name, 'terms_conditions' => $q->terms_conditions, 'rfq_reference' => $q->rfq_reference,
             'ppn_rate' => (float) $q->ppn_rate, 'subtotal' => (float) $q->subtotal, 'ppn_amount' => (float) $q->ppn_amount,
             'created_by_name' => $q->creator?->name, 'created_at' => $this->iso($q->created_at),
             'submitted' => $step('submitted', 'submitted_by'), 'approved' => $step('approved', 'approved_by'),
@@ -115,6 +120,7 @@ class SalesQuotationController extends Controller
                 'version_id' => (int) ($order->quotation_version_id ?: $order->sales_quotation_id), 'original_id' => (int) $order->sales_quotation_id] : null,
             'open_revision' => $open ? ['id' => $open->id, 'label' => $open->label(), 'status' => $open->displayStatus()] : null,
             'blockers' => $blockers,
+            'accepted' => $q->isAccepted(), 'order_apart' => SalesOrderService::standalone() && ! $order,
             'can' => [
                 'edit' => $create && $editable,
                 'submit' => $create && $editable,
@@ -122,7 +128,9 @@ class SalesQuotationController extends Controller
                 'revise' => $create && in_array($q->status, ['APPROVED', 'REJECTED', 'CONFIRMED'], true) && ! $open && $this->service->standing($q)->id === $q->id,
                 'respond' => $create && $q->status === 'APPROVED' && ! $q->isExpired() && ! $q->customer_response && ! $open,
                 'check_po' => $create && $q->status === 'APPROVED' && ! $q->isExpired() && $q->customer_response !== 'DECLINED' && ! $open,
-                'confirm' => $create && $blockers === [],
+                // a new order is made on its own (Sales Orders), priced from Sales Information; here only a revision is applied to an order made before
+                'confirm' => $create && $blockers === [] && ($order || ! SalesOrderService::standalone()),
+                'order' => SalesOrderService::standalone() && $user->hasPermission('so.create') && $q->status === 'APPROVED' && $q->isAccepted() && ! $order && ! $open,
                 'confirm_applies' => $applies,
                 'link' => $create && in_array($q->status, ['APPROVED', 'CONFIRMED'], true),
                 'cancel' => $create && in_array($q->status, ['DRAFT', 'WAITING', 'REVISION', 'APPROVED', 'REJECTED'], true),
@@ -138,7 +146,7 @@ class SalesQuotationController extends Controller
         ]]);
     }
 
-    /** What the form offers: our business units, workshops, the contact persons and the last terms used for a customer. */
+    /** What the form offers: our business units, the contact persons and the last terms used for a customer. */
     public function formOptions(Request $request): JsonResponse
     {
         $ready = SalesQuotation::formReady();
@@ -148,7 +156,7 @@ class SalesQuotationController extends Controller
         return response()->json(['data' => [
             'form_ready' => $ready,
             'business_units' => SalesQuotation::BUSINESS_UNITS,
-            'workshops' => DB::table('workshops')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'billing_ready' => SalesQuotation::billingReady(),
             'contacts' => $customer && $past ? $past->orderByDesc('id')->pluck('contact_person')->unique()->take(20)->values() : [],
             'last_terms' => $ready ? SalesQuotation::query()->whereNotNull('terms_conditions')->when($customer, fn ($x) => $x->where('customer_id', $customer))->orderByDesc('id')->value('terms_conditions') : null,
         ]]);
@@ -208,6 +216,8 @@ class SalesQuotationController extends Controller
     public function confirm(Request $request, SalesQuotation $quotation): JsonResponse
     {
         $data = $request->validate(['delivery_date' => ['nullable', 'date']]);
+        abort_if(SalesOrderService::standalone() && ! $this->service->order($quotation) && $this->service->blockers($quotation) === [], 422,
+            'Sales Order sekarang dibuat sendiri di menu Sales Orders; harganya diambil dari Sales Information.');
         $order = $this->service->confirm($quotation, $request->user(), $data['delivery_date'] ?? null);
 
         return response()->json(['data' => ['id' => $order->id, 'number' => $order->number]], 201);
@@ -318,7 +328,7 @@ class SalesQuotationController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'business_unit' => ['nullable', 'string', 'max:100'],
             'contact_person' => ['nullable', 'string', 'max:150'],
-            'workshop_id' => ['nullable', 'integer'],
+            'billing_address' => ['nullable', 'string', 'max:255'],
             'sender_name' => ['nullable', 'string', 'max:150'],
             'terms_conditions' => ['nullable', 'string', 'max:5000'],
             'rfq_reference' => ['nullable', 'string', 'max:100'],

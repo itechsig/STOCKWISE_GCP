@@ -53,6 +53,12 @@ class SalesQuotation extends Model
         return SchemaCache::hasColumn('sales_quotation_lines', 'section');
     }
 
+    /** Until migration 2026_12_16_100000 has run the billing address is not kept. */
+    public static function billingReady(): bool
+    {
+        return SchemaCache::hasColumn('sales_quotations', 'billing_address');
+    }
+
     public function label(): string
     {
         return $this->revision > 0 ? "{$this->number} Rev.{$this->revision}" : $this->number;
@@ -64,10 +70,16 @@ class SalesQuotation extends Model
         return $this->status === 'APPROVED' && $this->valid_until && $this->valid_until->toDateString() < now()->timezone('Asia/Jakarta')->toDateString();
     }
 
-    /** what the pages show: EXPIRED is read from the date */
+    /** the customer agreed to this version: by its answer, or by a PO that matches it (a PO that differs takes it back) */
+    public function isAccepted(): bool
+    {
+        return $this->po_status === 'VERIFIED' || $this->status === 'CONFIRMED' || ($this->customer_response === 'ACCEPTED' && $this->po_status !== 'MISMATCH');
+    }
+
+    /** what the pages show: EXPIRED is read from the date (one the customer accepted in time does not expire) */
     public function displayStatus(): string
     {
-        return $this->isExpired() ? 'EXPIRED' : $this->status;
+        return $this->isExpired() && ! $this->isAccepted() ? 'EXPIRED' : $this->status;
     }
 
     public function rootId(): int

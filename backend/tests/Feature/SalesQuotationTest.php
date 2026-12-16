@@ -6,10 +6,12 @@ use App\Models\Customer;
 use App\Models\Item;
 use App\Models\ItemRequest;
 use App\Models\SalesOrder;
+use App\Models\SalesQuotation;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Inventory\StockLedgerService;
+use App\Services\SalesQuotationService;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -109,9 +111,15 @@ class SalesQuotationTest extends TestCase
         [$id, $at] = $this->approvedQuotation();
         $this->uploadPo($at);
         $this->checkPo($at)->assertOk()->assertJsonPath('data.po.status', 'VERIFIED');
-        $so = $this->postJson("{$at}/confirm", ['delivery_date' => now()->addDays(3)->toDateString()])->assertCreated()->json('data');
+        $so = $this->order($id);
 
-        return [$id, $at, $so['id'], "/api/sales-orders/{$so['id']}"];
+        return [$id, $at, $so->id, "/api/sales-orders/{$so->id}"];
+    }
+
+    /** The Sales Order of a quotation, as they were made before orders stood on their own (those run on). */
+    private function order(int $id): SalesOrder
+    {
+        return app(SalesQuotationService::class)->confirm(SalesQuotation::findOrFail($id), $this->sales, now()->addDays(3)->toDateString());
     }
 
     // ------------------------------------------------------------------ SQ
@@ -139,21 +147,24 @@ class SalesQuotationTest extends TestCase
         $this->getJson('/api/sales-quotations?search=pulpen+pelanggan')->assertOk()->assertJsonPath('meta.total', 1);
     }
 
-    public function test_the_form_keeps_business_unit_contact_workshop_terms_and_sections(): void
+    public function test_the_form_keeps_business_unit_contact_billing_address_terms_and_sections(): void
     {
         $this->asSales();
         $workshop = DB::table('workshops')->insertGetId(['name' => 'WS CILEGON', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
         $liquid = Item::factory()->create(['code' => 'LIQ.001', 'description' => 'LIQUID NITROGEN', 'unit_id' => $this->pen->unit_id, 'is_active' => true, 'product_kind' => 'LIQUID']);
         $q = $this->postJson('/api/sales-quotations', $this->payload([
-            'contact_person' => 'Budi', 'workshop_id' => $workshop, 'sender_name' => 'SARI', 'terms_conditions' => 'Harga belum termasuk ongkir', 'rfq_reference' => 'RFQ-77',
+            'contact_person' => 'Budi', 'billing_address' => 'Jl. Tagihan 9', 'sender_name' => 'SARI', 'terms_conditions' => 'Harga belum termasuk ongkir', 'rfq_reference' => 'RFQ-77',
             'lines' => [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1000, 'section' => 'Area A'], ['item_id' => $liquid->id, 'qty' => 2, 'price' => 500]],
         ]))->assertCreated()->json('data');
-        $this->assertSame(['Surya Inti Gas', 'Budi', 'WS CILEGON', 'SARI', 'Harga belum termasuk ongkir', 'RFQ-77'],
-            [$q['business_unit'], $q['contact_person'], $q['workshop_name'], $q['sender_name'], $q['terms_conditions'], $q['rfq_reference']]);
+        $this->assertSame(['Surya Inti Gas', 'Budi', 'Jl. Tagihan 9', 'SARI', 'Harga belum termasuk ongkir', 'RFQ-77'],
+            [$q['business_unit'], $q['contact_person'], $q['billing_address'], $q['sender_name'], $q['terms_conditions'], $q['rfq_reference']]);
         $this->assertSame(['Area A', null], array_column($q['lines'], 'section'));
         $this->assertSame('LIQUID', $q['lines'][1]['kind']);
         $this->postJson('/api/sales-quotations', $this->payload(['business_unit' => 'PT LAIN']))->assertStatus(422);
-        $this->postJson('/api/sales-quotations', $this->payload(['workshop_id' => 999999]))->assertStatus(422);
+        // an older quotation has a workshop in this field: still shown
+        $old = $this->postJson('/api/sales-quotations', $this->payload())->assertCreated()->json('data.id');
+        DB::table('sales_quotations')->where('id', $old)->update(['workshop_id' => $workshop]);
+        $this->getJson("/api/sales-quotations/{$old}")->assertJsonPath('data.billing_address', 'WS CILEGON');
         $opts = $this->getJson("/api/sales-quotations/form-options?customer_id={$this->customer->id}")->assertOk()->json('data');
         $this->assertSame(['Budi'], $opts['contacts']);
         $this->assertSame('Harga belum termasuk ongkir', $opts['last_terms']);
@@ -225,14 +236,15 @@ class SalesQuotationTest extends TestCase
         $this->assertSame(0, SalesOrder::count());
 
         // checked again once it matches
-        $this->checkPo($at)->assertOk()->assertJsonPath('data.po.status', 'VERIFIED')->assertJsonPath('data.can.confirm', true)->assertJsonPath('data.po.differences', []);
+        $this->checkPo($at)->assertOk()->assertJsonPath('data.po.status', 'VERIFIED')->assertJsonPath('data.can.confirm', false)->assertJsonPath('data.can.order', true)->assertJsonPath('data.po.differences', []);
+        // the order is made on its own, from Sales Orders
+        $this->postJson("{$at}/confirm")->assertStatus(422)->assertSeeText('Sales Information');
+        $this->assertSame(0, SalesOrder::count());
     }
 
     public function test_an_expired_or_declined_quotation_is_not_confirmed(): void
     {
         [$id, $at] = $this->approvedQuotation();
-        $this->uploadPo($at);
-        $this->checkPo($at)->assertOk();
         DB::table('sales_quotations')->where('id', $id)->update(['valid_until' => now()->subDay()->toDateString()]);
         $this->getJson($at)->assertJsonPath('data.status', 'EXPIRED');
         $this->assertSame(1, $this->getJson('/api/sales-quotations?status=EXPIRED')->json('meta.total'));
@@ -346,7 +358,7 @@ class SalesQuotationTest extends TestCase
         $this->assertSame(['SUPERSEDED', 'APPROVED'], array_column($this->getJson($new)->json('data.versions'), 'status'));
         $this->assertSame(1, $this->getJson('/api/sales-quotations')->json('meta.total')); // one quotation, its latest version
         $this->checkPo($new)->assertOk()->assertJsonPath('data.po.status', 'VERIFIED');
-        $so = $this->postJson("{$new}/confirm")->assertCreated()->json('data');
+        $so = ['id' => $this->order((int) basename($new))->id];
         $this->assertEquals(12, DB::table('sales_order_lines')->where('sales_order_id', $so['id'])->where('item_id', $this->pen->id)->value('qty'));
     }
 
@@ -425,7 +437,7 @@ class SalesQuotationTest extends TestCase
         $this->assertSame('Ibu Sinta (pelanggan)', collect($q['activity'])->firstWhere('action', 'CUSTOMER_ACCEPTED')['user_name']);
         // Sales checks the PO the customer sent, then confirms
         $this->checkPo($at)->assertOk()->assertJsonPath('data.po.status', 'VERIFIED');
-        $this->postJson("{$at}/confirm")->assertCreated();
+        $this->order($id);
         app('auth')->forgetGuards();
         $this->getJson("/api/public/quotations/{$token}")->assertJsonPath('data.state', 'CONFIRMED');
         $this->asSales();
@@ -456,10 +468,11 @@ class SalesQuotationTest extends TestCase
         $this->assertEquals(5000, $this->getJson("/api/sales-quotations/{$q['id']}")->json('data.lines.0.price')); // the quotation keeps its own price
     }
 
-    public function test_an_approved_quotation_becomes_sales_information_history_for_the_customer(): void
+    public function test_an_accepted_quotation_becomes_sales_information_history_for_the_customer(): void
     {
-        [$id] = $this->approvedQuotation(['terms_conditions' => 'Harga franco Cilegon']);
-        $this->asSales();
+        [$id, $at] = $this->approvedQuotation(['terms_conditions' => 'Harga franco Cilegon']);
+        $this->assertSame(0, DB::table('sales_informations')->count()); // the customer has not accepted it yet
+        $this->postJson("{$at}/respond", ['response' => 'ACCEPTED', 'name' => 'Ibu Sinta'])->assertOk()->assertJsonPath('data.accepted', true);
         $rows = collect($this->getJson("/api/sales-information?customer_id={$this->customer->id}")->assertOk()->json('data'))->sortBy('id')->values();
         $this->assertCount(3, $rows); // the two items and the text line
         $pen = $rows->firstWhere('item_id', $this->pen->id);
@@ -483,7 +496,7 @@ class SalesQuotationTest extends TestCase
         $this->assertSame(['FREE', null, 'PCS', 'FREE'], [$q['lines'][1]['line_type'], $q['lines'][1]['item_id'], $q['lines'][1]['unit'], $q['lines'][1]['kind']]);
         $this->uploadPo($at);
         $this->checkPo($at)->assertOk()->assertJsonPath('data.po.status', 'VERIFIED');
-        $so = $this->postJson("{$at}/confirm")->assertCreated()->json('data');
+        $so = ['id' => $this->order($id)->id];
         $order = $this->getJson("/api/sales-orders/{$so['id']}")->json('data');
         $this->assertSame([false, false], array_column($order['lines'], 'non_stock')); // goods, unlike a text line
         // the warehouse gets it as typed, with no item: admin gudang matches it to the master when verifying

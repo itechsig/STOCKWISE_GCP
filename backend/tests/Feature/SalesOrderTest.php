@@ -8,11 +8,13 @@ use App\Models\ItemRequest;
 use App\Models\ItemRequestLink;
 use App\Models\Role;
 use App\Models\SalesOrder;
+use App\Models\SalesQuotation;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\SalesOrderService;
+use App\Services\SalesQuotationService;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -62,7 +64,8 @@ class SalesOrderTest extends TestCase
     }
 
     /**
-     * A Sales Order as it is made now: quotation → Direktur → the customer's PO checked → confirmed.
+     * A Sales Order made from its quotation, as before orders stood on their own (those run on): quotation → Direktur →
+     * the customer's PO checked → confirmed.
      *
      * @return array{0:int, 1:string, 2:User}
      */
@@ -83,9 +86,9 @@ class SalesOrderTest extends TestCase
         $lines = collect($this->getJson($at)->json('data.lines'))->mapWithKeys(fn ($l) => [$l['id'] => ['qty' => $l['qty'], 'price' => $l['price']]])->all();
         $this->postJson("{$at}/check-po", ['po_number' => 'PO-77', 'po_date' => now()->toDateString(), 'customer_matches' => true, 'terms_match' => true, 'lines' => $lines])
             ->assertOk()->assertJsonPath('data.po.status', 'VERIFIED');
-        $so = $this->postJson("{$at}/confirm")->assertCreated()->json('data');
+        $so = app(SalesQuotationService::class)->confirm(SalesQuotation::findOrFail($q['id']), $sales);
 
-        return [$so['id'], "/api/sales-orders/{$so['id']}", $sales];
+        return [$so->id, "/api/sales-orders/{$so->id}", $sales];
     }
 
     /** A Sales Order made by hand before quotations existed (the legacy path, still in the service). */
@@ -94,10 +97,9 @@ class SalesOrderTest extends TestCase
         return app(SalesOrderService::class)->create($user, $payload);
     }
 
-    public function test_a_sales_order_is_no_longer_made_by_hand_and_inherits_the_quotation(): void
+    public function test_an_order_made_from_a_quotation_inherits_it(): void
     {
         $this->actingAsRole('sales');
-        $this->postJson('/api/sales-orders', $this->payload())->assertStatus(422)->assertSeeText('Sales Quotation');
         [, $url] = $this->approved();
         $o = $this->getJson($url)->assertOk()->json('data');
         $this->assertMatchesRegularExpression('#^SO/[IVX]+/\d{2}/001$#', $o['number']);
@@ -110,6 +112,87 @@ class SalesOrderTest extends TestCase
         $this->assertEquals(5000, DB::table('sales_order_lines')->where('item_id', $this->pen->id)->value('price'));
         $this->getJson('/api/sales-orders?search=pulpen+pelanggan')->assertOk()->assertJsonPath('meta.total', 1);
         $this->getJson('/api/sales-orders?search=po-77+zzz')->assertJsonPath('meta.total', 0);
+    }
+
+    /** A quotation of $lines approved by the Direktur; the customer accepts it when $accept. */
+    private function quoted(User $sales, array $lines, bool $accept = true, ?int $customer = null): string
+    {
+        Sanctum::actingAs($sales);
+        $q = $this->postJson('/api/sales-quotations', ['customer_id' => $customer ?? $this->customer->id, 'quotation_date' => now()->toDateString(), 'valid_until' => now()->addDays(14)->toDateString(),
+            'ppn_rate' => 11, 'lines' => $lines])->assertCreated()->json('data');
+        $at = "/api/sales-quotations/{$q['id']}";
+        $this->postJson("{$at}/submit")->assertOk();
+        $this->actingAsRole('direktur');
+        $this->postJson("{$at}/decide", ['action' => 'APPROVE'])->assertOk();
+        Sanctum::actingAs($sales);
+        if ($accept) {
+            $this->postJson("{$at}/respond", ['response' => 'ACCEPTED', 'name' => 'Ibu Sinta'])->assertOk();
+        }
+
+        return $at;
+    }
+
+    public function test_an_order_stands_on_its_own_and_takes_the_last_price_the_customer_accepted(): void
+    {
+        $sales = $this->actingAsRole('sales', ['name' => 'SARI']);
+        $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 4000]]);
+        $at = $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 10, 'price' => 5000, 'discount_pct' => 10],
+            ['line_type' => 'TEXT', 'description' => 'Ongkos kirim', 'qty' => 1, 'unit' => 'LOT', 'price' => 15000]]);
+        $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 9999]], false); // not accepted by the customer
+        $other = Customer::create(['name' => 'PT LAIN', 'is_active' => true]);
+        $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1], ['item_id' => $this->book->id, 'qty' => 1, 'price' => 1]], true, $other->id);
+        // the time to accept it is over: the price agreed goes on
+        DB::table('sales_informations')->update(['valid_until' => now()->subDay()->toDateString()]);
+        DB::table('sales_quotations')->update(['valid_until' => now()->subDay()->toDateString()]);
+        $this->getJson($at)->assertJsonPath('data.status', 'APPROVED')->assertJsonPath('data.can.order', true);
+
+        $prices = collect($this->getJson("/api/sales-orders/prices?customer_id={$this->customer->id}")->assertOk()->json('data'));
+        $this->assertEqualsCanonicalizing([5000, 15000], $prices->pluck('price')->all());
+
+        // the price sent is not used; an address is needed
+        $body = $this->payload(['lines' => [['item_id' => $this->pen->id, 'qty' => 10, 'price' => 1], ['description' => 'ongkos  KIRIM', 'qty' => 1], ['item_id' => $this->book->id, 'qty' => 2, 'price' => 7]]]);
+        $this->postJson('/api/sales-orders', $body)->assertStatus(422)->assertJsonValidationErrors('delivery_address');
+        $o = $this->postJson('/api/sales-orders', $body + ['delivery_address' => 'Jl. Gresik 2'])->assertCreated()->json('data');
+        $url = "/api/sales-orders/{$o['id']}";
+        $this->assertSame(['DRAFT', false, true, 'Jl. Gresik 2', null], [$o['status'], $o['legacy'], $o['price_from_si'], $o['delivery_address'], $o['quotation']]);
+        $this->assertEquals([[5000, 45000, false], [15000, 15000, false], [0, 0, true]], array_map(fn ($l) => [$l['price'], $l['line_total'], $l['price_missing']], $o['lines']));
+        $this->assertSame([false, true, false], array_column($o['lines'], 'non_stock')); // the service is never asked from the warehouse
+        $this->assertStringStartsWith('SQ/', $o['lines'][0]['price_source']);
+
+        // the book has no price: a quotation first; once accepted the same draft goes on
+        $this->postJson("{$url}/submit")->assertStatus(422)->assertSeeText('BUK.001');
+        $book = $this->quoted($sales, [['item_id' => $this->book->id, 'qty' => 2, 'price' => 20000]], false);
+        $this->postJson("{$url}/submit")->assertStatus(422);
+        $this->postJson("{$book}/respond", ['response' => 'ACCEPTED', 'name' => 'Ibu Sinta'])->assertOk();
+        $done = $this->postJson("{$url}/submit")->assertOk()->json('data');
+        $this->assertEquals(['WAITING', 100000, 11000, 111000], [$done['status'], $done['subtotal'], $done['ppn_amount'], $done['total']]);
+
+        $this->actingAsRole('manager');
+        $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk();
+        $this->actingAsRole('direktur');
+        $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk()->assertJsonPath('data.status', 'CONFIRMED')->assertJsonCount(1, 'data.requests');
+        // the warehouse sees no price, nor where it came from
+        $this->actingAsRole('admin_gudang');
+        $seen = $this->getJson($url)->assertOk()->json('data.lines.0');
+        $this->assertSame([null, null], [$seen['price'], $seen['price_source']]);
+        $this->getJson("/api/sales-orders/prices?customer_id={$this->customer->id}")->assertForbidden();
+    }
+
+    public function test_the_price_follows_the_unit_ordered_and_a_hand_typed_price_its_dates(): void
+    {
+        $this->actingAsRole('sales');
+        $box = Unit::factory()->create(['code' => 'BOX']);
+        DB::table('item_unit_conversions')->insert(['item_id' => $this->pen->id, 'unit_id' => $box->id, 'ratio' => 12]);
+        $si = fn (array $x) => $this->postJson('/api/sales-information', $x + ['kind' => 'PRICE', 'title' => 'Harga', 'item_id' => $this->pen->id, 'unit' => 'PCS'])->assertCreated();
+        $si(['price' => 1000, 'customer_id' => $this->customer->id]);
+        $si(['price' => 900]); // for every customer: the customer's own goes first
+        $si(['price' => 800, 'customer_id' => $this->customer->id, 'valid_until' => now()->subDay()->toDateString()]); // over
+        $si(['price' => 2500, 'item_id' => $this->book->id]);
+        $o = $this->postJson('/api/sales-orders', $this->payload(['delivery_method' => 'PICKUP', 'lines' => [['item_id' => $this->pen->id, 'qty' => 2, 'unit' => 'BOX'], ['item_id' => $this->book->id, 'qty' => 1]]]))->assertCreated()->json('data');
+        $this->assertEquals([12000, 2500], array_column($o['lines'], 'price'));
+        // changed while a draft: priced again
+        $o = $this->putJson("/api/sales-orders/{$o['id']}", $this->payload(['delivery_method' => 'PICKUP', 'lines' => [['item_id' => $this->pen->id, 'qty' => 2, 'price' => 1]]]))->assertOk()->json('data');
+        $this->assertEquals([1000, 2000], [$o['lines'][0]['price'], $o['subtotal']]);
     }
 
     public function test_a_legacy_order_is_still_approved_by_the_manager_then_the_direktur(): void
@@ -369,6 +452,35 @@ class SalesOrderTest extends TestCase
         $this->assertSame('Jakarta', $this->getJson('/api/customers?search=baru+cv')->json('data.0.address'));
         $this->actingAsRole('purchasing');
         $this->postJson('/api/customers', ['name' => 'X'])->assertForbidden();
+    }
+
+    public function test_one_customer_has_several_locations(): void
+    {
+        $this->actingAsRole('sales');
+        $c = $this->postJson('/api/customers', ['name' => 'PT BANYAK', 'address' => 'Jl. Pusat 1', 'locations' => [
+            ['name' => 'Pabrik Gresik', 'address' => 'Jl. Gresik 2', 'contact_person' => 'Budi', 'phone' => '0812'],
+            ['name' => 'Gudang Cilegon', 'address' => 'Jl. Cilegon 3'],
+        ]])->assertCreated()->assertJsonCount(2, 'data.locations')->json('data');
+        [$cilegon, $gresik] = $c['locations'];
+        $this->assertSame(['Gudang Cilegon', 'Pabrik Gresik', 'Budi'], [$cilegon['name'], $gresik['name'], $gresik['contact_person']]);
+        $url = "/api/customers/{$c['id']}";
+
+        // found by a location; other fields saved alone leave the locations
+        $this->getJson('/api/customers?search=cilegon')->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'PT BANYAK')->assertJsonCount(2, 'data.0.locations');
+        $this->putJson($url, ['phone' => '031'])->assertOk()->assertJsonCount(2, 'data.locations');
+        // the list sent replaces the old one: one kept (changed), one removed, one new
+        $after = $this->putJson($url, ['locations' => [['id' => $gresik['id'], 'name' => 'Pabrik Gresik', 'address' => 'Jl. Gresik 22'], ['name' => 'Kantor Jakarta', 'address' => 'Jl. Jakarta 4']]])->assertOk()->json('data.locations');
+        $this->assertSame([['Kantor Jakarta', 'Jl. Jakarta 4'], ['Pabrik Gresik', 'Jl. Gresik 22']], array_map(fn ($l) => [$l['name'], $l['address']], $after));
+        $this->assertSame($gresik['id'], $after[1]['id']);
+
+        // another customer's location is never taken over
+        $other = $this->postJson('/api/customers', ['name' => 'PT LAIN', 'locations' => [['id' => $gresik['id'], 'name' => 'Pabrik', 'address' => 'Jl. Lain']]])->assertCreated()->json('data.locations.0');
+        $this->assertNotSame($gresik['id'], $other['id']);
+        $this->assertSame('Jl. Gresik 22', DB::table('customer_locations')->where('id', $gresik['id'])->value('address'));
+
+        $this->putJson($url, ['locations' => [['name' => 'A', 'address' => 'x'], ['name' => 'a', 'address' => 'y']]])->assertStatus(422);
+        $this->putJson($url, ['locations' => [['name' => 'A']]])->assertStatus(422)->assertJsonValidationErrors('locations.0.address');
+        $this->putJson($url, ['locations' => []])->assertOk()->assertJsonCount(0, 'data.locations');
     }
 
     public function test_documents_are_uploaded_with_the_order_and_seen_only_by_who_sees_its_prices(): void

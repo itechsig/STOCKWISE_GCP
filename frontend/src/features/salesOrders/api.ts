@@ -26,7 +26,9 @@ export const SO_ACTIVITY: Record<string, string> = {
   FILES_ADDED: 'Documents uploaded', FILE_REMOVED: 'Document removed', REQUEST_SKIPPED: 'Not asked from the warehouse',
 }
 
-export interface Customer { id: number; name: string; code: string | null; is_active: boolean; address?: string | null; phone?: string | null; email?: string | null; tax_no?: string | null }
+/** Another location of the same customer (one PT, several places), beside its main address. */
+export interface CustomerLocation { id?: number; name: string; address: string; contact_person: string | null; phone: string | null }
+export interface Customer { id: number; name: string; code: string | null; is_active: boolean; address?: string | null; phone?: string | null; email?: string | null; tax_no?: string | null; locations?: CustomerLocation[] }
 
 export interface So {
   id: number
@@ -58,6 +60,10 @@ export interface SoLine {
   free?: boolean
   qty: number; unit: string | null; base_qty: number; base_unit: string | null
   price: number | null; discount_pct: number | null; line_total: number | null; note: string | null
+  /** no price in Sales Information yet: a quotation first */
+  price_missing?: boolean
+  /** the quotation / Sales Information the price comes from */
+  price_source?: string | null
   /** asked from / handed over by the warehouse (Base UOM) */
   requested: number; issued: number
 }
@@ -85,6 +91,8 @@ export interface SoDetail extends So {
   approval: OrderApproval | null
   /** the quotation it was made from (never changes) and the version in force */
   quotation?: { id: number; label: string; current_id: number | null; current_label: string | null; approved_at: string | null; approved_by: string | null; latest_id: number } | null
+  /** stands on its own: every price comes from Sales Information */
+  price_from_si?: boolean
   /** made by hand before quotations existed */
   legacy?: boolean
   review_note?: string | null
@@ -141,6 +149,32 @@ export function useSos(params: { search?: string; status?: string; from?: string
 
 export function useSo(id: number) {
   return useQuery({ queryKey: [KEY, id], queryFn: async () => (await api.get<{ data: SoDetail }>(`/api/sales-orders/${id}`)).data.data })
+}
+
+/** The last price Sales Information has for a customer: per item, or per name for what was quoted without an item. */
+export interface SiPrice {
+  si_id: number; item_id: number | null; item_code: string | null; description: string | null; unit: string | null
+  price: number; discount_pct: number; non_stock: boolean; source: string; date: string | null; every_customer: boolean
+}
+
+export function useSiPrices(customerId: number | null) {
+  return useQuery({
+    queryKey: [KEY, 'prices', customerId], enabled: customerId != null,
+    queryFn: async () => { const r = (await api.get<{ data: SiPrice[]; meta: { ready: boolean } }>('/api/sales-orders/prices', { params: { customer_id: customerId } })).data; return { prices: r.data, ready: r.meta.ready } },
+  })
+}
+
+/** What a new quotation / order is started with from another page (router state). */
+export interface SalesPrefill {
+  customer: Customer; delivery_address: string | null; delivery_method?: import('@/components/sales/DeliveryMethod').DeliveryMethod | null; delivery_note?: string | null
+  customer_po?: string | null; payment_terms?: string | null
+  lines: { item_id: number | null; code: string | null; description: string; unit: string | null; baseUnit: string | null; qty: string; note: string | null }[]
+}
+
+/** The quotation asking a price for the items of an order that have none yet. */
+export const quotationFor = (so: SoDetail): SalesPrefill | null => so.customer && {
+  customer: so.customer, delivery_address: so.delivery_address, delivery_method: so.delivery_method, delivery_note: so.delivery_note,
+  lines: so.lines.filter((l) => l.price_missing).map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: String(l.qty), note: l.note })),
 }
 
 export function useSaveSo() {

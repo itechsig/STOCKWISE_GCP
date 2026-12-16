@@ -39,7 +39,7 @@ class PublicQuotationController extends Controller
             $q->status === 'CONFIRMED' => 'CONFIRMED',
             $latest->id !== $q->id && in_array($latest->status, ['DRAFT', 'WAITING', 'REVISION'], true) => 'UPDATING',
             in_array($latest->status, ['CANCELLED'], true) && $latest->id === $q->id => 'CANCELLED',
-            $q->isExpired() => 'EXPIRED',
+            $q->displayStatus() === 'EXPIRED' => 'EXPIRED',
             $q->customer_response !== null => 'ANSWERED',
             default => 'OPEN',
         };
@@ -48,6 +48,7 @@ class PublicQuotationController extends Controller
             'state' => $state, 'number' => $q->label(), 'customer_name' => $q->customer_name, 'company' => $this->company(),
             'quotation_date' => $q->quotation_date?->toDateString(), 'valid_until' => $q->valid_until?->toDateString(),
             'payment_terms' => $q->payment_terms, 'delivery_terms' => $q->delivery_terms, 'delivery_address' => $q->delivery_address,
+            'billing_address' => $q->billing_address,
             'delivery' => SalesOrderService::deliveryText($q->delivery_method, $q->delivery_note), 'notes' => $q->notes,
             'ppn_rate' => (float) $q->ppn_rate, 'subtotal' => (float) $q->subtotal, 'ppn_amount' => (float) $q->ppn_amount, 'total' => (float) $q->total,
             'lines' => $q->lines->map(fn ($l) => ['description' => $l->description, 'code' => $l->item_code, 'qty' => MrpQty::num($l->qty), 'unit' => $l->unit,
