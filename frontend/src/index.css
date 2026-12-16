@@ -197,19 +197,13 @@
 /* no motion for who asked the system for less */
 @media (prefers-reduced-motion: reduce) { .sw-aurora > i, .sw-rise, .sw-float, .sw-turn, .sw-halo, .sw-tile-in { animation: none !important; } .sw-tilt { transform: none !important; } }
 
-/* Login: drifting glows, a light that follows the cursor (set by LoginPage's useCursorLight), a card that leans toward it */
-.sw-login-blob { animation: sw-drift-a 14s ease-in-out infinite alternate; }
-.sw-login-blob:nth-of-type(2) { animation-name: sw-drift-b; animation-duration: 17s; }
-.sw-login-blob:nth-of-type(3) { animation-name: sw-glow; animation-duration: 7s; }
-.sw-login-cursor { opacity: 0; transition: opacity .6s ease;
-  background: radial-gradient(520px circle at var(--mx, 50%) var(--my, 50%), hsl(var(--primary) / .16), transparent 60%),
-              radial-gradient(140px circle at var(--mx, 50%) var(--my, 50%), rgb(99 102 241 / .14), transparent 70%); }
-.sw-login[data-lit] .sw-login-cursor { opacity: 1; }
-.sw-login-card { transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transform-style: preserve-3d;
-  box-shadow: var(--sx, 0px) var(--sy, 18px) 50px -12px rgb(15 23 42 / .22), 0 2px 6px rgb(15 23 42 / .05); transition: box-shadow .2s ease; }
-.dark .sw-login-card { box-shadow: var(--sx, 0px) var(--sy, 18px) 50px -12px rgb(0 0 0 / .6); }
-.sw-login-shine { opacity: 0; transition: opacity .5s ease; background: radial-gradient(320px circle at var(--cx, 50%) var(--cy, 0%), rgb(255 255 255 / .55), transparent 65%); mix-blend-mode: soft-light; }
-.sw-login[data-lit] .sw-login-shine { opacity: 1; }
-.sw-login-bar { background-size: 200% 100%; animation: sw-login-bar 6s linear infinite; }
-@keyframes sw-login-bar { to { background-position: 200% 0 } }
-@media (prefers-reduced-motion: reduce) { .sw-login-blob, .sw-login-bar { animation: none !important; } .sw-login-card { transform: none; } }
+/* Login: the launcher's backdrop in bright colours, without its grid; the bubbles float over the card */
+.sw-aurora-vivid { background: #fff; }
+.sw-aurora-vivid::after { display: none; }
+.sw-aurora-vivid > i { opacity: .6; }
+.sw-aurora-vivid > i:nth-child(1) { background: #38bdf8; }
+.sw-aurora-vivid > i:nth-child(2) { background: #f472b6; }
+.sw-aurora-vivid > i:nth-child(3) { background: #34d399; }
+.sw-aurora-vivid > i:nth-child(4) { background: #a78bfa; }
+.sw-aurora-vivid > i:nth-child(5) { width: 34vmax; height: 34vmax; right: -8vmax; bottom: -14vmax; background: #fbbf24; animation: sw-drift-b 12s ease-in-out infinite alternate-reverse; }
+.sw-login .sw-cursor-trail { z-index: 10; }

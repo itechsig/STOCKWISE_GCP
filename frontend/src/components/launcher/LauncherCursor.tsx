@@ -2,24 +2,27 @@ import { useEffect, useRef } from 'react'
 
 // a short trail: few bubbles, each lives under a second
 const MAX_BUBBLES = 14
+const MAX_COLORFUL = 24
 const SPAWN_EVERY_PX = 14
 const POP_FRAMES = 16
 
-type Bubble = { x: number; y: number; r: number; vx: number; vy: number; life: number; wobble: number }
+type Bubble = { x: number; y: number; r: number; vx: number; vy: number; life: number; wobble: number; hue?: number }
 type Pop = { x: number; y: number; r: number; t: number; drops: { a: number; d: number }[] }
 
 /** a soap bubble: clear inside, a light rim, a white gleam at its top left */
 function drawBubble(ctx: CanvasRenderingContext2D, b: Bubble) {
   const a = Math.min(1, b.life * 1.6)
+  // its own colour on the login page, the launcher's blue otherwise
+  const tint = (rgb: string, alpha: number) => b.hue === undefined ? `rgb(${rgb} / ${(alpha * a).toFixed(3)})` : `hsl(${b.hue} 90% 62% / ${(Math.min(1, alpha * 1.4) * a).toFixed(3)})`
   const g = ctx.createRadialGradient(b.x, b.y, b.r * 0.2, b.x, b.y, b.r)
   g.addColorStop(0, 'rgb(255 255 255 / 0)')
-  g.addColorStop(0.7, `rgb(147 197 253 / ${(0.12 * a).toFixed(3)})`)
-  g.addColorStop(1, `rgb(99 102 241 / ${(0.4 * a).toFixed(3)})`)
+  g.addColorStop(0.7, tint('147 197 253', 0.12))
+  g.addColorStop(1, tint('99 102 241', 0.4))
   ctx.fillStyle = g
   ctx.beginPath()
   ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2)
   ctx.fill()
-  ctx.strokeStyle = `rgb(129 140 248 / ${(0.55 * a).toFixed(3)})`
+  ctx.strokeStyle = tint('129 140 248', 0.55)
   ctx.lineWidth = 1
   ctx.stroke()
   ctx.fillStyle = `rgb(255 255 255 / ${(0.85 * a).toFixed(3)})`
@@ -53,8 +56,9 @@ function drawPop(ctx: CanvasRenderingContext2D, p: Pop) {
  * touches an icon pops. The icon under the pointer tilts toward it with a shine where the pointer is
  * (vars --rx/--ry/--gx/--gy on its [data-tile]); the backdrop drifts a little against it (--px/--py on
  * the page). Only with a mouse, never with reduced motion.
+ * colorful (the login page): more and bigger bubbles, each in the next colour of the rainbow.
  */
-export function LauncherCursor() {
+export function LauncherCursor({ colorful = false }: { colorful?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
 
@@ -76,7 +80,7 @@ export function LauncherCursor() {
     resize()
 
     let tx = window.innerWidth / 2, ty = window.innerHeight / 2
-    let x = tx, y = ty, lx = tx, ly = ty, frame = 0
+    let x = tx, y = ty, lx = tx, ly = ty, frame = 0, hue = 200
     let tile: HTMLElement | null = null
     const bubbles: Bubble[] = []
     const pops: Pop[] = []
@@ -163,12 +167,13 @@ export function LauncherCursor() {
         lx = tx
         ly = ty
         if (!t) {
+          hue = (hue + 24) % 360
           bubbles.push({
             x: tx + (Math.random() - 0.5) * 6, y: ty + (Math.random() - 0.5) * 6,
-            r: 4 + Math.random() * 7, vx: (Math.random() - 0.5) * 0.6, vy: -0.2 - Math.random() * 0.4,
-            life: 1, wobble: Math.random() * Math.PI * 2,
+            r: colorful ? 6 + Math.random() * 12 : 4 + Math.random() * 7, vx: (Math.random() - 0.5) * 0.6, vy: -0.2 - Math.random() * 0.4,
+            life: 1, wobble: Math.random() * Math.PI * 2, hue: colorful ? hue : undefined,
           })
-          if (bubbles.length > MAX_BUBBLES) bubbles.shift()
+          if (bubbles.length > (colorful ? MAX_COLORFUL : MAX_BUBBLES)) bubbles.shift()
         }
       }
       run()
@@ -185,7 +190,7 @@ export function LauncherCursor() {
       cancelAnimationFrame(frame)
       setTile(null)
     }
-  }, [])
+  }, [colorful])
 
   return (
     <div ref={root} aria-hidden className="sw-cursor">
