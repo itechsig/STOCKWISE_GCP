@@ -59,6 +59,12 @@ class SalesQuotation extends Model
         return SchemaCache::hasColumn('sales_quotations', 'billing_address');
     }
 
+    /** Until migration 2026_12_16_120000 has run the customer's email and WhatsApp number are not kept. */
+    public static function contactReady(): bool
+    {
+        return SchemaCache::hasColumn('sales_quotations', 'customer_whatsapp');
+    }
+
     public function label(): string
     {
         return $this->revision > 0 ? "{$this->number} Rev.{$this->revision}" : $this->number;

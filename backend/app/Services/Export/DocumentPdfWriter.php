@@ -34,6 +34,9 @@ class DocumentPdfWriter
     /** @var list<string> page content operators */
     private array $ops = [];
 
+    /** @var list<list<string>> the pages before the current one */
+    private array $pages = [];
+
     /** $sheet: print the page scaled onto another sheet (w, h in mm, scale, top margin mm), centred horizontally. */
     public function __construct(private float $pageWidthMm, private float $pageHeightMm, private ?array $sheet = null) {}
 
@@ -80,6 +83,24 @@ class DocumentPdfWriter
         }
     }
 
+    /** What is written next goes on a new page of the same size. */
+    public function newPage(): void
+    {
+        $this->pages[] = $this->ops;
+        $this->ops = [];
+    }
+
+    /** @return list<string> the text as it wraps in $w mm */
+    public function lines(string $text, float $w, float $sizePt, bool $bold): array
+    {
+        $lines = [];
+        foreach (explode("\n", trim(str_replace(["\r\n", "\r"], "\n", $text), "\n")) as $para) {
+            array_push($lines, ...$this->wrap($para, $w, $sizePt, $bold));
+        }
+
+        return $lines;
+    }
+
     public function output(): string
     {
         $wPt = round($this->pageWidthMm * self::PT_PER_MM, 2);
@@ -103,6 +124,19 @@ class DocumentPdfWriter
             5 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
             6 => '<< /Length '.strlen($content)." >>\nstream\n{$content}\nendstream",
         ];
+
+        // the pages before: the last one is object 3 with its content in 6
+        $kids = [];
+        foreach ($this->pages as $ops) {
+            $body = implode("\n", $ops);
+            $n = count($objects) + 1;
+            $objects[$n] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {$wPt} {$hPt}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents ".($n + 1).' 0 R >>';
+            $objects[$n + 1] = '<< /Length '.strlen($body)." >>\nstream\n{$body}\nendstream";
+            $kids[] = "{$n} 0 R";
+        }
+        if ($kids) {
+            $objects[2] = '<< /Type /Pages /Kids ['.implode(' ', [...$kids, '3 0 R']).'] /Count '.(count($kids) + 1).' >>';
+        }
 
         $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
         $offsets = [];

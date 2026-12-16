@@ -105,6 +105,16 @@ return [
     'po_requires_pi' => (bool) env('STOCKWISE_PO_REQUIRES_PI', true),
     'conversion_warn_min_receipts' => (int) env('STOCKWISE_CONVERSION_WARN_MIN', 3),
 
+    /* cacert.pem for calls to other servers, where PHP has none (Laragon on the office PC). Empty = PHP's own. */
+    'ca_bundle' => env('STOCKWISE_CA_BUNDLE', ''),
+
+    /* The office, for the App Launcher's weather when a device gives no location. */
+    'weather' => [
+        'lat' => (float) env('WEATHER_LAT', -7.45),
+        'lon' => (float) env('WEATHER_LON', 112.72),
+        'place' => env('WEATHER_PLACE', 'Sidoarjo'),
+    ],
+
     /*
     | The letterhead on documents for customers (the Sales Quotation link, its PDF and print).
     | An empty line is left out.

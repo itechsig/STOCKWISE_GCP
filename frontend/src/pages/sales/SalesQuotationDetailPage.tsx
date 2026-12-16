@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Ban, CheckCircle2, Copy, GitBranch, Link2, Loader2, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, Copy, GitBranch, Link2, Loader2, Mail, MessageCircle, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
@@ -198,6 +198,54 @@ function ConfirmModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
   )
 }
 
+/** The approved quotation to its customer: emailed by itself after the approval (and again from here), WhatsApp opened with the message ready. */
+function SendToCustomer({ sq }: { sq: SqDetail }) {
+  const step = useSqStep(sq.id)
+  const [email, setEmail] = useState(sq.customer_email ?? '')
+  const [wa, setWa] = useState(sq.customer_whatsapp ?? '')
+  const s = sq.sending
+  if (!s || !sq.can.send) return null
+  const send = (channel: 'email' | 'whatsapp') => {
+    const to = (channel === 'email' ? email : wa).trim()
+    if (!to) return toast.invalid(channel === 'email' ? 'Fill in the customer email.' : 'Fill in the customer WhatsApp number.')
+    // a window opened now (not after the answer) is not stopped by the browser's popup blocker
+    const win = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null
+    step.send.mutate({ channel, to }, {
+      onSuccess: (r) => {
+        if (!r.whatsapp_url) return void toast.success(`Emailed to ${to}.`)
+        if (win) win.location.href = r.whatsapp_url
+        else window.open(r.whatsapp_url, '_blank')
+      },
+      onError: (e) => { win?.close(); toast.fromError(e, apiErrorMessage(e)) },
+    })
+  }
+  const busy = step.send.isPending
+  return (
+    <DocSection title="Send to customer">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium">Email</span>
+          <div className="flex gap-2">
+            <Input type="email" aria-label="Customer email" placeholder="pembelian@customer.co.id" maxLength={150} value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Button variant="outline" className="shrink-0" disabled={busy || !!s.email_blocked} onClick={() => send('email')}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} {s.email ? 'Resend' : 'Send'}</Button>
+          </div>
+          {s.email && <p className={cn('text-xs', s.email.status === 'EMAIL_SENT' ? 'text-emerald-700 dark:text-emerald-300' : 'text-destructive')}>{s.email.status === 'EMAIL_SENT' ? 'Sent' : 'Failed'} · {s.email.to} · {fmtDateTime(s.email.at)}</p>}
+          {s.email_blocked && <p className="text-xs text-amber-700 dark:text-amber-300">{s.email_blocked}</p>}
+        </div>
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium">WhatsApp</span>
+          <div className="flex gap-2">
+            <Input type="tel" aria-label="Customer WhatsApp number" placeholder="0812 3456 7890" maxLength={40} value={wa} onChange={(e) => setWa(e.target.value)} />
+            <Button variant="outline" className="shrink-0" disabled={busy} onClick={() => send('whatsapp')}><MessageCircle className="size-4" /> Open WhatsApp</Button>
+          </div>
+          {s.whatsapp && <p className="text-xs text-muted-foreground">Opened · {s.whatsapp.to} · {fmtDateTime(s.whatsapp.at)}</p>}
+          {!s.public && <p className="text-xs text-amber-700 dark:text-amber-300">Link dari server ini hanya bisa dibuka di jaringan kantor.</p>}
+        </div>
+      </div>
+    </DocSection>
+  )
+}
+
 function SqDocuments({ sq }: { sq: SqDetail }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
@@ -304,6 +352,7 @@ export function SalesQuotationDetailPage() {
       {sq.open_revision && <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">A revision is running: <Link className="text-primary underline" to={`/sales-quotations/${sq.open_revision.id}`}>{sq.open_revision.label}</Link> ({SQ_STATUS[sq.open_revision.status].label.toLowerCase()}).</div>}
       {sq.decision?.value === 'REVISION' && sq.status === 'REVISION' && <div className="rounded-md border border-orange-300 bg-orange-50 px-3 py-2 text-sm dark:bg-orange-950/30">The Director asks for a revision: {sq.decision.note}</div>}
       <SqDecision sq={sq} />
+      <SendToCustomer key={`${sq.id}-${sq.customer_email}-${sq.customer_whatsapp}`} sq={sq} />
       {showBlockers && sq.blockers.length > 0 && (
         <div className="rounded-md border border-amber-300 bg-amber-50/70 px-3 py-2 text-sm dark:bg-amber-950/30">
           <div className="font-medium">Why there is no Sales Order yet</div>

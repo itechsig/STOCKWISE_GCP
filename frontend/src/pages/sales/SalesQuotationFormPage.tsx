@@ -115,11 +115,17 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     const before = addresses.map((a) => a.address)
     const main = c ? customerAddresses(c)[0]?.address ?? '' : ''
     setCustomer(c)
+    setSendTo({ email: null, whatsapp: null })
     setH((x) => ({ ...x, billing_address: main, delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? main : x.delivery_address }))
   }
   // filled once from the last terms used, while the user has not typed any
   const [termsTouched, setTermsTouched] = useState(!!sq)
   const terms = termsTouched ? h.terms_conditions : (h.terms_conditions || opts.data?.last_terms || '')
+  // where it is sent once approved: what this customer used last (or Master Customer), until the user types another
+  const [sendTo, setSendTo] = useState<{ email: string | null; whatsapp: string | null }>({ email: sq ? sq.customer_email ?? '' : null, whatsapp: sq ? sq.customer_whatsapp ?? '' : null })
+  const known = customer && !opts.isPlaceholderData ? opts.data?.send_to : undefined
+  const email = sendTo.email ?? known?.email ?? ''
+  const whatsapp = sendTo.whatsapp ?? known?.whatsapp ?? ''
   const [method, setMethod] = useState<DeliveryMethod | ''>(sq?.delivery_method ?? from?.delivery_method ?? '')
   const [lines, setLines] = useState<Line[]>(() => (from && !sq ? from.lines.map((l): Line => ({
     key: `n${++seq}`, type: l.item_id ? 'ITEM' : 'FREE', kind: l.item_id ? 'BARANG' : 'FREE', item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit,
@@ -182,6 +188,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         delivery_address: h.delivery_address.trim() || null, delivery_method: method || null, delivery_note: h.delivery_note.trim() || null, ppn_rate: Number(h.ppn_rate), notes: h.notes.trim() || null,
         business_unit: h.business_unit, contact_person: h.contact_person.trim() || null, billing_address: h.billing_address.trim() || null,
         sender_name: h.sender_name.trim() || null, terms_conditions: terms.trim() || null, rfq_reference: h.rfq_reference.trim() || null,
+        customer_email: email.trim() || null, customer_whatsapp: whatsapp.trim() || null,
         lines: lines.map((l) => ({ line_type: l.type, item_id: l.type === 'ITEM' ? l.item_id : null, description: l.description.trim() || null, qty: String(num(l.qty)), unit: l.unit.trim() || null,
           price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null, section: null })),
       },
@@ -241,6 +248,13 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
           <Input id="sq-contact" list="sq-contacts" maxLength={150} placeholder={customer ? 'Pilih / ketik Contact Person' : 'Pilih Nama Customer dulu'} disabled={!customer} value={h.contact_person} onChange={set('contact_person')} />
           <datalist id="sq-contacts">{(opts.data?.contacts ?? []).map((c) => <option key={c} value={c} />)}</datalist>
         </div>
+        {opts.data?.contact_ready && <>
+          <div className="space-y-1.5"><Label htmlFor="sq-email">Email Customer</Label>
+            <Input id="sq-email" type="email" maxLength={150} placeholder="pembelian@customer.co.id" disabled={!customer} value={email} onChange={(e) => setSendTo((x) => ({ ...x, email: e.target.value }))} />
+            <p className="text-xs text-muted-foreground">{opts.data.email_blocked ? `Belum terkirim otomatis: ${opts.data.email_blocked}` : 'Quotation terkirim otomatis ke sini setelah disetujui Direktur.'}</p></div>
+          <div className="space-y-1.5"><Label htmlFor="sq-wa">No. WA Customer</Label>
+            <Input id="sq-wa" type="tel" maxLength={40} placeholder="0812 3456 7890" disabled={!customer} value={whatsapp} onChange={(e) => setSendTo((x) => ({ ...x, whatsapp: e.target.value }))} /></div>
+        </>}
         <div className="space-y-1.5"><Label htmlFor="sq-ws">Alamat Penagihan</Label>
           <Select id="sq-ws" value={h.billing_address} disabled={!customer || opts.data?.billing_ready === false} onChange={set('billing_address')}>
             <option value="">{customer ? 'Pilih Alamat Penagihan' : 'Pilih Nama Customer dulu'}</option>

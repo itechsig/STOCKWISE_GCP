@@ -14,6 +14,7 @@ import { launcherApps, type LauncherApp } from '@/lib/launcher'
 import { visibleNav } from '@/lib/navigation'
 import { useNavCounts } from '@/lib/navCounts'
 import { LauncherCursor } from '@/components/launcher/LauncherCursor'
+import { useNow, useWeather, weatherLook } from '@/components/launcher/weather'
 import { cn } from '@/lib/utils'
 
 // the tiles of the other modules take turns in these colours (written out whole for Tailwind)
@@ -40,18 +41,21 @@ function dayPart(d = new Date()) {
   return { icon: Moon, chip: 'from-indigo-400 to-violet-600', halo: 'bg-indigo-400', spin: false }
 }
 
-/** "Selamat pagi, Budi" on top of the launcher: the words rise in once, only the small sun / moon keeps moving. */
+/** "Selamat pagi, Budi" on top of the launcher, under the weather's icon (the time of day's until it is known), with the running clock. */
 function Greeting({ name }: { name: string }) {
-  const now = new Date()
-  const part = dayPart(now)
+  const now = useNow()
+  const weather = useWeather()
+  const look = weather && weatherLook(weather.symbol)
+  const part = look ?? dayPart(now)
   const Icon = part.icon
   const date = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
   return (
-    <div className="mx-auto mb-10 flex max-w-3xl flex-col items-center text-center sm:mb-14">
-      <span className="sw-rise relative mb-4 flex size-12 items-center justify-center sm:size-14" style={{ '--d': '0ms' } as React.CSSProperties}>
+    <div className="mx-auto mb-8 flex max-w-3xl flex-col items-center text-center sm:mb-10">
+      <span className="sw-rise relative mb-3 flex size-14 items-center justify-center sm:size-16" style={{ '--d': '0ms' } as React.CSSProperties}>
         <span aria-hidden className={cn('sw-halo absolute inset-0 rounded-full blur-xl', part.halo)} />
         <span className={cn('sw-float relative flex size-full items-center justify-center rounded-full bg-gradient-to-br text-white shadow-[0_6px_16px_rgb(15_23_42/0.15)]', part.chip)}>
-          <Icon className={cn('size-6 sm:size-7', part.spin && 'sw-turn')} strokeWidth={1.8} aria-hidden />
+          <Icon className={cn('size-7 sm:size-8', part.spin && 'sw-turn')} strokeWidth={1.8} aria-hidden />
         </span>
       </span>
       <h1 className="text-2xl font-semibold tracking-tight text-slate-800 sm:text-3xl lg:text-4xl dark:text-slate-100">
@@ -61,7 +65,15 @@ function Greeting({ name }: { name: string }) {
             style={{ '--d': '280ms' } as React.CSSProperties}>{name}</span>
         )}
       </h1>
-      <p className="sw-rise mt-2 text-sm text-slate-500 sm:text-[15px] dark:text-slate-400" style={{ '--d': '440ms' } as React.CSSProperties}>{date}</p>
+      <p className="sw-rise mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-slate-600 sm:text-[15px] dark:text-slate-300" style={{ '--d': '440ms' } as React.CSSProperties}>
+        <span>{date}</span>
+        {weather && look && <>
+          <span aria-hidden className="hidden text-slate-400 sm:inline">•</span>
+          <span title="Data cuaca: MET Norway">{look.label}, {weather.temperature}°C{weather.place ? ` di ${weather.place}` : ''}</span>
+        </>}
+      </p>
+      <time dateTime={time} aria-label="Jam sekarang" style={{ '--d': '520ms' } as React.CSSProperties}
+        className="sw-rise mt-4 rounded-full border border-white/70 bg-white/60 px-6 py-1.5 text-2xl font-semibold tabular-nums tracking-wide text-slate-800 shadow-sm sm:text-3xl dark:border-white/10 dark:bg-slate-900/50 dark:text-slate-100">{time}</time>
     </div>
   )
 }
@@ -166,7 +178,7 @@ export function AppsPage() {
   const nothing = !apps.some((a) => !a.comingSoon) && others.length === 0
 
   return (
-    <div className="relative w-full py-8 sm:py-12 lg:py-16">
+    <div className="relative w-full py-6 sm:py-8 lg:py-10">
       {/* the launcher's backdrop: soft colours drifting slowly behind the icons (index.css .sw-aurora) */}
       <div aria-hidden className="sw-aurora"><i /><i /><i /><i /></div>
       <LauncherCursor />

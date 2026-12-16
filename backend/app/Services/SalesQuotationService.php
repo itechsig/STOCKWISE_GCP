@@ -134,6 +134,9 @@ class SalesQuotationService
             $this->tell(fn () => NotificationDispatcher::toUser($q->responsible_id, 'sales', $to === 'APPROVED' ? 'success' : 'warning',
                 "{$q->label()}: ".['APPROVED' => 'disetujui Direktur', 'REJECTED' => 'ditolak Direktur', 'REVISION' => 'perlu revisi'][$to],
                 $note ?? "{$q->customer_name} · {$this->rp($q->total)}", "/sales-quotations/{$q->id}"));
+            if ($to === 'APPROVED') {
+                $this->tell(fn () => app(SalesQuotationSender::class)->afterApproval($q->refresh(), $user));
+            }
 
             return $q->refresh();
         });
@@ -162,6 +165,7 @@ class SalesQuotationService
                 'number', 'root_id', 'customer_id', 'customer_name', 'quotation_date', 'valid_until', 'delivery_address', 'delivery_method', 'delivery_note',
                 'delivery_terms', 'payment_terms', 'ppn_rate', 'subtotal', 'ppn_amount', 'total', 'notes', 'responsible_id', 'po_number', 'po_date', 'sales_order_id',
                 'business_unit', 'contact_person', 'workshop_id', 'billing_address', 'sender_name', 'terms_conditions', 'rfq_reference',
+                'customer_email', 'customer_whatsapp',
             ])->all();
             $new = SalesQuotation::create($copy + ['revision' => (int) SalesQuotation::where('number', $q->number)->max('revision') + 1, 'previous_id' => $q->id,
                 'revision_reason' => $reason, 'status' => 'DRAFT', 'created_by' => $user->id, 'quotation_date' => $this->today()]);
@@ -503,6 +507,17 @@ class SalesQuotationService
         if (SalesQuotation::billingReady()) {
             // one of the customer's addresses, kept as text; it replaces the workshop older quotations had in this field
             $head += ['billing_address' => $this->text($data['billing_address'] ?? null, 255), 'workshop_id' => null];
+        }
+        if (SalesQuotation::contactReady()) {
+            $email = $this->text($data['customer_email'] ?? null, 150);
+            $wa = $this->text($data['customer_whatsapp'] ?? null, 40);
+            if ($email !== null && ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw ValidationException::withMessages(['customer_email' => 'Email customer tidak valid.']);
+            }
+            if ($wa !== null && PurchaseOrderShareService::waNumber($wa) === null) {
+                throw ValidationException::withMessages(['customer_whatsapp' => 'No. WA customer tidak valid (mis. 0812… atau +62812…).']);
+            }
+            $head += ['customer_email' => $email, 'customer_whatsapp' => $wa];
         }
         $given = $data['lines'] ?? [];
         ksort($given);

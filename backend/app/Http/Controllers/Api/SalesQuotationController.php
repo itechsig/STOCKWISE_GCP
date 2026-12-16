@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ItemAlias;
+use App\Models\Customer;
 use App\Models\SalesInformation;
 use App\Models\SalesQuotation;
 use App\Services\Mrp\MrpQty;
 use App\Services\SalesOrderService;
+use App\Services\SalesQuotationSender;
 use App\Services\SalesQuotationService;
 use App\Support\LooseSearch;
 use Illuminate\Http\JsonResponse;
@@ -101,6 +103,7 @@ class SalesQuotationController extends Controller
             // an older quotation has a workshop in this field
             'billing_ready' => SalesQuotation::billingReady(), 'billing_address' => $q->billing_address ?? ($q->workshop_id ? $q->workshop?->name : null), 'sender_name' => $q->sender_name, 'terms_conditions' => $q->terms_conditions, 'rfq_reference' => $q->rfq_reference,
             'ppn_rate' => (float) $q->ppn_rate, 'subtotal' => (float) $q->subtotal, 'ppn_amount' => (float) $q->ppn_amount,
+            'customer_email' => $q->customer_email, 'customer_whatsapp' => $q->customer_whatsapp, 'sending' => $this->sending($q),
             'created_by_name' => $q->creator?->name, 'created_at' => $this->iso($q->created_at),
             'submitted' => $step('submitted', 'submitted_by'), 'approved' => $step('approved', 'approved_by'),
             'decision' => $q->decision ? ['value' => $q->decision, 'note' => $q->decision_note, 'at' => $this->iso($q->decided_at), 'by' => $names[$q->decided_by] ?? null] : null,
@@ -136,6 +139,7 @@ class SalesQuotationController extends Controller
                 'order' => SalesOrderService::standalone() && $user->hasPermission('so.create') && $q->status === 'APPROVED' && $q->isAccepted() && ! $order && ! $open,
                 'confirm_applies' => $applies,
                 'link' => $create && in_array($q->status, ['APPROVED', 'CONFIRMED'], true),
+                'send' => $create && app(SalesQuotationSender::class)->sendable($q),
                 'cancel' => $create && ! $q->isClosed() && in_array($q->status, ['DRAFT', 'WAITING', 'REVISION', 'APPROVED', 'REJECTED'], true),
                 'files' => $create && ! in_array($q->status, ['CANCELLED', 'SUPERSEDED'], true),
             ],
@@ -161,6 +165,8 @@ class SalesQuotationController extends Controller
             'business_units' => SalesQuotation::BUSINESS_UNITS,
             'billing_ready' => SalesQuotation::billingReady(),
             'contacts' => $customer && $past ? $past->orderByDesc('id')->pluck('contact_person')->unique()->take(20)->values() : [],
+            'contact_ready' => SalesQuotation::contactReady(), 'email_blocked' => SalesQuotationSender::emailBlocked(),
+            'send_to' => $this->contactOf($customer),
             'last_terms' => $ready ? SalesQuotation::query()->whereNotNull('terms_conditions')->when($customer, fn ($x) => $x->where('customer_id', $customer))->orderByDesc('id')->value('terms_conditions') : null,
         ]]);
     }
@@ -229,6 +235,20 @@ class SalesQuotationController extends Controller
         return $this->show($request, $this->service->link($quotation, $request->user(), $request->boolean('renew')));
     }
 
+    /** {channel: email|whatsapp, to}: an approved quotation to its customer, see SalesQuotationSender. */
+    public function send(Request $request, SalesQuotation $quotation, SalesQuotationSender $sender): JsonResponse
+    {
+        $data = $request->validate(['channel' => ['required', Rule::in(['email', 'whatsapp'])], 'to' => ['required', 'string', 'max:150']], ['to.required' => 'Isi alamat tujuan.']);
+        $url = null;
+        if ($data['channel'] === 'email') {
+            abort_unless($sender->email($quotation, $request->user(), $data['to']), 422, 'Email gagal terkirim. Periksa alamatnya, lalu coba lagi.');
+        } else {
+            $url = $sender->whatsapp($quotation, $request->user(), $data['to']);
+        }
+
+        return response()->json(['data' => $this->show($request, $quotation->refresh())->getData(true)['data'], 'whatsapp_url' => $url]);
+    }
+
     public function revokeLink(Request $request, SalesQuotation $quotation): JsonResponse
     {
         return $this->show($request, $this->service->revokeLink($quotation, $request->user()));
@@ -287,6 +307,32 @@ class SalesQuotationController extends Controller
 
     // ------------------------------------------------------------------ internals
 
+    /** What was sent to the customer of this version (the last of each channel), and why emails do not leave this server. */
+    private function sending(SalesQuotation $q): ?array
+    {
+        if (! SalesQuotation::contactReady()) {
+            return null;
+        }
+        $last = fn (array $actions) => ($e = DB::table('sales_quotation_events')->where('sales_quotation_id', $q->id)->whereIn('action', $actions)->orderByDesc('id')->first())
+            ? ['status' => $e->action, 'to' => $e->note, 'at' => $this->iso($e->created_at)] : null;
+
+        return ['email' => $last(['EMAIL_SENT', 'EMAIL_FAILED']), 'whatsapp' => $last(['WHATSAPP_OPENED']),
+            'email_blocked' => SalesQuotationSender::emailBlocked(), 'public' => SalesQuotationSender::publicAddress()];
+    }
+
+    /** Where this customer's quotations go: its last one, else Master Customer (a landline is no WhatsApp number). */
+    private function contactOf(int $customerId): array
+    {
+        $c = $customerId ? Customer::find($customerId) : null;
+        if (! $c || ! SalesQuotation::contactReady()) {
+            return ['email' => null, 'whatsapp' => null];
+        }
+        $past = fn (string $column) => SalesQuotation::where('customer_id', $c->id)->whereNotNull($column)->orderByDesc('id')->value($column);
+        $mobile = preg_match('/^(\+?62|0)\s*-?8/', trim((string) $c->phone)) === 1 ? trim((string) $c->phone) : null;
+
+        return ['email' => $past('customer_email') ?? ($c->email ?: null), 'whatsapp' => $past('customer_whatsapp') ?? $mobile];
+    }
+
     private function attachments(SalesQuotation $q): array
     {
         return DB::table('sales_quotation_attachments as a')->leftJoin('users as u', 'u.id', '=', 'a.uploaded_by')->where('a.sales_quotation_root_id', $q->rootId())->orderBy('a.id')
@@ -321,6 +367,8 @@ class SalesQuotationController extends Controller
             'business_unit' => ['nullable', 'string', 'max:100'],
             'contact_person' => ['nullable', 'string', 'max:150'],
             'billing_address' => ['nullable', 'string', 'max:255'],
+            'customer_email' => ['nullable', 'string', 'max:150'],
+            'customer_whatsapp' => ['nullable', 'string', 'max:40'],
             'sender_name' => ['nullable', 'string', 'max:150'],
             'terms_conditions' => ['nullable', 'string', 'max:5000'],
             'rfq_reference' => ['nullable', 'string', 'max:100'],

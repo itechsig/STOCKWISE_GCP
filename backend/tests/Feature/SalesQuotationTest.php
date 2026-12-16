@@ -480,4 +480,64 @@ class SalesQuotationTest extends TestCase
         $this->assertSame('Regulator oksigen kuningan', $lines[1]->deskripsi_barang);
         $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['line_type' => 'FREE', 'description' => ' ', 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
     }
+
+    /** a server that sends emails (kept in memory) and that customers can reach */
+    private function mailServer(): \Illuminate\Mail\Transport\ArrayTransport
+    {
+        config(['mail.mailers.test' => ['transport' => 'array'], 'mail.default' => 'test', 'stockwise.share_url' => 'https://stockwise.example.com']);
+
+        return app('mailer')->getSymfonyTransport();
+    }
+
+    public function test_an_approved_quotation_is_emailed_to_the_customer_by_itself(): void
+    {
+        $mails = $this->mailServer();
+        $lines = array_map(fn ($i) => ['line_type' => 'TEXT', 'description' => "Jasa nomor {$i}", 'qty' => 1, 'unit' => 'LOT', 'price' => 1000], range(1, 60));
+        [$id, $at] = $this->approvedQuotation(['customer_email' => 'beli@pelanggan.co.id', 'customer_whatsapp' => '0812-3456-7890', 'lines' => $lines]);
+
+        $this->assertCount(1, $mails->messages());
+        $mail = $mails->messages()[0]->getOriginalMessage();
+        $this->assertSame('beli@pelanggan.co.id', $mail->getTo()[0]->getAddress());
+        $token = SalesQuotation::find($id)->link_token;
+        $this->assertStringContainsString("https://stockwise.example.com/quotation/{$token}", $mail->getTextBody());
+        $pdf = $mail->getAttachments()[0]->getBody();
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertStringContainsString('Jasa nomor 60', $pdf);
+        $this->assertStringContainsString('/Count 2', $pdf); // 60 lines do not fit on one page
+        $d = $this->getJson($at)->assertOk()->json('data');
+        $this->assertSame('EMAIL_SENT', $d['sending']['email']['status']);
+        $this->assertNull($d['sending']['email_blocked']);
+
+        // WhatsApp: opened by Sales with the message ready
+        $url = $this->postJson("{$at}/send", ['channel' => 'whatsapp', 'to' => '0812-3456-7890'])->assertOk()->assertJsonPath('data.sending.whatsapp.status', 'WHATSAPP_OPENED')->json('whatsapp_url');
+        $this->assertStringStartsWith('https://wa.me/6281234567890?text=', $url);
+        // again, to a corrected address: it is remembered for this customer's next quotation
+        $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'bukan-email'])->assertStatus(422);
+        $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'baru@pelanggan.co.id'])->assertOk()->assertJsonPath('data.customer_email', 'baru@pelanggan.co.id');
+        $this->assertCount(2, $mails->messages());
+        $this->getJson("/api/sales-quotations/form-options?customer_id={$this->customer->id}")->assertJsonPath('data.send_to.email', 'baru@pelanggan.co.id');
+        $this->actingAsRole('admin_gudang');
+        $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'a@b.co'])->assertForbidden();
+    }
+
+    public function test_the_approval_stands_when_the_email_cannot_leave(): void
+    {
+        // no email account, or an address only the office opens: nothing is sent, and the page says why
+        [, $at] = $this->approvedQuotation(['customer_email' => 'beli@pelanggan.co.id']);
+        $this->assertNull($this->getJson($at)->json('data.sending.email'));
+        $this->assertNotNull($this->getJson($at)->json('data.sending.email_blocked'));
+        $this->mailServer();
+        config(['stockwise.share_url' => 'http://10.10.20.14:8001']);
+        $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'beli@pelanggan.co.id'])->assertStatus(422);
+
+        // the mail server does not answer
+        config(['stockwise.share_url' => 'https://stockwise.example.com', 'mail.default' => 'down', 'mail.mailers.down' => ['transport' => 'smtp', 'host' => '127.0.0.1', 'port' => 1, 'timeout' => 1]]);
+        [, $at] = $this->approvedQuotation(['customer_email' => 'beli@pelanggan.co.id']);
+        $this->getJson($at)->assertJsonPath('data.status', 'APPROVED')->assertJsonPath('data.sending.email.status', 'EMAIL_FAILED');
+
+        // a draft is never sent
+        $draft = $this->postJson('/api/sales-quotations', $this->payload(['customer_email' => 'beli@pelanggan.co.id']))->assertCreated()->json('data.id');
+        $this->postJson("/api/sales-quotations/{$draft}/send", ['channel' => 'whatsapp', 'to' => '081234567890'])->assertStatus(422);
+        $this->postJson('/api/sales-quotations', $this->payload(['customer_email' => 'salah']))->assertStatus(422);
+    }
 }

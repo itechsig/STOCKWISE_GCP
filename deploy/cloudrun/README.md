@@ -51,6 +51,8 @@ Di [`service.yaml`](service.yaml) (tanpa nilai rahasia).
 | `APP_URL`, `FRONTEND_URL`, `STOCKWISE_SHARE_URL`, `SANCTUM_STATEFUL_DOMAINS` | alamat Cloud Run (ganti bila memakai domain sendiri) |
 | `DB_HOST` | `/cloudsql/stockwise-production-2027:asia-southeast2:stockwise-db` (socket) |
 | `APP_KEY`, `DB_PASSWORD` | dari Secret Manager |
+| `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | akun email pengirim (belum dipasang). Begitu terisi, SQ yang disetujui Direktur otomatis terkirim ke email customer |
+| `MAIL_PASSWORD` | dari Secret Manager, jangan ditulis di file |
 | `STOCKWISE_TRUSTED_PROXIES` | front end Google yang meneruskan IP pengunjung |
 
 Bawaan di image: `APP_DEBUG=false`, log ke stderr, session cookie, cache di database, Chromium di `/usr/bin/chromium`.

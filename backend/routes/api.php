@@ -349,6 +349,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/custom-dashboards/{id}', [CustomDashboardController::class, 'show'])->whereNumber('id')->name('api.custom-dashboards.show');
     Route::put('/custom-dashboards/{id}', [CustomDashboardController::class, 'update'])->whereNumber('id')->middleware('throttle:120,1')->name('api.custom-dashboards.update');
     Route::delete('/custom-dashboards/{id}', [CustomDashboardController::class, 'destroy'])->whereNumber('id')->middleware('throttle:30,1')->name('api.custom-dashboards.destroy');
+    // the App Launcher's weather icon
+    Route::get('/weather', \App\Http\Controllers\Api\WeatherController::class)->middleware('throttle:30,1')->name('api.weather');
     Route::get('/preferences/{key}', [PreferenceController::class, 'show'])->name('api.preferences.show');
     Route::put('/preferences/{key}', [PreferenceController::class, 'update'])->middleware('throttle:60,1')->name('api.preferences.update');
     // User Log: pages opened are written by the app; reading the log needs audit_log.view
@@ -855,6 +857,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::post('/{quotation}/confirm', [$c, 'confirm'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.confirm');
         Route::post('/{quotation}/cancel', [$c, 'cancel'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.cancel');
         Route::post('/{quotation}/link', [$c, 'link'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.link');
+        Route::post('/{quotation}/send', [$c, 'send'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:10,1'])->name('api.sales-quotations.send');
         Route::delete('/{quotation}/link', [$c, 'revokeLink'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.link.destroy');
         Route::post('/{quotation}/attachments', [$c, 'addAttachments'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.attachments.store');
         Route::get('/{quotation}/attachments/{attachment}', [$c, 'attachment'])->whereNumber(['quotation', 'attachment'])->middleware('permission:sq.view')->name('api.sales-quotations.attachments.show');
