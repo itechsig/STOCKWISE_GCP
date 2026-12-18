@@ -34,7 +34,7 @@ class ItemRequestSerialHandoverTest extends TestCase
         config(['stockwise.stockwise_ledger_since' => now()->subDay()->toDateTimeString()]);
         $item = Item::factory()->create(['code' => 'REG.01', 'description' => 'REGULATOR O2', 'is_active' => true, 'manage_sn' => true]);
         $wh = Warehouse::factory()->create();
-        app(StockLedgerService::class)->record(['type' => 'STOCK_IN', 'item_id' => $item->id, 'warehouse_id' => $wh->id, 'qty' => 5]);
+        app(StockLedgerService::class)->record(['type' => 'STOCK_IN', 'item_id' => $item->id, 'warehouse_id' => $wh->id, 'qty' => 3]); // every unit has its serial recorded
         if (DB::getDriverName() === 'mysql') {
             $this->markTestSkipped('makes the Accurate serial tables inside the test transaction: MySQL commits on DDL (runs on PostgreSQL)');
         }
@@ -92,5 +92,74 @@ class ItemRequestSerialHandoverTest extends TestCase
         $this->actingAsRole('super_admin');
         $out = collect($this->getJson("/api/items/{$item->id}/serials")->assertOk()->assertJsonPath('meta.out', 2)->json('data'))->firstWhere('serial', 'RG-001');
         $this->assertSame(['OUT', Npbg::sole()->no_npbg], [$out['status'], $out['out_doc']]);
+    }
+
+    public function test_two_lines_of_one_item_take_no_unknown_serial_when_all_are_recorded(): void
+    {
+        Cache::flush();
+        Storage::fake('local');
+        config(['stockwise.stockwise_ledger_since' => now()->subDay()->toDateTimeString()]);
+        $item = Item::factory()->create(['code' => 'CRD.02', 'description' => 'CRADLE', 'is_active' => true, 'manage_sn' => true]);
+        $wh = Warehouse::factory()->create();
+        app(StockLedgerService::class)->record(['type' => 'STOCK_IN', 'item_id' => $item->id, 'warehouse_id' => $wh->id, 'qty' => 3]);
+        \App\Models\Ri::create(['no_ri' => 'RI/T/1', 'sumber' => 'MANUAL', 'divisi' => 'NV', 'tgl_ri' => now()->toDateString(), 'kode_barang' => 'CRD.02', 'deskripsi_barang' => 'CRADLE', 'kuantitas' => 3, 'satuan' => 'PCS', 'no_seri' => 'S1 ; S2 ; S3']);
+        $this->travel(1)->minutes();
+
+        $this->actingAsRole('karyawan', ['name' => 'SITI']);
+        $asked = fn (string $name) => ['deskripsi_barang' => $name, 'qty' => 1, 'satuan' => 'PCS'];
+        $req = $this->postJson('/api/item-requests', ['needed_date' => now()->addDays(7)->toDateString(), 'divisi' => 'HRD', 'lines' => [$asked('cradle'), $asked('cradle cadangan')]])->assertCreated()->json('data');
+        $this->actingAsRole('admin_gudang');
+        $this->postJson("/api/item-requests/{$req['id']}/process", ['npbg' => ['pelanggan' => 'HRD'], 'lines' => [
+            $req['lines'][0]['id'] => ['item_id' => $item->id, 'serials' => ['S1']], $req['lines'][1]['id'] => ['item_id' => $item->id, 'serials' => ['S2']]]])->assertOk();
+        foreach (['manager', 'direktur'] as $role) {
+            $this->actingAsRole($role);
+            $this->postJson("/api/item-requests/{$req['id']}/approval", ['action' => 'APPROVE'])->assertOk();
+        }
+        $this->actingAsRole('lapangan_gudang');
+        $f = $this->getJson("/api/item-requests/{$req['id']}")->assertOk()->json('data.fulfillments.0');
+        [$a, $b] = array_column($f['lines'], 'id');
+        $hand = fn (string $x, string $y) => $this->postJson("/api/item-requests/{$req['id']}/fulfillments/{$f['id']}/handover",
+            ['photo' => self::PNG, 'signature' => self::PNG, 'received_by' => 'Siti', 'serials' => [$a => [$x], $b => [$y]]]);
+        $hand('S1', 'SALAH')->assertStatus(422)->assertJsonValidationErrors("serials.{$b}");
+        $hand('S1', 's1')->assertStatus(422)->assertJsonValidationErrors("serials.{$b}");
+        $hand('S1', 'S3')->assertOk()->assertJsonPath('data.status', 'SELESAI');
+        $this->assertSame(['S2'], array_column(app(SerialStock::class)->available('CRD.02'), 'serial'));
+    }
+
+    public function test_old_stock_without_recorded_serials_goes_out_with_those_typed_from_the_label(): void
+    {
+        Cache::flush();
+        Storage::fake('local');
+        config(['stockwise.stockwise_ledger_since' => now()->subDay()->toDateTimeString()]);
+        $item = Item::factory()->create(['code' => 'CRD.01', 'description' => 'CRADLE', 'is_active' => true, 'manage_sn' => true]);
+        $wh = Warehouse::factory()->create();
+        app(StockLedgerService::class)->record(['type' => 'STOCK_IN', 'item_id' => $item->id, 'warehouse_id' => $wh->id, 'qty' => 5]);
+
+        $handover = function (array $tries, array $serials) use ($item) {
+            $this->actingAsRole('karyawan', ['name' => 'SITI']);
+            $req = $this->postJson('/api/item-requests', ['needed_date' => now()->addDays(7)->toDateString(), 'divisi' => 'HRD', 'lines' => [['deskripsi_barang' => 'cradle', 'qty' => 2, 'satuan' => 'PCS']]])->assertCreated()->json('data');
+            $this->actingAsRole('admin_gudang');
+            $this->postJson("/api/item-requests/{$req['id']}/process", ['lines' => [$req['lines'][0]['id'] => ['item_id' => $item->id]], 'npbg' => ['pelanggan' => 'HRD'], 'allow_duplicate' => true])->assertOk();
+            foreach (['manager', 'direktur'] as $role) {
+                $this->actingAsRole($role);
+                $this->postJson("/api/item-requests/{$req['id']}/approval", ['action' => 'APPROVE'])->assertOk();
+            }
+            $this->actingAsRole('lapangan_gudang');
+            $f = $this->getJson("/api/item-requests/{$req['id']}")->assertOk()->json('data.fulfillments.0');
+            $fl = $f['lines'][0]['id'];
+            $url = "/api/item-requests/{$req['id']}/fulfillments/{$f['id']}/handover";
+            $body = ['photo' => self::PNG, 'signature' => self::PNG, 'received_by' => 'Siti'];
+            foreach ($tries as $bad) {
+                $this->postJson($url, $body + ['serials' => [$fl => $bad]])->assertStatus(422)->assertJsonValidationErrors("serials.{$fl}");
+            }
+            $this->postJson($url, $body + ['serials' => [$fl => $serials]])->assertOk()->assertJsonPath('data.status', 'SELESAI');
+        };
+
+        // one per unit, each once, no separator inside
+        $handover([[], ['C-1'], ['C-1', 'c-1'], ['C-1', 'C;2']], ['C-1', 'C-2']);
+        $this->assertSame('C-1 ; C-2', Npbg::sole()->no_seri);
+        // one that went out cannot go out again
+        $handover([['c-2', 'C-3']], ['C-3', 'C-4']);
+        $this->assertSame('C-3 ; C-4', Npbg::latest('id')->first()->no_seri);
     }
 }

@@ -106,6 +106,7 @@ class PurchaseReturnController extends Controller
     {
         $r = $purchaseReturn->load(['lines', 'creator:id,name', 'sender:id,name', 'resolver:id,name']);
         $photos = TrackingPhoto::where(['entity' => PurchaseReturnService::PHOTO_ENTITY, 'entity_id' => $r->id])->pluck('slot');
+        $replaced = PurchaseReturnService::replacedQty($r->lines->pluck('id'));
         $iso = fn ($t) => $t?->copy()->timezone(config('app.timezone'))->toIso8601String();
 
         return response()->json(['data' => $this->present($r) + [
@@ -113,6 +114,11 @@ class PurchaseReturnController extends Controller
             'lines' => $r->lines->map(fn (PurchaseReturnLine $l) => [
                 'id' => $l->id, 'ri_id' => $l->ri_id, 'kode_barang' => $l->kode_barang, 'deskripsi_barang' => $l->deskripsi_barang,
                 'qty' => $l->qty, 'satuan' => $l->satuan, 'harga_satuan' => Prices::purchase(request()->user()) ? $l->harga_satuan : null, 'ri_qty' => $l->ri_qty,
+                // how much the vendor replaced so far
+                'replaced_qty' => (float) ($replaced[$l->id] ?? 0),
+                // what leaves the stock, in the item's own unit; an item with serial numbers goes back with those of its units
+                'stock_qty' => ($out = PurchaseReturnService::stockOut($l))['qty'] ?? null, 'stock_unit' => $out ? $out['item']->unit?->code : null,
+                'manage_sn' => (bool) ($out['item']->manage_sn ?? false), 'serials' => \App\Support\RiSerials::split($l->serials ?? null),
             ]),
             'ri_id' => Ri::where('no_ri', $r->no_ri)->orderBy('id')->value('id'),
             'created_by_name' => $r->creator?->name, 'created_at' => $iso($r->created_at),
@@ -124,11 +130,14 @@ class PurchaseReturnController extends Controller
         ]]);
     }
 
-    /** POST /purchase-returns/{id}/send {note?, photo?} */
+    /** POST /purchase-returns/{id}/send {note?, photo?, serials?: {line: [..]}} */
     public function send(Request $request, PurchaseReturn $purchaseReturn): JsonResponse
     {
-        $data = $request->validate(['note' => ['nullable', 'string', 'max:255'], 'photo' => ['nullable', 'string', 'max:12000000']]);
-        $this->service->send($purchaseReturn, $request->user(), $data['note'] ?? null, $data['photo'] ?? null);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:255'], 'photo' => ['nullable', 'string', 'max:12000000'],
+            // items with serial numbers: return line id => the serials of the units going back
+            'serials' => ['nullable', 'array'], 'serials.*' => ['array', 'max:5000'], 'serials.*.*' => ['string', 'max:100']]);
+        $this->service->send($purchaseReturn, $request->user(), $data['note'] ?? null, $data['photo'] ?? null,
+            collect($data['serials'] ?? [])->mapWithKeys(fn ($list, $id) => [(int) $id => array_values($list)])->all());
 
         return $this->show($purchaseReturn->refresh());
     }

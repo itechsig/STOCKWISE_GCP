@@ -183,7 +183,7 @@ export function useNpbgSerials(kodeBarang: string, itemRequestId?: number) {
   return useQuery({
     enabled: kodeBarang.length > 0,
     queryKey: ['npbg-serials', kodeBarang, itemRequestId ?? null],
-    queryFn: async () => (await api.get<{ data: StockSerial[]; meta: { manage_sn: boolean } }>('/api/npbg/serials', { params: { kode_barang: kodeBarang, item_request_id: itemRequestId } })).data,
+    queryFn: async () => (await api.get<{ data: StockSerial[]; meta: { manage_sn: boolean; unrecorded?: number } }>('/api/npbg/serials', { params: { kode_barang: kodeBarang, item_request_id: itemRequestId } })).data,
     staleTime: 15_000,
   })
 }

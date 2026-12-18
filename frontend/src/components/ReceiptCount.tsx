@@ -21,6 +21,10 @@ export function countTotals(c: Count, typedQty: number) {
   return { qty: round2(c.packages.reduce((s, p) => s + num(p.qty), 0)), counted: round2(c.packages.reduce((s, p) => s + num(p.counted), 0)) }
 }
 
+/** What the line adds to stock, in the item's own unit: the count, else the quantity at its fixed ratio (1 BOX of 2 PCS: 2). One serial number each. */
+export const stockUnits = (mode: ConversionMode | undefined, c: Count, typedQty: number, ratio: number | null | undefined) =>
+  isCounted(mode, c) ? countTotals(c, typedQty).counted : round2(typedQty * (ratio ?? 1))
+
 /** The first thing wrong with the count, in words; null when it can be saved. */
 export function countProblem(mode: ConversionMode | undefined, c: Count, typedQty: number, unit: string | null, base: string | null): string | null {
   if (!isCounted(mode, c)) return null

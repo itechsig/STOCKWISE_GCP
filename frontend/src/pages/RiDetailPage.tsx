@@ -17,6 +17,7 @@ import { DetailFallback } from '@/components/DetailFallback'
 import { openImage, showUrl } from '@/components/ui/lightbox'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
+import { RiCorrections } from '@/components/ri/RiCorrections'
 
 function fmtDate(v: string | null) {
   return v ? new Date(v).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—'
@@ -135,6 +136,8 @@ export function RiDetailPage() {
           </div>
         </DocSection>
       )}
+
+      {ri.is_manual && <RiCorrections riId={ri.id} canRequest={hasPermission('ri.correct')} />}
 
       {ri.base_satuan && ri.conversion_mode && (
         <DocSection title="Actual conversion" actions={ri.item_id && ri.satuan && ri.conversion_mode !== 'FIXED' ? <Button size="sm" variant="outline" onClick={() => setHistory(true)}>Earlier receipts</Button> : undefined}>

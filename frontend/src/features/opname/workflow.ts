@@ -36,6 +36,9 @@ export interface FlowLine {
   variance_kind?: 'PLUS' | 'MINUS' | 'MATCH' | null
   current_qty?: number | null
   moved_since_snapshot?: number | null
+  /** an item with serial numbers; once posted, the serials of the units not found */
+  manage_sn?: boolean
+  serials?: string[]
   adjustment?: { qty_before: number; qty_after: number; difference: number; movement_id: number | null } | null
 }
 
@@ -270,7 +273,7 @@ export function useFlowActions(id: number) {
     reviewDecisions: useStep<{ decisions: Array<{ id: number; decision: 'ACCEPT' | 'EXCLUDE'; note?: string | null }> }>('review-decisions', 'Review saved.'),
     recount: useStep<{ line_ids: number[]; reason?: string }>('recount', 'Recount requested.'),
     requestApproval: useStep<{ note?: string }>('request-approval', 'Sent to the supervisor for approval.'),
-    approve: useStep<{ note?: string }>('approve', 'Approved and posted to the Stock Ledger.'),
+    approve: useStep<{ note?: string; serials?: Record<number, string[]> }>('approve', 'Approved and posted to the Stock Ledger.'),
     reject: useStep<{ note: string }>('reject', 'Sent back to review.'),
     close: useStep<{ note?: string }>('close', 'Stock opname closed.'),
     cancel: useStep<{ reason: string }>('cancel', 'Stock opname cancelled.'),

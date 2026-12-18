@@ -319,13 +319,17 @@ class ItemRequestFulfillmentService
             // an item with serial numbers leaves with the serials of the units handed over, picked from those in stock
             $codes = ItemRequestLine::whereIn('id', $f->lines->pluck('item_request_line_id'))->pluck('kode_barang', 'id');
             $managed = array_flip(\App\Services\SerialStock::managedCodes($codes->values()));
+            // two handovers of one item at once: one after the other, so a serial never goes out twice
+            \App\Services\SerialStock::lock(array_keys($managed));
+            $leaving = [];
             foreach ($f->lines as $fl) {
                 $code = (string) ($codes[$fl->item_request_line_id] ?? '');
                 $got = array_key_exists($fl->id, $handed) ? (float) $handed[$fl->id] : (float) $fl->qty;
                 if ($code !== '' && isset($managed[$code]) && $got > 0 && $fl->npbg_id) {
                     // not sent: the serials picked for this item while verifying (those not given out yet)
                     $chosen = $serials[$fl->id] ?? array_slice(self::heldFor((int) $fl->item_request_line_id, (int) $fl->npbg_id), 0, (int) $got);
-                    $picked = app(\App\Services\SerialStock::class)->pick($code, $got, $chosen, (int) $fl->npbg_id, "serials.{$fl->id}", $request->id);
+                    $picked = app(\App\Services\SerialStock::class)->pick($code, $got, $chosen, (int) $fl->npbg_id, "serials.{$fl->id}", $request->id, allowTyped: true, leaving: $leaving[$code] ?? 0);
+                    $leaving[$code] = ($leaving[$code] ?? 0) + $got;
                     Npbg::whereKey($fl->npbg_id)->update(['no_seri' => \App\Support\RiSerials::join($picked)]);
                 }
             }

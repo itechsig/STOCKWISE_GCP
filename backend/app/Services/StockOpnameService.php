@@ -186,7 +186,10 @@ class StockOpnameService
                     continue;
                 }
 
-                // APPROVED + selisih -> stock adjustment (TC-SO-004)
+                // APPROVED + selisih -> stock adjustment (TC-SO-004); an item with serial numbers says which units are gone
+                $item = Item::find($line->item_id, ['id', 'code', 'manage_sn']);
+                $gone = $line->difference < 0 && $item?->manage_sn && \App\Support\SchemaCache::hasColumn('stock_adjustments', 'serials')
+                    ? app(SerialStock::class)->lost($item->code, abs((float) $line->difference), $map[$line->id]['serials'] ?? [], "decisions.{$line->id}.serials") : [];
                 $movement = $this->ledger->record([
                     'type' => 'STOCK_ADJUSTMENT',
                     'item_id' => $line->item_id,
@@ -207,6 +210,7 @@ class StockOpnameService
                     'difference' => $movement->actual_after - $movement->actual_before,
                     'reason' => $line->note ?? 'Stock opname',
                     'stock_movement_id' => $movement->id,
+                    ...($gone ? ['serials' => \App\Support\RiSerials::join($gone)] : []),
                     'approved_by' => $reviewer->id,
                     'approved_at' => now(),
                     'created_by' => $reviewer->id,

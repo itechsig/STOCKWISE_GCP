@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { ReceiptCount, EMPTY_COUNT, countPayload, countProblem, countWarning, type Count } from './ReceiptCount'
+import { ReceiptCount, EMPTY_COUNT, countPayload, countProblem, countWarning, stockUnits, type Count } from './ReceiptCount'
 import type { LineConversion } from '@/features/ri/api'
 
 vi.mock('@/features/ri/api', () => ({ useConversionHistory: () => ({ data: undefined, isLoading: true }) }))
@@ -16,6 +16,16 @@ function Host({ conv, qty = '5' }: { conv: LineConversion; qty?: string }) {
   return <><ReceiptCount conv={conv} unit="KG" typedQty={Number(typed)} value={value} onChange={setValue} onQty={setTyped} label="Bolt" itemId={1} />
     <output data-testid="qty">{typed}</output><output data-testid="payload">{JSON.stringify(countPayload(conv.mode, value, Number(typed)))}</output></>
 }
+
+describe('units a line adds to stock (one serial number each)', () => {
+  it('follows the fixed ratio, or the count', () => {
+    expect(stockUnits('FIXED', EMPTY_COUNT, 1, 2)).toBe(2)
+    expect(stockUnits('FIXED', EMPTY_COUNT, 3, null)).toBe(3)
+    expect(stockUnits(undefined, EMPTY_COUNT, 3, undefined)).toBe(3)
+    expect(stockUnits('VARIABLE', { ...EMPTY_COUNT, counted: '110' }, 5, null)).toBe(110)
+    expect(stockUnits('FIXED', { ...EMPTY_COUNT, manual: true, counted: '3' }, 1, 2)).toBe(3)
+  })
+})
 
 describe('actual count of a receipt', () => {
   it('is never filled in from the history', () => {

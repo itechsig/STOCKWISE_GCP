@@ -288,6 +288,8 @@ class StockOpnameController extends Controller
             'decisions' => ['required', 'array', 'min:1'],
             'decisions.*.id' => ['required', 'integer'],
             'decisions.*.decision' => ['required', 'in:APPROVED,REJECTED,RECOUNT'],
+            // an item with serial numbers counted short: the serials of the units gone
+            'decisions.*.serials' => ['nullable', 'array', 'max:5000'], 'decisions.*.serials.*' => ['string', 'max:100'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
         $this->service->review($stockOpname, $request->user(), $data['decisions'], $data['note'] ?? null);

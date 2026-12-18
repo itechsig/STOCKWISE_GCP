@@ -13,8 +13,7 @@ import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
 import { invalidTo } from '@/lib/notify'
 import { LineImagesCell } from '@/components/itemRequests/RequestImages'
-import { SerialPicker } from '@/components/npbg/SerialPicker'
-import { useNpbgSerials } from '@/features/npbg/api'
+import { LineSerials } from '@/components/npbg/LineSerials'
 
 interface Target {
   id: number
@@ -215,15 +214,6 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
       {err && <p className="text-sm text-destructive">{err}</p>}
     </div>
   )
-}
-
-/** The serials of one item in stock, to pick those handed over. */
-function LineSerials({ code, need, picked, onChange, requestId }: { code: string; need: number; picked: string[]; onChange: (v: string[]) => void; requestId: number }) {
-  // the serials this request holds (picked while verifying) are listed too
-  const sn = useNpbgSerials(code, requestId)
-  // its own serials (already on this NPBG) stay selectable
-  const list = [...picked.filter((p) => !(sn.data?.data ?? []).some((s) => s.serial === p)).map((serial) => ({ serial, source: 'ACCURATE' as const, expired: null })), ...(sn.data?.data ?? [])]
-  return <SerialPicker serials={list} loading={sn.isLoading} need={need} picked={picked} onChange={onChange} />
 }
 
 /**

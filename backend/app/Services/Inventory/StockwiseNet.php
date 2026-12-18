@@ -19,6 +19,8 @@ class StockwiseNet
         $net = [];
         $in = DB::table('ri')->join('items', 'items.code', '=', 'ri.kode_barang')
             ->whereNull('ri.accurate_apinvoice_id')->whereNotNull('ri.created_by')->where('ri.created_at', '>=', $since)
+            // used goods back never were stock
+            ->where(fn ($q) => $q->whereNull('ri.sumber')->orWhere('ri.sumber', '!=', 'BEKAS'))
             ->groupBy('items.id')->selectRaw('items.id, SUM('.\App\Models\Ri::stockSql().') q')->pluck('q', 'id');
         foreach ($in as $id => $q) {
             $net[(int) $id] = (float) $q;
@@ -37,10 +39,21 @@ class StockwiseNet
         foreach ($approved as $id => $q) {
             $net[(int) $id] = round(($net[(int) $id] ?? 0.0) - (float) $q, 2);
         }
+        // sent back to the vendor (Purchase Return)
+        $returned = DB::table('stock_movements')->where('movement_type', 'RETURN_OUT')->groupBy('item_id')->selectRaw('item_id, SUM(qty) q')->pluck('q', 'item_id');
+        foreach ($returned as $id => $q) {
+            $net[(int) $id] = round(($net[(int) $id] ?? 0.0) - (float) $q, 2);
+        }
         foreach (self::manufacturing() as $id => $q) {
             $net[(int) $id] = round(($net[(int) $id] ?? 0.0) + (float) $q, 2);
         }
         foreach (self::disassembly() as $id => $q) {
+            $net[(int) $id] = round(($net[(int) $id] ?? 0.0) + (float) $q, 2);
+        }
+        // the variances of a Stock Opname counted here: Accurate does not know them
+        $counted = DB::table('stock_adjustments')->whereNotNull('stock_opname_item_id')->where('created_at', '>=', $since)
+            ->groupBy('item_id')->selectRaw('item_id, SUM(difference) q')->pluck('q', 'item_id');
+        foreach ($counted as $id => $q) {
             $net[(int) $id] = round(($net[(int) $id] ?? 0.0) + (float) $q, 2);
         }
         foreach (self::adjustments() as $id => $q) {

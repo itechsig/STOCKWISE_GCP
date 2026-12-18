@@ -16,6 +16,9 @@ use App\Models\WarehouseLocation;
 use App\Services\DocumentNumberService;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\Notifications\NotificationDispatcher;
+use App\Services\SerialStock;
+use App\Support\RiSerials;
+use App\Support\SchemaCache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -345,12 +348,12 @@ class OpnameWorkflowService
      *
      * @return array{0: StockOpname, 1: bool} the document, and whether this call posted it
      */
-    public function approveAndPost(StockOpname $opname, User $user, ?string $note): array
+    public function approveAndPost(StockOpname $opname, User $user, ?string $note, array $serials = []): array
     {
         $this->assertInternal($opname);
 
         try {
-            return DB::transaction(function () use ($opname, $user, $note) {
+            return DB::transaction(function () use ($opname, $user, $note, $serials) {
                 /** @var StockOpname $o */
                 $o = StockOpname::whereKey($opname->id)->lockForUpdate()->firstOrFail();
                 if ($o->posting_batch !== null || in_array($o->flowStatus(), ['POSTED', 'DONE'], true)) {
@@ -363,14 +366,15 @@ class OpnameWorkflowService
                 }
 
                 $batch = (string) Str::uuid();
-                $lines = $o->items()->with('item:id,code')->where('review_status', 'APPROVED')->orderBy('id')->get();
+                $lines = $o->items()->with('item:id,code,manage_sn')->where('review_status', 'APPROVED')->orderBy('id')->get();
+                SerialStock::lock($lines->filter(fn ($l) => $l->item?->manage_sn && abs((float) $l->physical_qty - (float) $l->system_qty) >= self::EPS)->map(fn ($l) => $l->item->code)->unique()->values()->all());
                 $posted = 0;
                 foreach ($lines as $line) {
                     $variance = round((float) $line->physical_qty - (float) $line->system_qty, 2);
                     if (abs($variance) < self::EPS) {
                         continue;
                     }
-                    $this->postLine($o, $line, $variance, $batch, $user);
+                    $this->postLine($o, $line, $variance, $batch, $user, $serials[$line->id] ?? []);
                     $posted++;
                 }
 
@@ -424,7 +428,7 @@ class OpnameWorkflowService
 
     // ------------------------------------------------------------------ posting
 
-    private function postLine(StockOpname $o, StockOpnameItem $line, float $variance, string $batch, User $user): void
+    private function postLine(StockOpname $o, StockOpnameItem $line, float $variance, string $batch, User $user, array $picked): void
     {
         if (StockAdjustment::where('stock_opname_item_id', $line->id)->exists()) {
             return; // this line was adjusted already (never twice)
@@ -436,6 +440,10 @@ class OpnameWorkflowService
         if ($target < -1e-6) {
             throw ValidationException::withMessages(['posting' => ["Posting dibatalkan, stok tidak berubah: stok {$code} sekarang {$current}, selisih opname {$variance} membuatnya negatif. Barang ini keluar setelah stok dibekukan — hitung ulang atau kecualikan."]]);
         }
+
+        // the units not found of an item with serial numbers: which ones
+        $gone = $variance < 0 && $line->item?->manage_sn && SchemaCache::hasColumn('stock_adjustments', 'serials')
+            ? app(SerialStock::class)->lost($code, abs($variance), $picked, "serials.{$line->id}") : [];
 
         try {
             $movement = $this->ledger->record([
@@ -453,6 +461,7 @@ class OpnameWorkflowService
         }
 
         StockAdjustment::create([
+            ...($gone ? ['serials' => RiSerials::join($gone)] : []),
             'stock_opname_id' => $o->id,
             'stock_opname_item_id' => $line->id,
             'item_id' => $line->item_id,

@@ -29,7 +29,7 @@ class PurchasingApprovalController extends Controller
 {
     public const PERMISSIONS = ['ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve',
         'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director',
-        'so.approve_manager', 'so.approve_director'];
+        'so.approve_manager', 'so.approve_director', 'ri.correct_approve'];
 
     /** GET /api/approvals/purchasing */
     public function index(Request $request): JsonResponse
@@ -148,7 +148,18 @@ class PurchasingApprovalController extends Controller
             }
         }
 
-        return ['ppb' => $ppb, 'po' => $po, 'npbg' => $npbg, 'pi' => $pi, 'adj' => $adj, 'mfg' => $mfg, 'so' => $so, 'sq' => $sq,
-            'total' => count($ppb) + count($po) + count($npbg) + count($pi) + count($adj) + count($mfg) + count($so) + count($sq)];
+        // a receipt correction / cancellation asked by somebody else
+        $ric = [];
+        if (\App\Models\RiCorrection::ready() && $user->hasPermission('ri.correct_approve')) {
+            foreach (\App\Models\RiCorrection::with('requester:id,name', 'ri:id,deskripsi_barang,kode_barang,satuan')->where('status', \App\Models\RiCorrection::PENDING)
+                ->where('requested_by', '!=', $user->id)->orderBy('id')->get() as $c) {
+                $ric[] = ['id' => $c->id, 'no_ri' => $c->no_ri, 'item' => $c->ri?->deskripsi_barang, 'code' => $c->ri?->kode_barang, 'unit' => $c->ri?->satuan,
+                    'old_qty' => $c->old_qty, 'new_qty' => $c->new_qty, 'cancels' => $c->new_qty == 0.0, 'reason' => $c->reason,
+                    'requested_by' => $c->requester?->name, 'requested_at' => $c->created_at?->toIso8601String()];
+            }
+        }
+
+        return ['ppb' => $ppb, 'po' => $po, 'npbg' => $npbg, 'pi' => $pi, 'adj' => $adj, 'mfg' => $mfg, 'so' => $so, 'sq' => $sq, 'ric' => $ric,
+            'total' => count($ppb) + count($po) + count($npbg) + count($pi) + count($adj) + count($mfg) + count($so) + count($sq) + count($ric)];
     }
 }

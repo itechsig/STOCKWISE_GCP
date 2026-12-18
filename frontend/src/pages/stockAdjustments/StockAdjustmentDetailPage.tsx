@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { LostSerials, lostLines } from '@/components/npbg/LostSerials'
 
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '–')
 const fmtAt = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '')
@@ -45,7 +46,7 @@ export function AdjLines({ d }: { d: AdjustmentDetail }) {
                 <td className="px-3 py-2.5 text-right tabular-nums">{fmtQty(l.actual_qty)}</td>
                 <td className={cn('px-3 py-2.5 text-right font-semibold tabular-nums', diffTone(l.difference))}>{signed(l.difference)}</td>
                 {posted && <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{l.stock_before == null ? <span className="text-muted-foreground">no change</span> : `${fmtQty(l.stock_before)} → ${fmtQty(l.stock_after)}`}</td>}
-                <td className="px-4 py-2.5 text-xs text-muted-foreground">{l.note ?? ''}</td>
+                <td className="px-4 py-2.5 text-xs text-muted-foreground">{l.note ?? ''}{!!l.serials?.length && <div className="break-words">SN {l.difference < 0 ? 'gone' : 'back'}: {l.serials.join(', ')}</div>}</td>
               </tr>
             )
           })}
@@ -115,15 +116,17 @@ export function StockAdjustmentDetailPage() {
   const [ask, setAsk] = useState<AdjAction | null>(null)
   const [text, setText] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [posting, setPosting] = useState(false)
+  const [gone, setGone] = useState<Record<number, string[]>>({})
 
   if (isError) return <div className="space-y-4"><BackLink to="/stock-adjustments" label="Stock Adjustment" /><p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{apiErrorMessage(error)}</p></div>
   if (isLoading || !d) return <div className="space-y-4"><BackLink to="/stock-adjustments" label="Stock Adjustment" /><DetailFallback loading={isLoading} /></div>
 
-  const run = (action: AdjAction, data?: { note?: string | null; reason?: string }) => {
+  const run = (action: AdjAction, data?: { note?: string | null; reason?: string; serials?: Record<number, string[]> }) => {
     setErr(null)
     act.mutate({ id, action, data }, {
-      onSuccess: (r) => { toast.success(adjDone(action)); setAsk(null); setText(''); if (action === 'reverse') navigate(`/stock-adjustments/${r.id}`) },
-      onError: (e) => { setErr(apiErrorMessage(e)); setAsk(null) },
+      onSuccess: (r) => { toast.success(adjDone(action)); setAsk(null); setPosting(false); setText(''); if (action === 'reverse') navigate(`/stock-adjustments/${r.id}`) },
+      onError: (e) => { setErr(apiErrorMessage(e)); setAsk(null); setPosting(false) },
     })
   }
   const confirmAsk = () => {
@@ -132,7 +135,10 @@ export function StockAdjustmentDetailPage() {
     if (ASK[ask]!.required && !t) { toast.invalid('Write the reason.'); return }
     run(ask, ask === 'approve' ? { note: t || null } : { reason: t })
   }
+  const snLines = lostLines(d.items, (l) => ({ id: l.id, code: l.code, label: l.description, diff: l.difference, sn: l.manage_sn }))
   const post = async () => {
+    // items with serial numbers going down: which units are gone, picked first
+    if (snLines.length) { setGone({}); setPosting(true); return }
     if (await confirmDialog({ title: `Post ${d.number} to stock?`, message: `${d.differ} item(s) in ${d.warehouse?.code}: ${signed(d.plus_qty)} in, ${fmtQty(d.minus_qty)} out, net ${signed(d.net_qty)}. The stock changes now and the document becomes final.`, confirmLabel: 'Post to stock' })) run('post')
   }
   const submit = async () => {
@@ -189,6 +195,15 @@ export function StockAdjustmentDetailPage() {
       <DocSection title="Items" count={d.lines_count} flush actions={<DiffTotals a={d} />}><AdjLines d={d} /></DocSection>
       <DocSection title="Audit trail" count={d.events.length}><Trail events={d.events} /></DocSection>
 
+      {posting && (
+        <Modal open onClose={() => setPosting(false)} className="max-w-lg" title={`Post ${d.number} to stock?`} description="Items with serial numbers go down: name the units that are no longer there. The stock changes now and the document becomes final."
+          footer={<>
+            <Button variant="outline" size="sm" onClick={() => setPosting(false)}>Back</Button>
+            <Button size="sm" disabled={act.isPending} onClick={() => run('post', { serials: gone })}>{act.isPending && <Loader2 className="size-4 animate-spin" />}Post to stock</Button>
+          </>}>
+          <LostSerials lines={snLines} value={gone} onChange={setGone} />
+        </Modal>
+      )}
       {ask && ASK[ask] && (
         <Modal open onClose={() => setAsk(null)} className="max-w-md" title={ASK[ask]!.title} description={ASK[ask]!.text}
           footer={<>

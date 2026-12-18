@@ -171,16 +171,16 @@ class RiSourceTest extends TestCase
         $this->assertEquals(30, \App\Services\Inventory\StockwiseNet::byItem()[$this->item->id] ?? null);
         \App\Models\ItemUnitConversion::where('item_id', $this->item->id)->update(['ratio' => 10]);
 
-        // the same for an RI written by hand; a unit the master does not know counts as before
+        // the same for an RI written by hand; a unit the master does not know is refused (never guessed as 1)
         $this->postJson('/api/ri', ['sumber' => 'MANUAL', 'divisi' => 'NV', 'kode_barang' => 'SPR.0001', 'deskripsi_barang' => 'BAN', 'kuantitas' => 2, 'satuan' => 'pck', 'photos' => [self::PHOTO]])
             ->assertCreated()->assertJsonPath('data.base_satuan', 'PCS');
         $this->assertEquals($start + 50, $this->stock());
-        $this->postJson('/api/ri', ['sumber' => 'MANUAL', 'divisi' => 'NV', 'kode_barang' => 'SPR.0001', 'deskripsi_barang' => 'BAN', 'kuantitas' => 1, 'satuan' => 'BIJI', 'no_surat_jalan' => 'SJ-X', 'photos' => [self::PHOTO]])->assertCreated();
-        $this->assertEquals($start + 51, $this->stock());
+        $this->postJson('/api/ri', ['sumber' => 'MANUAL', 'divisi' => 'NV', 'kode_barang' => 'SPR.0001', 'deskripsi_barang' => 'BAN', 'kuantitas' => 1, 'satuan' => 'BIJI', 'no_surat_jalan' => 'SJ-X', 'photos' => [self::PHOTO]])->assertStatus(422)->assertJsonValidationErrors('satuan');
+        $this->assertEquals($start + 50, $this->stock());
         // a unit with no ratio for this item stops a hand-written one too
         $box = \App\Models\Unit::factory()->create(['code' => 'BOX']);
         $this->postJson('/api/ri', ['sumber' => 'MANUAL', 'divisi' => 'NV', 'kode_barang' => 'SPR.0001', 'deskripsi_barang' => 'BAN', 'kuantitas' => 1, 'satuan' => 'BOX', 'no_surat_jalan' => 'SJ-Y', 'photos' => [self::PHOTO]])->assertStatus(422)->assertJsonValidationErrors('satuan');
-        $this->assertEquals($start + 51, $this->stock());
+        $this->assertEquals($start + 50, $this->stock());
     }
 
     public function test_a_po_of_12_units_takes_one_serial_per_unit_by_hand_or_from_excel(): void

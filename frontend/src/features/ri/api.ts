@@ -69,7 +69,7 @@ export const RI_SOURCE: Record<RiSource | 'ACCURATE', string> = {
 }
 
 /** Leftover material of an MO in production, waiting to come back to the warehouse */
-export interface RiMoLeftover { id: number; mo_id: number; mo_number: string; mo_product: string; item_id: number; kode_barang: string | null; deskripsi: string | null; satuan: string | null; estimate: number; received: number }
+export interface RiMoLeftover { id: number; mo_id: number; mo_number: string; mo_product: string; item_id: number; kode_barang: string | null; deskripsi: string | null; satuan: string | null; estimate: number; received: number; manage_sn?: boolean }
 
 export function useRiMoLeftovers(search: string, enabled: boolean) {
   return useQuery({
@@ -104,9 +104,21 @@ export function useRiVendorOptions() {
   })
 }
 
+/** The active warehouses a receipt can put its goods in. */
+export function useRiWarehouses(enabled = true) {
+  return useQuery({
+    queryKey: ['ri', 'warehouses'],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async () => (await api.get<{ data: { id: number; code: string; name: string }[] }>('/api/ri/warehouses')).data.data,
+  })
+}
+
 /** Payload untuk membuat RI manual (penerimaan barang yang tidak lewat Accurate). */
 export interface RiCreatePayload extends CountPayload {
   client_key?: string
+  /** where the goods go (empty: the item's default warehouse, else the first) */
+  warehouse_id?: number | null
   /** confirmed: not the same as a recent look-alike (App\Support\DuplicateGuard) */
   allow_duplicate?: boolean
   divisi: 'NA' | 'ATK' | 'NV'
@@ -130,6 +142,8 @@ export interface RiCreatePayload extends CountPayload {
   used_return_row_id?: number | null
   /** MO: the leftover material of the MO coming back (the quantity is what really came back) */
   mrp_leftover_id?: number | null
+  /** goods replacing a returned line (Purchase Return) */
+  purchase_return_line_id?: number | null
   /** 1 to 3 proof photos (JPEG data URLs) */
   photos: string[]
 }
@@ -148,7 +162,7 @@ export function useCreateRi() {
   return useMutation({
     mutationFn: async (payload: RiCreatePayload) => (await api.post<{ data: Ri }>('/api/ri', payload)).data.data,
     onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['ri'] }), qc.invalidateQueries({ queryKey: ['purchase-orders'] }), qc.invalidateQueries({ queryKey: ['item-requests'] }),
-      qc.invalidateQueries({ queryKey: ['npbg'] }), qc.invalidateQueries({ queryKey: ['used-returns'] })]),
+      qc.invalidateQueries({ queryKey: ['npbg'] }), qc.invalidateQueries({ queryKey: ['used-returns'] }), qc.invalidateQueries({ queryKey: ['purchase-returns'] })]),
   })
 }
 
@@ -287,6 +301,7 @@ export interface RiFromPoPayload {
   lines: ({ purchase_order_item_id: number; qty: number; serials?: string[]; photos: string[] } & CountPayload)[]
   /** the form's own key: sent twice, received once */
   client_key?: string
+  warehouse_id?: number | null
   documents?: { data: string; name: string }[]
   allow_duplicate?: boolean
 }

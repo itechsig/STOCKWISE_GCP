@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Camera, CheckCircle2, Loader2, Truck, X } from 'lucide-react'
+import { Camera, CheckCircle2, Loader2, PackageCheck, Truck, X } from 'lucide-react'
+import { RiFormModal, type RiReplacement } from '@/components/RiFormModal'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { usePurchaseReturn, useReturnPhoto, useReturnStep, type PurchaseReturnDetail } from '@/features/purchaseReturns/api'
 import type { TimelineStep } from '@/features/itemRequests/api'
 import { ReturnStatusBadge } from '@/pages/PurchaseReturnListPage'
 import { RequestTimeline } from '@/components/itemRequests/RequestTimeline'
+import { LineSerials } from '@/components/npbg/LineSerials'
 import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
@@ -37,11 +39,15 @@ function steps(r: PurchaseReturnDetail): TimelineStep[] {
 }
 
 /** The next step of an open return: send it, or settle it. */
-function NextStep({ r }: { r: PurchaseReturnDetail }) {
+function NextStep({ r, canReceive }: { r: PurchaseReturnDetail; canReceive: boolean }) {
+  const [replacing, setReplacing] = useState<RiReplacement | null>(null)
   const step = useReturnStep(r.id)
   const file = useRef<HTMLInputElement>(null)
   const [photo, setPhoto] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  const [serials, setSerials] = useState<Record<number, string[]>>({})
+  const snLines = r.lines.filter((l) => l.manage_sn && l.kode_barang && (l.stock_qty ?? 0) > 0)
+  const snDone = snLines.every((l) => (serials[l.id] ?? []).length === l.stock_qty)
   const [doneNote, setDoneNote] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const onError = (e: unknown) => setErr(apiErrorMessage(e))
@@ -63,17 +69,43 @@ function NextStep({ r }: { r: PurchaseReturnDetail }) {
           )}
           <Input className="min-w-0 flex-1" value={note} maxLength={255} onChange={(e) => setNote(e.target.value)} placeholder="Notes, e.g. via courier / delivery note no. (optional)" />
         </div>
+        {snLines.map((l) => (
+          <div key={l.id} className="space-y-1">
+            <div className="text-sm font-medium">{l.deskripsi_barang} <span className="font-normal text-muted-foreground">· {l.kode_barang} · {fmtQty(l.stock_qty ?? 0)} {l.stock_unit ?? ''}</span></div>
+            <LineSerials code={l.kode_barang!} need={l.stock_qty ?? 0} picked={serials[l.id] ?? []} onChange={(v) => setSerials((s) => ({ ...s, [l.id]: v }))} />
+          </div>
+        ))}
+        {r.lines.some((l) => (l.stock_qty ?? 0) > 0) && <p className="text-xs text-muted-foreground">The items leave the stock when this is marked as sent.</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
-        <Button className="w-full" disabled={step.send.isPending} onClick={() => step.send.mutate({ note: note.trim() || null, photo }, { onError })}>
+        <Button className="w-full" disabled={step.send.isPending || !snDone} onClick={() => { setErr(null); step.send.mutate({ note: note.trim() || null, photo, serials: snLines.length ? serials : undefined }, { onError }) }}>
           {step.send.isPending ? <Loader2 className="size-4 animate-spin" /> : <Truck className="size-4" />} Mark as sent
         </Button>
       </Card>
     )
   }
   if (r.status === 'DIKIRIM') {
+    const toReplace = canReceive && r.lines.some((l) => l.kode_barang && l.qty - (l.replaced_qty ?? 0) > 0.0001)
     return (
       <Card className={cn("space-y-3 p-4", TONE_EDGE.info)}>
-        <div className="text-sm font-semibold">Has the vendor settled this return?</div>
+        {toReplace && (
+          <div className="space-y-2">
+            <div className="text-sm font-semibold">Replacement goods arrived?</div>
+            <p className="text-xs text-muted-foreground">Receive them here: a Receipt is made for this return, and the return is done once everything is replaced.</p>
+            {r.lines.filter((l) => l.kode_barang).map((l) => {
+              const left = Math.round((l.qty - (l.replaced_qty ?? 0)) * 100) / 100
+              return (
+                <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+                  <span className="min-w-0">{l.deskripsi_barang} <span className="text-muted-foreground">· replaced {fmtQty(l.replaced_qty ?? 0)} of {fmtQty(l.qty)} {l.satuan ?? ''}</span></span>
+                  {left > 0 && <Button size="sm" variant="outline" onClick={() => setReplacing({ lineId: l.id, returnNumber: r.number, vendor: r.vendor, kode: l.kode_barang!, deskripsi: l.deskripsi_barang ?? '', satuan: l.satuan, left, manageSn: !!l.manage_sn })}>
+                    <PackageCheck className="size-4" /> Receive replacement
+                  </Button>}
+                </div>
+              )
+            })}
+            <RiFormModal open={!!replacing} replacement={replacing} onClose={() => setReplacing(null)} />
+          </div>
+        )}
+        <div className="text-sm font-semibold">{toReplace ? 'Or settled another way?' : 'Has the vendor settled this return?'}</div>
         <Input value={doneNote} maxLength={255} onChange={(e) => setDoneNote(e.target.value)} placeholder="Notes (optional), e.g. replaced with a new item / deducted from the bill" aria-label="Notes" />
         {err && <p className="text-sm text-destructive">{err}</p>}
         <Button className="w-full" disabled={step.resolve.isPending}
@@ -141,7 +173,7 @@ export function PurchaseReturnDetailPage() {
       </>}
     >
       <SmartButtons type="purchase_return" id={Number(id)} />
-      {canManage && <NextStep r={r} />}
+      {canManage && <NextStep r={r} canReceive={hasPermission('ri.create')} />}
 
       <DocSection title="Return reason">
         <p><span className="font-medium">{r.reason}</span>{r.note ? <span className="text-muted-foreground"> — {r.note}</span> : ''}</p>
@@ -155,6 +187,8 @@ export function PurchaseReturnDetailPage() {
               <div className="min-w-0">
                 <div className="break-words font-medium">{l.deskripsi_barang}</div>
                 <div className="text-[13px] text-muted-foreground">{l.kode_barang}</div>
+                {!!l.serials?.length && <div className="break-words text-xs text-muted-foreground">SN {l.serials.join(', ')}</div>}
+                {(l.replaced_qty ?? 0) > 0 && <div className="text-xs text-emerald-700">Replaced {fmtQty(l.replaced_qty ?? 0)} {l.satuan ?? ''}</div>}
               </div>
               <div className="shrink-0 text-right">
                 <div className="tabular-nums">{fmtQty(l.qty)} <span className="text-muted-foreground">{l.satuan ?? ''}</span></div>

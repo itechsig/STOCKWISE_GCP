@@ -24,7 +24,10 @@ class StockLedgerService
         'RETURN' => 1,
         'TRANSFER_IN' => 1,
         'STOCK_OUT' => -1,
+        'RETURN_OUT' => -1, // goods of a receipt sent back to the vendor (App\Services\PurchaseReturnService)
         'TRANSFER_OUT' => -1,
+        'RI_CORRECTION_IN' => 1,   // an approved correction of a receipt: more came in than written (App\Services\RiCorrectionService)
+        'RI_CORRECTION_OUT' => -1, // an approved correction / cancellation of a receipt: less came in than written
         'RESERVATION' => 0,
         'RELEASE_RESERVATION' => 0,
         'STOCK_ADJUSTMENT' => 0, // sets an absolute value, handled specially

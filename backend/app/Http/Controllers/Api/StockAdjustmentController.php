@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Item;
+use App\Models\StockAdjustment;
 use App\Models\StockAdjustmentDoc;
 use App\Models\StockAdjustmentEvent;
 use App\Models\StockAdjustmentLine;
@@ -139,7 +140,11 @@ class StockAdjustmentController extends Controller
 
     public function post(Request $request, int $id): JsonResponse
     {
-        return $this->payload($this->service->post($this->doc($id), $request->user()), $request->user());
+        $data = $request->validate([
+            // items with serial numbers: line id => the serials no longer there
+            'serials' => ['nullable', 'array'], 'serials.*' => ['array', 'max:5000'], 'serials.*.*' => ['string', 'max:100']]);
+
+        return $this->payload($this->service->post($this->doc($id), $request->user(), $data['serials'] ?? []), $request->user());
     }
 
     public function reverse(Request $request, int $id): JsonResponse
@@ -179,7 +184,8 @@ class StockAdjustmentController extends Controller
     private function payload(StockAdjustmentDoc $doc, User $user): JsonResponse
     {
         $doc->refresh()->load(self::PEOPLE);
-        $lines = $doc->lines()->with('item:id,code,description,is_active', 'unit:id,code')->orderBy('id')->get();
+        $lines = $doc->lines()->with('item:id,code,description,is_active,manage_sn', 'unit:id,code')->orderBy('id')->get();
+        $serials = StockAdjustment::whereIn('stock_adjustment_line_id', $lines->pluck('id'))->get()->keyBy('stock_adjustment_line_id');
         $open = ! in_array($doc->status, [StockAdjustmentDoc::POSTED, StockAdjustmentDoc::CANCELLED], true);
         $now = $open ? $this->service->stock($doc->warehouse_id, $lines->pluck('item_id')->all()) : [];
 
@@ -190,6 +196,7 @@ class StockAdjustmentController extends Controller
                 'system_qty' => $l->system_qty, 'actual_qty' => $l->actual_qty, 'difference' => $l->difference, 'note' => $l->note,
                 // the stock of today, while it is not posted: another figure than system_qty means it moved
                 'current_qty' => $open ? $now[$l->item_id] : null, 'stock_before' => $l->stock_before, 'stock_after' => $l->stock_after, 'stock_movement_id' => $l->stock_movement_id,
+                'manage_sn' => (bool) $l->item?->manage_sn, 'serials' => \App\Support\RiSerials::split($serials[$l->id]?->serials ?? null),
             ])->values(),
             'conflicts' => $open ? $this->service->conflicts($doc, $lines) : [],
             'can' => $this->service->abilities($doc, $user),

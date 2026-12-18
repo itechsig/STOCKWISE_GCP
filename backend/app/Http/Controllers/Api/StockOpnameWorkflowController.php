@@ -309,8 +309,10 @@ class StockOpnameWorkflowController extends Controller
     public function approve(Request $request, StockOpname $stockOpname): JsonResponse
     {
         $this->ready();
-        $data = $request->validate(['note' => ['nullable', 'string', 'max:500']]);
-        [$o, $posted] = $this->flow->approveAndPost($stockOpname, $request->user(), $data['note'] ?? null);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:500'],
+            // items with serial numbers: line id => the serials no longer there
+            'serials' => ['nullable', 'array'], 'serials.*' => ['array', 'max:5000'], 'serials.*.*' => ['string', 'max:100']]);
+        [$o, $posted] = $this->flow->approveAndPost($stockOpname, $request->user(), $data['note'] ?? null, $data['serials'] ?? []);
 
         return response()->json(['data' => $this->payload($o, $request->user()), 'meta' => ['posted' => $posted, 'already_posted' => ! $posted]]);
     }
@@ -468,7 +470,7 @@ class StockOpnameWorkflowController extends Controller
         $see = self::canSeeSystem($user);
         $o->load(['warehouse:id,code,name', 'location:id,code', 'category:id,name,path', 'responsible:id,name', 'team:id,name',
             'scheduledBy:id,name', 'counter:id,name', 'reviewedBy:id,name', 'approvedBy:id,name', 'postedBy:id,name', 'correctionOf:id,number']);
-        $lines = $o->items()->with(['item:id,code,description,unit_id', 'item.unit:id,code', 'location:id,code', 'countedBy:id,name'])
+        $lines = $o->items()->with(['item:id,code,description,unit_id,manage_sn', 'item.unit:id,code', 'location:id,code', 'countedBy:id,name'])
             ->withCount('counts')->orderBy('id')->get();
 
         $live = collect();
@@ -538,6 +540,7 @@ class StockOpnameWorkflowController extends Controller
         $adj = $adjustments[$l->id] ?? null;
 
         return $row + [
+            'manage_sn' => (bool) $l->item?->manage_sn, 'serials' => \App\Support\RiSerials::split($adj?->serials),
             'system_qty' => $l->system_qty,
             'variance' => $variance,
             'variance_pct' => $l->variancePct(),

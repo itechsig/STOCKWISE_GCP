@@ -34,6 +34,8 @@ export interface AdjLine {
   /** the stock of today while it is not posted (another figure than system_qty: it moved) */
   current_qty: number | null
   stock_before: number | null; stock_after: number | null; stock_movement_id: number | null
+  /** an item with serial numbers; once posted, the serials gone (or back, on a reversal) */
+  manage_sn?: boolean; serials?: string[]
 }
 
 export interface AdjEvent { id: number; event: string; from: AdjStatus | null; to: AdjStatus | null; note: string | null; meta: { changes?: Record<string, [string | null, string | null]>; [k: string]: unknown } | null; user: string | null; at: string | null }
@@ -113,7 +115,7 @@ const DONE: Record<AdjAction, string> = {
 export function useAdjAction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, action, data }: { id: number; action: AdjAction; data?: { note?: string | null; reason?: string } }) =>
+    mutationFn: async ({ id, action, data }: { id: number; action: AdjAction; data?: { note?: string | null; reason?: string; serials?: Record<number, string[]> } }) =>
       (await api.post<{ data: AdjustmentDetail }>(`/api/stock-adjustments/${id}/${action}`, data ?? {})).data.data,
     meta: { successMessage: false },
     // also after a refusal: what the page shows (the stock of today, the status) may be old

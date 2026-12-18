@@ -1,4 +1,4 @@
-import { Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, Wrench, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, Warehouse as WarehouseIcon, FileSignature, BookOpenText } from 'lucide-react'
+import { Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, Wrench, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText } from 'lucide-react'
 
 /** One menu entry: the sidebar, the breadcrumb and the menu search all read this. */
 export interface NavItem {
@@ -34,7 +34,7 @@ export interface NavGroup {
   items: NavItem[]
 }
 
-const APPROVAL_PERMISSIONS = ['item_request.approve_manager', 'item_request.approve_director', 'item_request.handover', 'ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve', 'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director']
+const APPROVAL_PERMISSIONS = ['item_request.approve_manager', 'item_request.approve_director', 'item_request.handover', 'ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve', 'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director', 'ri.correct_approve']
 
 export const NAV: NavGroup[] = [
   {
@@ -152,6 +152,7 @@ export const NAV: NavGroup[] = [
       { to: '/inventory/analysis', label: 'Analisis Safety Stock', icon: ClipboardType, keywords: 'analisis persediaan inventory safety stock', permissions: ['inventory.view_analysis', 'item.safety_stock.view'] },
       { to: '/stock-opnames', label: 'Physical Inventory', icon: ClipboardCheck, keywords: 'stock opname so hitung fisik penyesuaian', permissions: ['opname.view'] },
       { to: '/stock-adjustments', label: 'Stock Adjustment', icon: Scale, keywords: 'stock adjustment penyesuaian stok selisih koreksi rusak hilang', permissions: ['adjustment.view', 'adjustment.create', 'adjustment.approve', 'adjustment.post'] },
+      { to: '/stock-transfers', label: 'Stock Transfer', icon: ArrowLeftRight, keywords: 'transfer stok pindah gudang mutasi antar gudang etalase', permissions: ['inventory.view', 'inventory.transfer'] },
       { to: '/stock-card', label: 'Kartu Stok', icon: BookOpenCheck, keywords: 'stock card kartu stok proyek', permissions: ['item.view', 'inventory.view'] },
     ],
   },
@@ -214,6 +215,8 @@ const EXTRA: { prefix: string; parent: string; label: string }[] = [
   { prefix: '/price-list/drafts/', parent: '/price-list/drafts', label: 'Draft' },
   { prefix: '/sales-orders/new', parent: '/sales-orders', label: 'New Sales Order' },
   { prefix: '/sales-quotations/new', parent: '/sales-quotations', label: 'New Quotation' },
+  { prefix: '/stock-transfers/new', parent: '/stock-transfers', label: 'New transfer' },
+  { prefix: '/stock-transfers/', parent: '/stock-transfers', label: 'Detail' },
   { prefix: '/stock-adjustments/new', parent: '/stock-adjustments', label: 'New adjustment' },
   { prefix: '/stock-adjustments/', parent: '/stock-adjustments', label: 'Detail' },
   { prefix: '/dashboards/', parent: '/dashboards', label: 'Dashboard' },

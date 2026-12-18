@@ -66,6 +66,9 @@ import { ItemRequestDetailPage } from '@/pages/ItemRequestDetailPage'
 import { ApprovalPage } from '@/pages/ApprovalPage'
 import { PpbDraftListPage, PpbDraftPage } from '@/pages/PpbDraftPage'
 import { PurchaseReturnListPage } from '@/pages/PurchaseReturnListPage'
+import { StockTransferListPage } from '@/pages/stockTransfers/StockTransferListPage'
+import { StockTransferDetailPage } from '@/pages/stockTransfers/StockTransferDetailPage'
+import { StockTransferFormPage } from '@/pages/stockTransfers/StockTransferFormPage'
 import { PurchaseReturnNewPage } from '@/pages/PurchaseReturnNewPage'
 import { PurchaseReturnDetailPage } from '@/pages/PurchaseReturnDetailPage'
 import { BomListPage } from '@/pages/mrp/BomListPage'
@@ -307,6 +310,13 @@ export const router = createBrowserRouter([
             ],
           },
           {
+            element: <RequirePermission permission={['inventory.view', 'inventory.transfer']} />,
+            children: [
+              { path: '/stock-transfers', element: <StockTransferListPage /> },
+              { path: '/stock-transfers/:id', element: <StockTransferDetailPage /> },
+            ],
+          },
+          {
             element: <RequirePermission permission={['adjustment.view', 'adjustment.create', 'adjustment.approve', 'adjustment.post']} />,
             children: [
               { path: '/stock-adjustments', element: <StockAdjustmentListPage /> },
@@ -355,6 +365,10 @@ export const router = createBrowserRouter([
               { path: '/warehouses', element: <WarehousesPage /> },
               { path: '/warehouses/:id', element: <WarehouseDetailPage /> },
             ],
+          },
+          {
+            element: <RequirePermission permission="inventory.transfer" />,
+            children: [{ path: '/stock-transfers/new', element: <StockTransferFormPage /> }],
           },
           {
             element: <RequirePermission permission="adjustment.create" />,

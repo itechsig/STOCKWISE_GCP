@@ -48,6 +48,7 @@ use App\Http\Controllers\Api\PurchasingApprovalController;
 use App\Http\Controllers\Api\RecordNoteController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\RiController;
+use App\Http\Controllers\Api\RiCorrectionController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SafetyStockController;
 use App\Http\Controllers\Api\SalesInformationController;
@@ -55,6 +56,7 @@ use App\Http\Controllers\Api\SalesOrderController;
 use App\Http\Controllers\Api\SalesQuotationController;
 use App\Http\Controllers\Api\SignatureController;
 use App\Http\Controllers\Api\StockAdjustmentController;
+use App\Http\Controllers\Api\StockTransferController;
 use App\Http\Controllers\Api\StockCardController;
 use App\Http\Controllers\Api\StockCardDashboardController;
 use App\Http\Controllers\Api\StockCardProjectController;
@@ -338,7 +340,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         ->middleware('permission:item_request.process')->name('api.item-requests.urgency');
     // Approval: Manager → Direktur → Lapangan Gudang → serah terima (ItemRequestApprovalService)
     Route::get('/approvals', [ItemRequestController::class, 'approvals'])
-        ->middleware('permission:item_request.approve_manager|item_request.approve_director|item_request.handover|ppb.approve_manager|ppb.approve_director|po.approve_director|npbg.approve_manager|npbg.approve_director|adjustment.approve|mrp.approve_manager|mrp.approve_director|disassembly.approve_manager|disassembly.approve_director|so.approve_manager|so.approve_director|sq.approve')->name('api.approvals.index');
+        ->middleware('permission:item_request.approve_manager|item_request.approve_director|item_request.handover|ppb.approve_manager|ppb.approve_director|po.approve_director|npbg.approve_manager|npbg.approve_director|adjustment.approve|mrp.approve_manager|mrp.approve_director|disassembly.approve_manager|disassembly.approve_director|so.approve_manager|so.approve_director|sq.approve|ri.correct_approve')->name('api.approvals.index');
     // each menu's Dashboard: basic analytics (permission per module, checked in the controller) and the user's own layout
     Route::get('/module-stats/{module}', [ModuleStatsController::class, 'show'])->name('api.module-stats');
     // Custom dashboards: the layout only; each widget reads an existing API with the viewer's permissions
@@ -379,10 +381,10 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // what changed since the last look (the app refetches only that area): updates between accounts in seconds
     Route::get('/live', [LiveController::class, 'index'])->name('api.live');
     Route::get('/approvals/count', [ItemRequestController::class, 'approvalCount'])
-        ->middleware('permission:item_request.approve_manager|item_request.approve_director|item_request.handover|ppb.approve_manager|ppb.approve_director|po.approve_director|npbg.approve_manager|npbg.approve_director|adjustment.approve|mrp.approve_manager|mrp.approve_director|disassembly.approve_manager|disassembly.approve_director|so.approve_manager|so.approve_director|sq.approve')->name('api.approvals.count');
+        ->middleware('permission:item_request.approve_manager|item_request.approve_director|item_request.handover|ppb.approve_manager|ppb.approve_director|po.approve_director|npbg.approve_manager|npbg.approve_director|adjustment.approve|mrp.approve_manager|mrp.approve_director|disassembly.approve_manager|disassembly.approve_director|so.approve_manager|so.approve_director|sq.approve|ri.correct_approve')->name('api.approvals.count');
     // STOCKWISE PPB (Manager → Direktur) and PO (Direktur) waiting for this user
     Route::get('/approvals/purchasing', [PurchasingApprovalController::class, 'index'])
-        ->middleware('permission:ppb.approve_manager|ppb.approve_director|po.approve_director|npbg.approve_manager|npbg.approve_director|adjustment.approve|mrp.approve_manager|mrp.approve_director|disassembly.approve_manager|disassembly.approve_director|so.approve_manager|so.approve_director|sq.approve')->name('api.approvals.purchasing');
+        ->middleware('permission:ppb.approve_manager|ppb.approve_director|po.approve_director|npbg.approve_manager|npbg.approve_director|adjustment.approve|mrp.approve_manager|mrp.approve_director|disassembly.approve_manager|disassembly.approve_director|so.approve_manager|so.approve_director|sq.approve|ri.correct_approve')->name('api.approvals.purchasing');
     Route::post('/item-requests/{itemRequest}/approval', [ItemRequestController::class, 'decide'])
         ->middleware(['permission:item_request.approve_manager|item_request.approve_director|item_request.handover', 'throttle:60,1'])->name('api.item-requests.approval');
     Route::post('/item-requests/{itemRequest}/handover', [ItemRequestController::class, 'handover'])
@@ -435,7 +437,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/npbg', [NpbgController::class, 'store'])
         ->middleware('permission:npbg.create')->name('api.npbg.store');
     Route::get('/npbg/serials', [NpbgController::class, 'serials'])
-        ->middleware('permission:npbg.create|npbg.view|item_request.handover')->name('api.npbg.serials');
+        ->middleware('permission:npbg.create|npbg.view|item_request.handover|purchase_return.manage|adjustment.post|opname.approve')->name('api.npbg.serials');
     Route::get('/npbg/klasifikasi', [NpbgController::class, 'klasifikasiOptions'])
         ->middleware('permission:npbg.view')->name('api.npbg.klasifikasi');
     // old name, for pages still open on the previous version
@@ -486,6 +488,19 @@ Route::middleware('auth:sanctum')->group(function (): void {
     | PHASE 6 — Stock Opname
     |--------------------------------------------------------------------------
     */
+    // Transfer Stok antar gudang: posted when made, reversed with a reason (StockTransferService; 503 until its migration ran)
+    Route::prefix('stock-transfers')->controller(StockTransferController::class)->group(function (): void {
+        Route::middleware('permission:inventory.view|inventory.transfer')->group(function (): void {
+            Route::get('/', 'index')->name('api.stock-transfers.index');
+            Route::get('/{id}', 'show')->whereNumber('id')->name('api.stock-transfers.show');
+        });
+        Route::middleware('permission:inventory.transfer')->group(function (): void {
+            Route::get('/form-options', 'options')->name('api.stock-transfers.options');
+            Route::get('/items', 'items')->name('api.stock-transfers.items');
+            Route::post('/', 'store')->middleware('throttle:30,1')->name('api.stock-transfers.store');
+            Route::post('/{id}/reverse', 'reverse')->whereNumber('id')->middleware('throttle:30,1')->name('api.stock-transfers.reverse');
+        });
+    });
     // Stock Adjustment: Draft → Submitted → Approved → Posted (StockAdjustmentService; 503 until its migration ran)
     Route::prefix('stock-adjustments')->controller(StockAdjustmentController::class)->group(function (): void {
         Route::middleware('permission:adjustment.view|adjustment.create|adjustment.approve|adjustment.post')->group(function (): void {
@@ -690,6 +705,14 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/items/{item}/conversion-history', [RiController::class, 'conversionHistory'])->whereNumber('item')
         ->middleware('permission:ri.view|ri.create|po.view|rfq.view')->name('api.items.conversion-history');
     Route::get('/ri/conversion', [RiController::class, 'conversionOf'])->middleware('permission:ri.create')->name('api.ri.conversion');
+    Route::get('/ri/warehouses', [RiController::class, 'warehouses'])->middleware('permission:ri.create')->name('api.ri.warehouses');
+    // Koreksi RI: asked by the warehouse, applied when somebody else approves it (503 until its migration ran)
+    Route::get('/ri/{ri}/corrections', [RiCorrectionController::class, 'index'])->middleware('permission:ri.view|ri.correct|ri.correct_approve')->name('api.ri.corrections');
+    Route::post('/ri/{ri}/corrections', [RiCorrectionController::class, 'store'])->middleware(['permission:ri.correct', 'throttle:30,1'])->name('api.ri.corrections.store');
+    Route::get('/ri-corrections/{id}', [RiCorrectionController::class, 'show'])->whereNumber('id')->middleware('permission:ri.view|ri.correct|ri.correct_approve')->name('api.ri-corrections.show');
+    Route::post('/ri-corrections/{id}/approve', [RiCorrectionController::class, 'approve'])->whereNumber('id')->middleware(['permission:ri.correct_approve', 'throttle:30,1'])->name('api.ri-corrections.approve');
+    Route::post('/ri-corrections/{id}/reject', [RiCorrectionController::class, 'reject'])->whereNumber('id')->middleware(['permission:ri.correct_approve', 'throttle:30,1'])->name('api.ri-corrections.reject');
+    Route::post('/ri-corrections/{id}/cancel', [RiCorrectionController::class, 'cancel'])->whereNumber('id')->middleware(['permission:ri.correct', 'throttle:30,1'])->name('api.ri-corrections.cancel');
     Route::post('/ri/from-po', [RiController::class, 'storeFromPo'])
         ->middleware('permission:ri.create')->name('api.ri.store-from-po');
     Route::get('/ri/mo-leftovers', [RiController::class, 'moLeftovers'])->middleware('permission:ri.create')->name('api.ri.mo-leftovers');

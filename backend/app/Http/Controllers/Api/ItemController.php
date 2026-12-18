@@ -296,6 +296,15 @@ class ItemController extends Controller
                 ]));
         }
 
+        // goods sent back to the vendor (Purchase Return)
+        $mrp = $mrp->concat(\Illuminate\Support\Facades\DB::table('stock_movements as m')
+            ->join('purchase_returns as p', fn ($j) => $j->on('p.id', '=', 'm.reference_id')->where('m.reference_type', (new \App\Models\PurchaseReturn)->getMorphClass()))
+            ->where('m.item_id', $item->id)->where('m.movement_type', 'RETURN_OUT')->get(['m.qty', 'm.created_at', 'm.note', 'p.number', 'p.vendor'])
+            ->map(fn ($m) => [
+                'type' => 'KELUAR', 'date' => substr((string) $m->created_at, 0, 10), 'doc_no' => $m->number, 'counterparty_label' => 'Vendor', 'counterparty' => $m->vendor,
+                'qty' => (float) $m->qty, 'satuan' => $item->unit?->code, 'no_seri' => null, 'note' => $m->note,
+            ]));
+
         $summary = ['masuk' => $masuk->count() + $mrp->where('type', 'MASUK')->count(), 'keluar' => $keluar->count() + $mrp->where('type', 'KELUAR')->count(), 'adjust' => $adjust->count()];
 
         $all = $masuk->concat($keluar)->concat($adjust)->concat($mrp)

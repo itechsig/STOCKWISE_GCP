@@ -297,6 +297,13 @@ class ExportController extends Controller
                         'qty' => $m->direction < 0 ? -$m->qty : $m->qty, 'satuan' => null, 'no_seri' => null, 'note' => $m->note,
                     ]);
 
+                // goods sent back to the vendor (Purchase Return)
+                $keluar = $keluar->concat(DB::table('stock_movements as m')
+                    ->join('purchase_returns as p', fn ($j) => $j->on('p.id', '=', 'm.reference_id')->where('m.reference_type', (new \App\Models\PurchaseReturn)->getMorphClass()))
+                    ->where('m.item_id', $item->id)->where('m.movement_type', 'RETURN_OUT')->get(['m.qty', 'm.created_at', 'm.note', 'p.number', 'p.vendor'])
+                    ->map(fn ($m) => ['type' => 'KELUAR', 'date' => \Illuminate\Support\Carbon::parse($m->created_at), 'doc_no' => $m->number, 'counterparty_label' => 'Vendor', 'counterparty' => $m->vendor,
+                        'qty' => (float) $m->qty, 'satuan' => null, 'no_seri' => null, 'note' => $m->note]));
+
                 $all = $masuk->concat($keluar)->concat($adjust)
                     ->filter(fn ($r) => $r['date'] !== null)
                     ->sortByDesc('date')

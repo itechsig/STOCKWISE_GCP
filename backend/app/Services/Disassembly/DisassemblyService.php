@@ -561,7 +561,7 @@ class DisassemblyService
 
             $qty = MrpQty::positive($data['qty'] ?? null, 'qty', MrpQty::SCALE, 'Jumlah');
             $unitCode = mb_strtoupper(trim((string) ($data['unit'] ?? ''))) ?: $base->code;
-            $unit = Unit::where('code', $unitCode)->first();
+            $unit = Unit::fromText($unitCode);
             if (! $unit) {
                 throw ValidationException::withMessages(['unit' => "Satuan {$unitCode} tidak ada di Master UOM."]);
             }

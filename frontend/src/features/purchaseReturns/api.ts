@@ -49,6 +49,14 @@ export interface PurchaseReturnLine {
   satuan: string | null
   harga_satuan: number | null
   ri_qty: number | null
+  /** what leaves the stock when it is sent, in the item's own unit; null: it never was stock */
+  stock_qty?: number | null
+  stock_unit?: string | null
+  /** an item with serial numbers: those of the units going back are picked when it is sent */
+  manage_sn?: boolean
+  serials?: string[]
+  /** how much the vendor replaced so far (Receipts made from this return) */
+  replaced_qty?: number
 }
 
 export interface PurchaseReturnDetail extends PurchaseReturn {
@@ -137,10 +145,10 @@ export function useCreatePurchaseReturn() {
 /** send / resolve / cancel — one step of the return. */
 export function useReturnStep(id: number) {
   const qc = useQueryClient()
-  const done = () => qc.invalidateQueries({ queryKey: ['purchase-returns'] })
+  const done = () => Promise.all([['purchase-returns'], ['npbg-serials'], ['item-serials']].map((queryKey) => qc.invalidateQueries({ queryKey })))
   return {
     send: useMutation({
-      mutationFn: async (body: { note?: string | null; photo?: string | null }) => (await api.post<{ data: PurchaseReturnDetail }>(`/api/purchase-returns/${id}/send`, body)).data.data,
+      mutationFn: async (body: { note?: string | null; photo?: string | null; serials?: Record<number, string[]> }) => (await api.post<{ data: PurchaseReturnDetail }>(`/api/purchase-returns/${id}/send`, body)).data.data,
       meta: { successMessage: 'Marked as sent to vendor.' },
       onSuccess: done,
     }),

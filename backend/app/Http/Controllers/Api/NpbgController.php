@@ -359,7 +359,9 @@ class NpbgController extends Controller
         $item = \App\Models\Item::where('code', $data['kode_barang'])->first(['id', 'code', 'manage_sn']);
 
         // verifying a request: the serials it already holds stay pickable
-        return response()->json(['data' => $item ? $stock->available($item->code, null, $data['item_request_id'] ?? null) : [], 'meta' => ['manage_sn' => (bool) $item?->manage_sn]]);
+        return response()->json(['data' => $item ? $stock->available($item->code, null, $data['item_request_id'] ?? null) : [], 'meta' => ['manage_sn' => (bool) $item?->manage_sn,
+            // units on hand without a recorded serial: the handover may type those from the label
+            'unrecorded' => $item?->manage_sn ? $stock->unrecorded($item->code) : 0]]);
     }
 
     public function update(Request $request, Npbg $npbg): NpbgResource

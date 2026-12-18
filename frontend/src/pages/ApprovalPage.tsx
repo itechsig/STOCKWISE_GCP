@@ -1,3 +1,4 @@
+import { LostSerials, lostLines } from '@/components/npbg/LostSerials'
 import { UomConvert } from '@/components/purchasing/UomConvert'
 import { useEffect, useMemo, useState } from 'react'
 import { PpbReference } from '@/components/PpbReference'
@@ -22,6 +23,8 @@ import { useSq } from '@/features/salesQuotations/api'
 import { matchesWords } from '@/lib/search'
 import { adjDone, signed, useAdjAction, useAdjustment, type AdjAction } from '@/features/stockAdjustments/api'
 import { AdjLines } from '@/pages/stockAdjustments/StockAdjustmentDetailPage'
+import { correctionDone, useDecideRiCorrection, useRiCorrection } from '@/features/ri/corrections'
+import { CorrectionChange } from '@/components/ri/RiCorrections'
 import { OriginBadge } from '@/components/itemRequests/OriginBadge'
 import { ApprovalActions, type HandoverDraft } from '@/components/itemRequests/ApprovalActions'
 import { isAutoApproval, stepText } from '@/lib/approval'
@@ -50,7 +53,7 @@ function age(v: string | null | undefined): { text: string; late: boolean } {
   return { text: days <= 0 ? 'today' : `${days} days`, late: days >= 3 }
 }
 
-type Kind = 'REQUEST' | 'GUDANG' | 'SHIP' | 'NPBG' | 'PPB' | 'PI' | 'PO' | 'ADJ' | 'MFG' | 'SO' | 'SQ'
+type Kind = 'REQUEST' | 'GUDANG' | 'SHIP' | 'NPBG' | 'PPB' | 'PI' | 'PO' | 'ADJ' | 'RIC' | 'MFG' | 'SO' | 'SQ'
 
 /** One thing waiting for this user, whatever document it is. */
 interface Task {
@@ -78,6 +81,7 @@ const KIND: Record<Kind, { label: string; what: string; icon: typeof FileText; t
   PI: { label: 'Purchase Information', what: 'Pick the vendor of each item', icon: Tags, tone: 'bg-sky-50 text-sky-700', edge: 'border-sky-300' },
   PO: { label: 'Purchase Order', what: 'Approve the vendor, prices and total', icon: ShoppingCart, tone: 'bg-emerald-50 text-emerald-700', edge: 'border-emerald-300' },
   ADJ: { label: 'Stock Adjustment', what: 'Approve changes of stock: adjustments and Stock Opname variances', icon: Scale, tone: 'bg-rose-50 text-rose-700', edge: 'border-rose-300' },
+  RIC: { label: 'Receipt Correction', what: 'Approve a correction or cancellation of a receipt (stock and PO change with it)', icon: PackageCheck, tone: 'bg-lime-50 text-lime-800', edge: 'border-lime-300' },
   MFG: { label: 'Manufacturing', what: 'Approve a Manufacturing or Disassembly Order before it starts', icon: Factory, tone: 'bg-indigo-50 text-indigo-700', edge: 'border-indigo-300' },
   SO: { label: 'Sales Order', what: 'Approve the customer, prices and total of a sale', icon: TrendingUp, tone: 'bg-orange-50 text-orange-700', edge: 'border-orange-300' },
   SQ: { label: 'Sales Quotation', what: 'Approve the selling prices and commercial terms offered to a customer', icon: TrendingUp, tone: 'bg-orange-50 text-orange-700', edge: 'border-orange-300' },
@@ -85,7 +89,7 @@ const KIND: Record<Kind, { label: string; what: string; icon: typeof FileText; t
 /** the document a task is about: its notes, and to discuss it in Important Request */
 const DOC: Partial<Record<Kind, DocType>> = { REQUEST: 'item_request', GUDANG: 'item_request', SHIP: 'item_request', NPBG: 'delivery_order', PPB: 'purchase_request', PI: 'price_list_draft', PO: 'purchase_order', ADJ: 'stock_opname', SO: 'sales_order' }
 const docOf = (task: Task): DocType | undefined => (task.key.startsWith('SADJ-') ? 'stock_adjustment' : task.key.startsWith('MO-') ? 'mrp_order' : task.key.startsWith('DSA-') ? 'disassembly_order' : DOC[task.kind])
-const ORDER: Kind[] = ['REQUEST', 'GUDANG', 'SHIP', 'NPBG', 'PPB', 'PI', 'PO', 'ADJ', 'MFG', 'SQ', 'SO']
+const ORDER: Kind[] = ['REQUEST', 'GUDANG', 'SHIP', 'NPBG', 'PPB', 'PI', 'PO', 'ADJ', 'RIC', 'MFG', 'SQ', 'SO']
 
 /**
  * Approval — ONE inbox for everything waiting for this user: Request Barang (Manajer / Direktur),
@@ -102,7 +106,7 @@ export function ApprovalPage() {
   const requests = useApprovals(tab)
   // Stock Adjustment: the Stock Opnames whose variances wait for the Manager / Direktur
   const adjustments = useOpnames({ source: 'internal', status: 'WAITING_APPROVAL' }, tab === 'todo' && hasPermission('opname.approve'))
-  const buying = usePurchasingApprovals(tab === 'todo' && ['ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve', 'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director', 'sq.approve'].some((p) => hasPermission(p)))
+  const buying = usePurchasingApprovals(tab === 'todo' && ['ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve', 'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director', 'sq.approve', 'ri.correct_approve'].some((p) => hasPermission(p)))
 
   // a Direktur without the Manager right sees the Manager step too and may approve it straight away
   const bypassNpbg = hasPermission('npbg.approve_director') && !hasPermission('npbg.approve_manager')
@@ -148,6 +152,10 @@ export function ApprovalPage() {
     for (const q of buying.data?.sq ?? []) {
       out.push({ key: `SQ-${q.id}`, kind: 'SQ', id: q.id, number: q.number, title: q.customer, subtitle: [`${q.lines} lines`, q.revision ? `revision ${q.revision}` : null, q.responsible].filter(Boolean).join(' · '),
         stage: 'Director Approval', date: q.submitted_at, urgent: false, amount: q.total, preview: `${rupiah(q.total)} · ${q.items.join(', ')}` })
+    }
+    for (const c of buying.data?.ric ?? []) {
+      out.push({ key: `RIC-${c.id}`, kind: 'RIC', id: c.id, number: c.no_ri ?? 'Receipt', title: c.item ?? c.code ?? 'Receipt', subtitle: c.cancels ? 'Cancel the line' : `${fmtQty(c.old_qty)} → ${fmtQty(c.new_qty)} ${c.unit ?? ''}`,
+        stage: 'Manager / Director Approval', date: c.requested_at, urgent: false, preview: `${c.requested_by ?? ''}: ${c.reason}` })
     }
     for (const m of buying.data?.mfg ?? []) {
       const skips = !hasPermission(m.type === 'MO' ? 'mrp.approve_manager' : 'disassembly.approve_manager')
@@ -380,6 +388,7 @@ function TaskBody({ task, history, onBack, onDone }: { task: Task; history: bool
   if (task.key.startsWith('MO-')) return <MoApproval task={task} onBack={onBack} onDone={onDone} />
   if (task.key.startsWith('DSA-')) return <DsaApproval task={task} onBack={onBack} onDone={onDone} />
   if (task.key.startsWith('SADJ-')) return <StockAdjDetail task={task} onBack={onBack} onDone={onDone} />
+  if (task.kind === 'RIC') return <RiCorrectionApproval task={task} onBack={onBack} onDone={onDone} />
   if (task.kind === 'ADJ') return <AdjDetail task={task} onBack={onBack} onDone={onDone} />
   const r = task.request!
   const gudang = task.kind === 'GUDANG' || task.kind === 'SHIP'
@@ -605,6 +614,8 @@ function AdjDetail({ task, onBack, onDone }: { task: Task; onBack: () => void; o
   const act = useFlowActions(task.id)
   const busy = act.approve.isPending || act.reject.isPending
   const lines = (o?.lines ?? []).filter((l) => l.review_status !== 'REJECTED' && l.variance != null && l.variance !== 0)
+  const [gone, setGone] = useState<Record<number, string[]>>({})
+  const snLines = lostLines(lines, (l) => ({ id: l.id, code: l.item_code, label: l.description, diff: l.variance, sn: l.manage_sn }))
   return (
     <div className="space-y-4">
       <DetailHeader task={task} onBack={onBack} link={`/stock-opnames/${task.id}`} />
@@ -626,12 +637,42 @@ function AdjDetail({ task, onBack, onDone }: { task: Task; onBack: () => void; o
                 <span key="n" className="text-xs text-muted-foreground">{l.review_note ?? l.note ?? ''}</span>,
               ])} />
           )}
+          <LostSerials lines={snLines} value={gone} onChange={setGone} />
           <DecisionBar approveLabel="Approve & Post to stock" rejectLabel="Send back to review" busy={busy} withNote
-            onApprove={(note) => act.approve.mutate({ note }, { onSuccess: onDone, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })}
+            onApprove={(note) => act.approve.mutate({ note, serials: snLines.length ? gone : undefined }, { onSuccess: onDone, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })}
             onReject={(note) => act.reject.mutate({ note }, { onSuccess: onDone, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })} />
         </>
       )}
     </div>
+  )
+}
+
+/** A receipt correction / cancellation: approving changes the receipt, the stock and the PO at once. */
+function RiCorrectionApproval({ task, onBack, onDone }: { task: Task; onBack: () => void; onDone: () => void }) {
+  const { data: c, isLoading, isError, error } = useRiCorrection(task.id)
+  const decide = useDecideRiCorrection()
+  if (isError) return <Card className="py-24 text-center text-sm text-destructive">{apiErrorMessage(error)}</Card>
+  if (isLoading || !c) return <Card className="flex justify-center py-24"><Loader2 className="size-6 animate-spin text-muted-foreground" /></Card>
+  const run = (action: 'approve' | 'reject', note?: string | null) =>
+    decide.mutate({ id: task.id, action, note }, { onSuccess: () => { toast.success(correctionDone[action]); onDone() }, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })
+  const ri = c.ri
+  const stockDown = c.old_stock_qty != null && c.new_stock_qty != null ? Math.round((c.old_stock_qty - c.new_stock_qty) * 100) / 100 : 0
+  return (
+    <Card className="overflow-hidden">
+      <DetailHeader task={task} onBack={onBack} link={`/ri/${c.ri_id}`}
+        actions={c.can.decide && <DecisionBar approveLabel={c.cancels ? 'Approve cancellation' : 'Approve correction'} rejectLabel="Reject" busy={decide.isPending} withNote
+          onApprove={(note) => run('approve', note ?? null)} onReject={(reason) => run('reject', reason)} />} />
+      <Facts items={[['Item', ri ? `${ri.deskripsi_barang ?? ''} (${ri.kode_barang ?? '-'})` : '-'], ['Change', <CorrectionChange key="c" c={c} unit={ri?.satuan ?? null} />],
+        ['In stock', c.old_stock_qty != null && ri?.base_satuan ? `${fmtQty(c.old_stock_qty)} → ${fmtQty(c.new_stock_qty)} ${ri.base_satuan}` : '-'],
+        ['Free stock now', ri?.free_stock != null ? `${fmtQty(ri.free_stock)} ${ri.base_satuan ?? ''}` : '-'],
+        ['Receipt', ri ? [ri.tgl_ri ? fmtDate(ri.tgl_ri) : null, ri.vendor, ri.no_po ? `PO ${ri.no_po}` : null, ri.lokasi_gudang].filter(Boolean).join(' · ') : '-'],
+        ['Asked by', `${c.requested_by ?? '-'} · ${fmtDate(c.requested_at)}`]]} />
+      <p className="whitespace-pre-wrap border-t px-4 py-3 text-sm"><span className="text-muted-foreground">Reason: </span>{c.reason}</p>
+      {stockDown > 0 && ri?.free_stock != null && stockDown > ri.free_stock + 0.0001 && (
+        <p className="border-t bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Only {fmtQty(ri.free_stock)} {ri.base_satuan} free now, the correction takes {fmtQty(stockDown)}: approving will be refused until the goods are back.</p>
+      )}
+      <p className="border-t px-4 py-2 text-xs text-muted-foreground">Approving changes the receipt, the stock{ri?.no_po ? ', the PO’s received quantity' : ''} and the serial numbers at once.</p>
+    </Card>
   )
 }
 

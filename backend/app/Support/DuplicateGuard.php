@@ -120,6 +120,15 @@ final class DuplicateGuard
                 }
             }
         }
+        // typed at a serah terima (old stock, on no RI): received now, it is in stock again
+        $rows = self::sameItem(Npbg::query(), $d['kode_barang'] ?? null, $d['deskripsi_barang'] ?? null)->whereNotNull('no_seri')->where('no_seri', '!=', '')->get(['no_npbg', 'no_seri']);
+        foreach ($rows as $r) {
+            foreach (RiSerials::split($r->no_seri) as $s) {
+                if (isset($wanted[mb_strtolower($s)])) {
+                    return "Nomor seri {$s} sudah keluar di NPBG {$r->no_npbg}. Lanjutkan hanya kalau barangnya memang kembali.";
+                }
+            }
+        }
 
         return null;
     }

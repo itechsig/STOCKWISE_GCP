@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\Notifications\NotificationDispatcher;
+use App\Support\RiSerials;
+use App\Support\SchemaCache;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -192,11 +194,15 @@ class StockAdjustmentService
 
     // ------------------------------------------------------------------ posting
 
-    /** The only place a Stock Adjustment touches the stock. All of it, or none of it. */
-    public function post(StockAdjustmentDoc $doc, User $user): StockAdjustmentDoc
+    /**
+     * The only place a Stock Adjustment touches the stock. All of it, or none of it.
+     *
+     * @param  array<int, list<string>>  $serials  line id => the serials no longer there (items with serial numbers)
+     */
+    public function post(StockAdjustmentDoc $doc, User $user, array $serials = []): StockAdjustmentDoc
     {
         try {
-            $doc = DB::transaction(function () use ($doc, $user) {
+            $doc = DB::transaction(function () use ($doc, $user, $serials) {
                 $doc = StockAdjustmentDoc::whereKey($doc->id)->lockForUpdate()->firstOrFail();
                 if ($doc->status === StockAdjustmentDoc::POSTED || $doc->posting_batch !== null) {
                     throw ValidationException::withMessages(['status' => "{$doc->number} sudah diposting: tidak diposting dua kali."]);
@@ -205,14 +211,15 @@ class StockAdjustmentService
                 if (in_array((int) $user->id, array_map('intval', [$doc->created_by, $doc->submitted_by, $doc->approved_by]), true)) {
                     throw ValidationException::withMessages(['status' => 'Pembuat dan penyetuju tidak boleh memposting. Posting oleh orang ketiga yang berwenang.']);
                 }
-                $lines = $doc->lines()->with('item:id,code,is_active')->orderBy('item_id')->get();
+                $lines = $doc->lines()->with('item:id,code,is_active,manage_sn')->orderBy('item_id')->get();
+                SerialStock::lock($lines->filter(fn ($l) => $l->item?->manage_sn)->map(fn ($l) => $l->item->code)->values()->all());
                 // the stock rows of these items, locked until the end of the posting
                 Inventory::where('warehouse_id', $doc->warehouse_id)->whereIn('item_id', $lines->pluck('item_id'))->orderBy('item_id')->lockForUpdate()->get(['id']);
                 $this->refuse($this->conflicts($doc, $lines), 'Posting dibatalkan, stok tidak berubah. Kembalikan ke draft untuk memakai stok terbaru.', 'posting');
 
                 $batch = (string) Str::uuid();
                 foreach ($lines as $line) {
-                    $this->postLine($doc, $line, $batch, $user);
+                    $this->postLine($doc, $line, $batch, $user, $serials[$line->id] ?? []);
                 }
                 $doc->update(['status' => StockAdjustmentDoc::POSTED, 'posted_by' => $user->id, 'posted_at' => now(), 'posting_batch' => $batch]);
                 $this->event($doc, $user, 'POSTED', StockAdjustmentDoc::APPROVED, StockAdjustmentDoc::POSTED, null, ['batch' => $batch] + $this->totals($lines));
@@ -236,11 +243,12 @@ class StockAdjustmentService
         return $doc;
     }
 
-    private function postLine(StockAdjustmentDoc $doc, StockAdjustmentLine $line, string $batch, User $user): void
+    private function postLine(StockAdjustmentDoc $doc, StockAdjustmentLine $line, string $batch, User $user, array $picked): void
     {
         if (abs($line->difference) < self::EPS) {
             return; // nothing differs: no movement
         }
+        $serials = $this->serials($doc, $line, $picked);
         try {
             $movement = $this->ledger->record([
                 'type' => 'STOCK_ADJUSTMENT', 'item_id' => $line->item_id, 'warehouse_id' => $doc->warehouse_id, 'absolute' => $line->actual_qty,
@@ -255,8 +263,31 @@ class StockAdjustmentService
             'qty_before' => $movement->actual_before, 'qty_after' => $movement->actual_after, 'difference' => $movement->actual_after - $movement->actual_before,
             'reason' => mb_substr((StockAdjustmentDoc::REASONS[$doc->reason] ?? $doc->reason)." ({$doc->number})", 0, 255), 'stock_movement_id' => $movement->id,
             'approved_by' => $doc->approved_by, 'approved_at' => $doc->approved_at, 'created_by' => $user->id,
-        ]);
+        ] + ($serials ? ['serials' => RiSerials::join($serials)] : []));
         $line->update(['stock_before' => $movement->actual_before, 'stock_after' => $movement->actual_after, 'stock_movement_id' => $movement->id]);
+    }
+
+    /**
+     * Stock down: the serials picked as gone. Stock up by a reversal: the ones the first document wrote off.
+     *
+     * @return list<string>
+     */
+    private function serials(StockAdjustmentDoc $doc, StockAdjustmentLine $line, array $picked): array
+    {
+        if (! $line->item?->manage_sn || ! SchemaCache::hasColumn('stock_adjustments', 'serials')) {
+            return [];
+        }
+        $stock = app(SerialStock::class);
+        if ($line->difference < 0) {
+            return $stock->lost($line->item->code, abs($line->difference), $picked, "serials.{$line->id}");
+        }
+        if (! $doc->reversal_of_id) {
+            return [];
+        }
+        $first = StockAdjustment::where('item_id', $line->item_id)
+            ->whereIn('stock_adjustment_line_id', StockAdjustmentLine::where('stock_adjustment_doc_id', $doc->reversal_of_id)->pluck('id'))->value('serials');
+
+        return array_slice($stock->stillLost($line->item->code, $first, (string) $doc->reversalOf?->number), 0, (int) floor($line->difference + 0.0001));
     }
 
     /**

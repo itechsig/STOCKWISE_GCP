@@ -335,7 +335,7 @@ export const isBypass = (r: { status: ItemRequestStatus; approve_as?: string | n
 /** Whoever holds one of these sees the Approval page (Manager, Direktur, Lapangan Gudang). */
 export const APPROVAL_PERMISSIONS = ['item_request.approve_manager', 'item_request.approve_director', 'item_request.handover',
   'ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'opname.approve', 'adjustment.approve',
-  'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director']
+  'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director', 'ri.correct_approve']
 
 /** STOCKWISE PPB (Manager → Direktur), PO and Draft Purchase Information (Direktur) waiting for this user. */
 export interface PurchasingApprovals {
@@ -354,6 +354,8 @@ export interface PurchasingApprovals {
   total: number
   /** Sales Quotations waiting for the Director (selling prices and terms) */
   sq?: { id: number; number: string; customer: string; total: number; revision: number; lines: number; responsible: string | null; submitted_at: string | null; valid_until: string | null; items: string[] }[]
+  /** receipt corrections / cancellations asked by somebody else */
+  ric?: { id: number; no_ri: string | null; item: string | null; code: string | null; unit: string | null; old_qty: number; new_qty: number; cancels: boolean; reason: string; requested_by: string | null; requested_at: string | null }[]
 }
 
 export function usePurchasingApprovals(enabled: boolean) {

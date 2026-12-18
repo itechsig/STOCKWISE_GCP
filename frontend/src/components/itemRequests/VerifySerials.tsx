@@ -43,7 +43,7 @@ export function VerifySerials({ code, itemId, itemUnit, qty, unit, requestId, pi
     <div className="space-y-1">
       <SerialPicker serials={list} loading={sn.isLoading} need={need ?? 0} picked={picked} onChange={onChange} />
       {need != null && base > need && (
-        <p className="text-xs text-amber-700">Only {need} in stock with a serial number; the other {base - need} are bought and their serials picked when they arrive.</p>
+        <p className="text-xs text-amber-700">Only {need} in stock with a serial number; the serials of the other {base - need} are picked or typed at the handover.</p>
       )}
     </div>
   )

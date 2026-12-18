@@ -20,6 +20,7 @@ import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { OpnameOrderForm } from './OpnameOrderForm'
+import { LostSerials, lostLines } from '@/components/npbg/LostSerials'
 
 const PAGE = 50
 
@@ -275,6 +276,7 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [decisions, setDecisions] = useState<Record<number, Decision>>({})
   const [ask, setAsk] = useState<Ask>(null)
+  const [gone, setGone] = useState<Record<number, string[]>>({})
   const [editing, setEditing] = useState(false)
   const [history, setHistory] = useState<FlowLine | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -369,6 +371,7 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
     ['excluded', 'Excluded', sm.excluded ?? 0, (sm.excluded ?? 0) > 0],
   ]
   const approvedLines = o.lines.filter((l) => l.review_status === 'APPROVED' && hasVar(l))
+  const snLines = lostLines(approvedLines, (l) => ({ id: l.id, code: l.item_code, label: l.description, diff: l.variance, sn: l.manage_sn }))
 
   return (
     <div className="space-y-4">
@@ -531,12 +534,13 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
       )}
       {ask === 'approve' && (
         <AskModal title="Approve and post to the Stock Ledger?" label="Approval note (optional)" confirm="Approve & Post" busy={a.approve.isPending}
-          onClose={() => setAsk(null)} onConfirm={(note) => run(a.approve.mutateAsync({ note: note || undefined }))}>
+          onClose={() => setAsk(null)} onConfirm={(note) => run(a.approve.mutateAsync({ note: note || undefined, serials: snLines.length ? gone : undefined }))}>
           <ul className="space-y-1">
             <li>• <b>{approvedLines.length}</b> stock adjustments will be posted (+{fmtQty(approvedLines.filter((l) => (l.variance ?? 0) > 0).reduce((n, l) => n + (l.variance ?? 0), 0))} / −{fmtQty(Math.abs(approvedLines.filter((l) => (l.variance ?? 0) < 0).reduce((n, l) => n + (l.variance ?? 0), 0)))}).</li>
             <li>• <b>{sm.excluded ?? 0}</b> excluded items keep their stock.</li>
             <li>• All in one transaction: if one line fails, nothing is posted. Afterwards the document is locked.</li>
           </ul>
+          <LostSerials lines={snLines} value={gone} onChange={setGone} />
         </AskModal>
       )}
       {ask === 'reject' && <AskModal title="Send back to review?" label="Why (the reviewer sees it)" required confirm="Reject" danger busy={a.reject.isPending} onClose={() => setAsk(null)} onConfirm={(note) => run(a.reject.mutateAsync({ note }))} />}

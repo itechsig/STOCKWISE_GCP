@@ -16,6 +16,7 @@ use App\Services\Export\DocumentPrintRenderer;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\ItemRequestFulfillmentService;
 use App\Services\PurchaseOrderService;
+use App\Services\PurchaseReturnService;
 use App\Services\RiSerialExcel;
 use App\Services\Tracking\TrackingPhotoService;
 use App\Services\Tracking\UsedReturnSheets;
@@ -177,11 +178,55 @@ class RiController extends Controller
     }
 
     /** GET /api/ri/conversion?code=&unit= — the same for an item and a unit typed on a manual RI; null when there is nothing to convert. */
+    /** The warehouse picked on the form, active; null when none was picked. */
+    private static function chosenWarehouse(mixed $id): ?int
+    {
+        if (blank($id)) {
+            return null;
+        }
+        $found = Warehouse::where('is_active', true)->whereKey((int) $id)->value('id');
+        if (! $found) {
+            throw ValidationException::withMessages(['warehouse_id' => 'Gudang tidak ditemukan atau tidak aktif.']);
+        }
+
+        return (int) $found;
+    }
+
+    /** Where received goods go: the warehouse picked, else the item's default one (if active), else the first. */
+    private static function warehouseFor(?int $chosen, ?Item $item): ?int
+    {
+        if ($chosen) {
+            return $chosen;
+        }
+        if ($item?->default_warehouse_id && Warehouse::where('is_active', true)->whereKey($item->default_warehouse_id)->exists()) {
+            return (int) $item->default_warehouse_id;
+        }
+        $id = Warehouse::where('is_active', true)->orderBy('id')->value('id') ?? Warehouse::query()->orderBy('id')->value('id');
+
+        return $id ? (int) $id : null;
+    }
+
+    /** @return array<string, mixed> the RI's warehouse (once the column is migrated) */
+    private static function warehouseColumns(?int $warehouseId): array
+    {
+        if (! $warehouseId || ! \App\Support\SchemaCache::hasColumn('ri', 'warehouse_id')) {
+            return [];
+        }
+
+        return ['warehouse_id' => $warehouseId, 'lokasi_gudang' => Warehouse::whereKey($warehouseId)->value('code')];
+    }
+
+    /** GET /ri/warehouses — the active warehouses a receipt can go into */
+    public function warehouses(): JsonResponse
+    {
+        return response()->json(['data' => Warehouse::where('is_active', true)->orderBy('code')->get(['id', 'code', 'name'])]);
+    }
+
     public function conversionOf(Request $request): JsonResponse
     {
         $data = $request->validate(['code' => ['required', 'string', 'max:60'], 'unit' => ['required', 'string', 'max:30']]);
         $item = Item::with('unit')->where('code', trim($data['code']))->first();
-        $unit = Unit::where('code', mb_strtoupper(trim($data['unit'])))->first();
+        $unit = Unit::fromText($data['unit']);
         if (! $item?->unit_id || ! $unit || (int) $item->unit_id === (int) $unit->id) {
             return response()->json(['data' => null]);
         }
@@ -194,7 +239,7 @@ class RiController extends Controller
     public function conversionHistory(Request $request, Item $item): JsonResponse
     {
         $data = $request->validate(['unit' => ['required', 'string', 'max:15']]);
-        $unit = Unit::where('code', mb_strtoupper(trim($data['unit'])))->firstOrFail();
+        abort_unless($unit = Unit::fromText($data['unit']), 404);
 
         return response()->json(['data' => app(ReceiptConversion::class)->history($item, $unit) + ['mode' => app(UomConverter::class)->mode($item, $unit)]]);
     }
@@ -226,6 +271,8 @@ class RiController extends Controller
             'documents' => ['nullable', 'array', 'max:3'],
             'documents.*.data' => ['required', 'string', 'max:15000000'],
             'documents.*.name' => ['nullable', 'string', 'max:150'],
+            // the warehouse the goods go into (empty: each item's default warehouse, else the first one)
+            'warehouse_id' => ['nullable', 'integer'],
             'allow_duplicate' => ['sometimes', 'boolean'],
             // the form's own key: sent twice, received once
             'client_key' => ['nullable', 'string', 'max:64'],
@@ -254,15 +301,15 @@ class RiController extends Controller
         }
         $allow = (bool) ($data['allow_duplicate'] ?? false);
         $user = $request->user();
+        $chosen = self::chosenWarehouse($data['warehouse_id'] ?? null);
 
         // one PO received at a time (two admins, one delivery)
-        $first = DuplicateGuard::locked('ri-po', (string) $po->id, fn () => DB::transaction(function () use ($data, $lines, $items, $po, $user, $allow) {
+        $first = DuplicateGuard::locked('ri-po', (string) $po->id, fn () => DB::transaction(function () use ($data, $lines, $items, $po, $user, $allow, $chosen) {
             // sent again while the first one was being saved
             if ($made = ReceiptConversion::already($data['client_key'] ?? null)) {
                 return $made;
             }
             $no = $this->numbers->next('RI', 'MANUAL');
-            $warehouseId = Warehouse::query()->orderBy('id')->value('id');
             $first = null;
             $seen = [];
             foreach ($lines as $l) {
@@ -270,8 +317,9 @@ class RiController extends Controller
                 // the document keeps its own unit; stock takes the item's: by the fixed ratio, or what was counted
                 $c = app(ReceiptConversion::class)->resolve($line->item, $line->unit, $l, $line->description_raw, 'lines', $line->unit_ratio);
                 $qty = $c['qty'];
-                // one serial per unit in stock (110 PCS counted in 5 KG: 110)
-                $serials = RiSerials::clean($l['serials'] ?? null, $c['mode'] === ReceiptConversion::FIXED ? $qty : (float) $c['stock_qty'], $line->description_raw);
+                // one serial per unit in stock, in the item's own unit (110 PCS counted in 5 KG: 110; 1 BOX of 2 PCS: 2)
+                $serials = RiSerials::clean($l['serials'] ?? null, (float) $c['stock_qty'], $line->description_raw);
+                app(\App\Services\SerialStock::class)->checkReceived($line->item, $serials, $line->description_raw);
                 // the same item on two lines of this RI: still one serial per unit
                 $sameItem = $line->item?->code ?? mb_strtolower($line->description_raw);
                 if ($twice = RiSerials::firstRepeated([...($seen[$sameItem] ?? []), ...$serials])) {
@@ -290,7 +338,9 @@ class RiController extends Controller
                 DuplicateGuard::refuse($found, $allow, $hard);
                 DuplicateGuard::refuse(DuplicateGuard::riSerials($row, $serials), $allow);
                 app(PurchaseOrderService::class)->receive($line, $qty);
-                $ri = Ri::create($row + ReceiptConversion::columns($c, $first ? null : ($data['client_key'] ?? null)) + ['no_ri' => $no, 'accurate_po_item_id' => $line->id, 'created_by' => $user->id]);
+                $warehouseId = self::warehouseFor($chosen, $item);
+                $ri = Ri::create($row + ReceiptConversion::columns($c, $first ? null : ($data['client_key'] ?? null)) + ['no_ri' => $no, 'accurate_po_item_id' => $line->id, 'created_by' => $user->id]
+                    + self::warehouseColumns($item ? $warehouseId : null));
                 ReceiptConversion::savePackages($ri, $c, $user->id);
                 $first ??= $ri;
                 // the proof of this item, on its own RI line
@@ -341,9 +391,11 @@ class RiController extends Controller
             $received[$id] = $gate->received('MO', (int) $id);
         }
 
+        $managed = array_flip(\App\Services\SerialStock::managedCodes($rows->pluck('product_code')));
+
         return response()->json(['data' => $rows->map(fn ($r) => [
             'id' => $r->id, 'mo_id' => $r->mo_id, 'mo_number' => $r->number, 'mo_product' => trim("{$r->mo_product} {$r->product_name}"),
-            'item_id' => $r->item_id, 'kode_barang' => $r->product_code, 'deskripsi' => $r->description, 'satuan' => $r->base_unit,
+            'item_id' => $r->item_id, 'kode_barang' => $r->product_code, 'deskripsi' => $r->description, 'satuan' => $r->base_unit, 'manage_sn' => isset($managed[$r->product_code]),
             'estimate' => (float) $r->qty, 'received' => (float) ($received[$r->mo_id][(int) $r->item_id] ?? 0),
         ])->filter(fn ($r) => $r['received'] <= 0)->values()]);
     }
@@ -401,6 +453,10 @@ class RiController extends Controller
             'used_return_row_id' => ['nullable', 'integer', 'exists:'.UsedReturnSheets::OTHER.',id', 'required_if:sumber,BEKAS'],
             // leftover material of an MO back (the quantity is what really came back, not the estimate)
             'mrp_leftover_id' => ['nullable', 'integer', 'required_if:sumber,MO'],
+            // goods the vendor sent to replace a returned line (Purchase Return)
+            'purchase_return_line_id' => ['nullable', 'integer'],
+            // the warehouse the goods go into (empty: the item's default warehouse, else the first one)
+            'warehouse_id' => ['nullable', 'integer'],
             // the user confirmed it is not the same RI as a recent look-alike (DuplicateGuard)
             'allow_duplicate' => ['sometimes', 'boolean'],
             'client_key' => ['nullable', 'string', 'max:64'],
@@ -426,6 +482,16 @@ class RiController extends Controller
             $data['keterangan'] = trim((string) ($data['keterangan'] ?? '')) ?: "Sisa material {$leftover->production->number} ({$leftover->production->product_code})";
         }
         unset($data['mrp_leftover_id']);
+        $returnLine = null;
+        if (! empty($data['purchase_return_line_id'])) {
+            $returnLine = app(PurchaseReturnService::class)->replaceable((int) $data['purchase_return_line_id'], $data['kuantitas'], $data['satuan'] ?? null);
+            $data = ['sumber' => 'MANUAL', 'purchase_order_item_id' => null, 'used_return_row_id' => null, 'no_po' => null, 'kode_barang' => $returnLine->kode_barang,
+                'vendor' => $returnLine->purchaseReturn->vendor, 'satuan' => $returnLine->satuan] + $data;
+            $data['keterangan'] = trim((string) ($data['keterangan'] ?? '')) ?: "Pengganti retur {$returnLine->purchaseReturn->number}";
+        }
+        unset($data['purchase_return_line_id']);
+        $chosen = self::chosenWarehouse($data['warehouse_id'] ?? null);
+        unset($data['warehouse_id']);
         // the warehouse does not set prices either: a PO's goods take the PO's
         if (! Prices::purchase($request->user())) {
             unset($data['harga_satuan']);
@@ -439,18 +505,24 @@ class RiController extends Controller
         $data = array_diff_key($data, $count, array_flip(['allow_duplicate', 'client_key']));
         $serialsIn = $data['serials'] ?? null;
         unset($data['serials']);
-        // what it makes in stock (a unit written that the master does not know counts as the item's own, as before)
+        // what it makes in stock (for an item kept in a unit, the one written must be a unit of the master: never guessed as 1)
         $master = ($data['sumber'] ?? null) !== 'BEKAS' && empty($data['used_return_row_id']) && filled($data['kode_barang'] ?? null) ? Item::with('unit')->where('code', $data['kode_barang'])->first() : null;
         $poLine = ! empty($data['purchase_order_item_id']) ? PurchaseOrderItem::with('item.unit', 'unit')->find($data['purchase_order_item_id']) : null;
         $master = $poLine?->item ?? $master;
-        $written = filled($data['satuan'] ?? null) ? Unit::where('code', mb_strtoupper(trim($data['satuan'])))->first() : null;
+        $written = Unit::fromText($data['satuan'] ?? null);
+        if ($master?->unit_id && ! $written && filled($data['satuan'] ?? null)) {
+            throw ValidationException::withMessages(['satuan' => "Satuan {$data['satuan']} tidak ada di Master UOM. Pakai {$master->unit?->code}, atau tambahkan satuannya di menu UOM."]);
+        }
+        if ($written) {
+            $data['satuan'] = $written->code; // PACK is the master's PCK
+        }
         if ($poLine?->unit_id && $written && (int) $written->id !== (int) $poLine->unit_id) {
             throw ValidationException::withMessages(['satuan' => "PO ini dipesan dalam {$poLine->unit?->code}. Isi jumlah yang diterima dalam {$poLine->unit?->code}."]);
         }
         $unit = $written ?? $poLine?->unit;
         $c = app(ReceiptConversion::class)->resolve($master, $unit, ['qty' => $data['kuantitas']] + $count, $data['deskripsi_barang'], 'satuan', $poLine?->unit_ratio);
         $data['kuantitas'] = $c['qty'];
-        $serials = RiSerials::clean($serialsIn, $c['mode'] === ReceiptConversion::FIXED ? $c['qty'] : (float) $c['stock_qty'], $data['deskripsi_barang']);
+        $serials = RiSerials::clean($serialsIn, (float) $c['stock_qty'], $data['deskripsi_barang']);
         if ($serials) {
             $data['no_seri'] = RiSerials::join($serials);
         }
@@ -475,14 +547,20 @@ class RiController extends Controller
         unset($data['purchase_order_item_id']);
 
         // never the same goods received twice (two admins, one delivery): checked and saved under one lock per item
-        $ri = DuplicateGuard::locked('ri', $data['kode_barang'] ?? $data['deskripsi_barang'], fn () => DB::transaction(function () use ($data, $request, $poLineId, $photos, $usedRowId, $allowDuplicate, $serials, $c, $unit, $master, $clientKey, $leftover) {
+        $ri = DuplicateGuard::locked('ri', $data['kode_barang'] ?? $data['deskripsi_barang'], fn () => DB::transaction(function () use ($data, $request, $poLineId, $photos, $usedRowId, $allowDuplicate, $serials, $c, $unit, $master, $clientKey, $leftover, $returnLine, $chosen) {
             if ($made = ReceiptConversion::already($clientKey)) {
                 return $made;
+            }
+            if ($returnLine) {
+                // again under a lock on the return: two receipts never replace the same goods
+                app(PurchaseReturnService::class)->replaceable($returnLine->id, $data['kuantitas'], $data['satuan'] ?? null, lock: true);
+                $data['purchase_return_line_id'] = $returnLine->id;
             }
             // used goods coming back carry the serial they left with
             if (! $usedRowId) {
                 [$found, $hard] = DuplicateGuard::ri($data);
                 DuplicateGuard::refuse($found, $allowDuplicate, $hard);
+                app(\App\Services\SerialStock::class)->checkReceived($master, $serials, $data['deskripsi_barang']);
                 DuplicateGuard::refuse(DuplicateGuard::riSerials($data, $serials), $allowDuplicate);
             }
             $used = null;
@@ -506,12 +584,12 @@ class RiController extends Controller
             }
             // used goods do not add to the stock of the (new) item
             $item = $used === null ? $master : null;
+            $warehouseId = self::warehouseFor($chosen, $item);
             $ri = Ri::create($data + [
                 'no_ri' => $this->numbers->next('RI', 'MANUAL'),
                 'created_by' => $request->user()->id,
-            ] + ReceiptConversion::columns($c, $clientKey));
+            ] + ReceiptConversion::columns($c, $clientKey) + self::warehouseColumns($item ? $warehouseId : null));
             ReceiptConversion::savePackages($ri, $c, $request->user()->id);
-            $warehouseId = Warehouse::query()->orderBy('id')->value('id');
             if ($item && $warehouseId) {
                 app(StockLedgerService::class)->record(['type' => 'RECEIVING', 'item_id' => $item->id, 'warehouse_id' => $warehouseId,
                     'qty' => (float) $c['stock_qty'], 'reference' => $ri, 'note' => "RI {$ri->no_ri}".ReceiptConversion::text($c, $unit), 'created_by' => $request->user()->id]);
@@ -526,6 +604,9 @@ class RiController extends Controller
                     'in_file_name' => UsedReturnSheets::fileName($ri->no_ri, 1), 'updated_at' => now()]);
                 $photoService->putDataUrl(UsedReturnSheets::PHOTO_ENTITY, $used->id, 'in', $photos[0], UsedReturnSheets::fileName($ri->no_ri, 1), $request->user()->id);
                 UsedReturnSheets::recomputeOther($used->id);
+            }
+            if ($returnLine) {
+                app(PurchaseReturnService::class)->replaced($returnLine, $request->user());
             }
             if ($leftover) {
                 // the MO's Receipt; what came back is now the leftover (the estimate stays beside it as the plan)
@@ -576,7 +657,7 @@ class RiController extends Controller
     public function serialExport(Ri $ri, RiSerialExcel $excel): Response
     {
         $lines = ($ri->no_ri ? Ri::where('no_ri', $ri->no_ri)->orderBy('id')->get() : collect([$ri]))
-            ->map(fn (Ri $l) => ['key' => $l->id, 'kode' => $l->kode_barang, 'deskripsi' => $l->deskripsi_barang, 'satuan' => $l->satuan, 'serials' => RiSerials::split($l->no_seri)])
+            ->map(fn (Ri $l) => ['key' => $l->id, 'kode' => $l->kode_barang, 'deskripsi' => $l->deskripsi_barang, 'satuan' => $l->base_satuan ?: $l->satuan, 'serials' => RiSerials::split($l->no_seri)])
             ->filter(fn ($l) => $l['serials'] !== [])->map(fn ($l) => $l + ['qty' => count($l['serials'])]);
         abort_if($lines->isEmpty(), 404, 'RI ini belum punya nomor seri.');
 
