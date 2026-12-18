@@ -106,7 +106,7 @@ const LAUNCHER: LauncherDef[] = [
     menus: [
       { label: 'Users & Access', pages: ['Users', 'Roles & Permissions', 'Pekerja'] },
       { label: 'Logs', pages: ['User Log'] },
-      { label: 'System', pages: ['Update Alert', 'Auto Refresh'] },
+      { label: 'System', pages: ['Update Alert', 'Auto Refresh', 'Print Designs'] },
     ],
   },
   { key: 'accounting', category: 'soon', label: 'Accounting', icon: Calculator, color: 'from-sky-600 to-blue-700', description: 'Jurnal, hutang piutang dan laporan keuangan', comingSoon: true },

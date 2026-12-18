@@ -21,6 +21,7 @@ import { DocPage, DocSection, MetaList, TONE_EDGE } from '@/components/doc/DocLa
 import { cn } from '@/lib/utils'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-')
 const fmtQty = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 })
@@ -146,10 +147,10 @@ export function PurchaseReturnDetailPage() {
       number={r.number}
       status={<ReturnStatusBadge status={r.status} />}
       subtitle={[r.vendor ?? '-', fmtDate(r.tgl_retur)].join(' · ')}
-      actions={canManage && r.status === 'DIBUAT' ? (
+      actions={<>{canManage && r.status === 'DIBUAT' && (
         <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={step.cancel.isPending}
           onClick={async () => { if ((await confirmDialog({ message: 'Cancel this return?', danger: true }))) step.cancel.mutate() }}>Cancel return</Button>
-      ) : undefined}
+      )}<TemplatePrintButton docType="RETURN" id={r.id} /></>}
       aside={<>
         <DocSection title="Information">
           <MetaList items={[

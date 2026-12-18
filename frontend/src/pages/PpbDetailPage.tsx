@@ -13,6 +13,7 @@ import { Activity, DocPage, DocSection, MetaList, SyncNote } from '@/components/
 import { cn } from '@/lib/utils'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 function fmtDate(v: string | null) {
   return v ? new Date(v).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—'
@@ -38,7 +39,7 @@ export function PpbDetailPage() {
       number={ppb.no_ppb ?? '—'}
       status={<PpbStatusBadges ppb={ppb} />}
       subtitle={[fmtDate(ppb.tgl_ppb), ppbDivisi(ppb.divisi), ppb.peminta].filter((x) => x && x !== '—').join(' · ')}
-      actions={<PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" />}
+      actions={<><PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" /><TemplatePrintButton docType="PR" id={ppb.id} /></>}
       aside={<>
         <DocSection title="Information">
           <MetaList items={[

@@ -251,6 +251,7 @@ Dapat notifikasi saat barang siap diambil"],
             'audit_log.view' => 'Lihat audit log',
             'settings.view' => 'Lihat settings',
             'settings.update' => 'Ubah settings',
+            'print_template.manage' => 'Kelola desain cetakan (template cetak dokumen)',
         ],
         'important_request' => [
             'important_request.access' => 'Important Request: lihat & kerjakan tugas yang ditugaskan, berdiskusi',

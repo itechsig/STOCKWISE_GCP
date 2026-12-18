@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 const fmtAt = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '–')
 
@@ -39,7 +40,7 @@ export function StockTransferDetailPage() {
       back={{ to: '/stock-transfers', label: 'Stock Transfer' }} kind="Stock Transfer" number={d.number}
       status={<TransferStatusBadge status={d.status} />}
       subtitle={<span className="inline-flex flex-wrap items-center gap-2"><Route t={d} /> · {fmtDate(d.date)}</span>}
-      actions={d.can.reverse && <Button size="sm" variant="outline" onClick={() => { setReason(''); setAsking(true) }}><RotateCcw className="size-4" /> Cancel transfer</Button>}
+      actions={<>{d.can.reverse && <Button size="sm" variant="outline" onClick={() => { setReason(''); setAsking(true) }}><RotateCcw className="size-4" /> Cancel transfer</Button>}<TemplatePrintButton docType="TRANSFER" id={d.id} /></>}
     >
       {d.status === 'REVERSED' && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm"><b>Cancelled by {d.reversed_by} ({fmtAt(d.reversed_at)}):</b> {d.reverse_reason}. The goods went back to {d.from?.code}.</p>}
       <DocSection title="Information">

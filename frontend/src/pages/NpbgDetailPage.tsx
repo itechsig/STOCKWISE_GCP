@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge'
 import { Activity, DocPage, DocSection, FieldGrid, MetaList, SyncNote, TONE_EDGE, type ActivityItem } from '@/components/doc/DocLayout'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 function fmtDate(v: string | null) {
   return v ? new Date(v).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—'
@@ -126,6 +127,7 @@ export function NpbgDetailPage() {
           <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="size-4" /> Edit</Button>
         )}
         <PrintDocButton url={`/api/npbg/${npbg.id}/print`} docType="npbg" />
+        <TemplatePrintButton docType="DO" id={npbg.id} />
       </>}
       aside={<>
         <DocSection title="Information">

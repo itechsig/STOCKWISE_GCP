@@ -52,6 +52,8 @@ import { UsedReturnPage } from '@/pages/tracking/UsedReturnPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { RolesPage } from '@/pages/RolesPage'
 import { UpdateAlertsPage } from '@/pages/UpdateAlertsPage'
+import { PrintTemplateListPage } from '@/pages/printTemplates/PrintTemplateListPage'
+import { PrintDesignerPage } from '@/pages/printTemplates/PrintDesignerPage'
 import { AutoRefreshPage } from '@/pages/AutoRefreshPage'
 import { GuidePage } from '@/pages/GuidePage'
 import { SharedStockCardLayout, SharedStockCardProject } from '@/pages/SharedStockCardLayout'
@@ -443,6 +445,8 @@ export const router = createBrowserRouter([
             children: [
               { path: '/settings/update-alerts', element: <UpdateAlertsPage /> },
               { path: '/settings/auto-refresh', element: <AutoRefreshPage /> },
+              { path: '/settings/print-designs', element: <PrintTemplateListPage /> },
+              { path: '/settings/print-designs/:id', element: <PrintDesignerPage /> },
             ],
           },
           { path: '/panduan', element: <GuidePage /> },

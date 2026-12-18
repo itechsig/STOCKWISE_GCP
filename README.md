@@ -17,8 +17,8 @@ balik / opsional. Versi lengkap dengan status tiap dokumen: halaman *Flowchart S
 
 ### Peta besar
 
-Semua permintaan barang lewat **Item Request**. Stok hanya berubah di Delivery Order (keluar), Receipt (masuk) dan
-Stock Opname / Adjustment (koreksi).
+Semua permintaan barang lewat **Item Request**. Stok hanya berubah di Delivery Order (keluar), Receipt (masuk),
+Return ke vendor (keluar), Stock Transfer (pindah gudang) dan koreksi: Stock Opname / Adjustment, Koreksi Receipt.
 
 ```mermaid
 flowchart LR
@@ -31,10 +31,11 @@ flowchart LR
     Q -->|tidak / kurang| PR["Purchase Request<br/>Manager → Direktur"]
     PR --> PI["Purchase Information<br/>Direktur pilih vendor"]
     PI --> PO["Purchase Order<br/>disetujui Direktur"]
-    PO --> RI["Receipt (RI)<br/>hitung fisik · stok +"]
+    PO --> RI["Receipt (RI)<br/>pilih gudang · hitung fisik · stok +"]
     RI -->|diserahkan ke peminta| DO
     MO -.->|hasil + sisa material| RI
-    OP["Stock Opname / Adjustment<br/>stok ±"]
+    OP["Stock Opname / Adjustment<br/>Koreksi Receipt · stok ±"]
+    TR["Stock Transfer<br/>gudang A → gudang B"]
 
     classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
     classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
@@ -43,7 +44,7 @@ flowchart LR
     class AP,PR,PI,PO ap
     class DO out
     class RI in
-    class OP adj
+    class OP,TR adj
 ```
 
 ### Penjualan — Sales Quotation → Sales Order
@@ -51,7 +52,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     SQ["Sales Quotation<br/>DRAFT · Sales isi harga"] -->|Simpan & Ajukan| DIR["Approval Direktur<br/>WAITING"]
-    DIR -->|disetujui| LK["Link ke customer<br/>terima / ubah / tolak"]
+    DIR -->|disetujui · email otomatis + WhatsApp| LK["Link ke customer<br/>terima / ubah / tolak"]
     LK -.->|minta ubah → revisi SQ| SQ
     LK -->|diterima| CL["SQ CLOSED"]
     CL -->|harga disepakati| SI["Sales Information<br/>harga per customer"]
@@ -77,16 +78,24 @@ flowchart LR
     DPI --> PI["Purchase Information<br/>Direktur pilih vendor"]
     PI --> PO["Create PO<br/>satu supplier"]
     PO --> APO["Approval PO<br/>Direktur"]
-    APO --> RI["Receipt (RI)<br/>stok +"]
+    APO --> RI["Receipt (RI)<br/>pilih gudang · SN · stok +<br/>PO RECEIVED"]
     RI -.->|barang salah / rusak| RT["Return ke vendor<br/>stok −"]
+    RT -.->|Receive replacement| RI
+    RI -.->|salah input| KR["Koreksi / batal Receipt<br/>gudang ajukan → Manager / Direktur"]
 
     classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
     classDef in fill:#e5f4ea,stroke:#177245,color:#18222b
     classDef out fill:#fbe9e8,stroke:#b42b2b,color:#18222b
-    class PR,PI,APO ap
+    class PR,PI,APO,KR ap
     class RI in
     class RT out
 ```
+
+Receipt baru **tidak** perlu approval: barang diterima langsung menambah stok dan menutup PO. Receipt yang salah
+input tidak diubah langsung: admin gudang mengajukan koreksi (jumlah, SN) atau pembatalan dengan alasan, lalu Manager
+/ Direktur (bukan pengaju) menyetujui; baru stok, jumlah diterima di PO, status PO dan SN ikut berubah. Ditolak bila
+barangnya sudah terpakai / dipesan. Return yang dikirim ke vendor ditutup dengan **Receive replacement** (Receipt
+pengganti, boleh bertahap, maksimal sejumlah yang diretur).
 
 ### Produksi — Manufacturing & Disassembly
 
@@ -125,12 +134,21 @@ flowchart TB
         A2 -.->|REJECTED → perbaiki| A1
         A2 --> A3["Posting<br/>stok ±"]
     end
+    subgraph Transfer["Stock Transfer"]
+        direction LR
+        T1["Gudang asal → tujuan<br/>stok bebas saja"] --> T2["Posting<br/>langsung, tanpa approval"]
+        T2 -.->|Cancel + alasan| T1
+    end
 
     classDef ap fill:#fdf1e4,stroke:#b4580a,color:#18222b
     classDef adj fill:#eeebfa,stroke:#5a4bb0,color:#18222b
     class O4,A2 ap
-    class O5,A3 adj
+    class O5,A3,T2 adj
 ```
+
+- Stok yang turun di opname / adjustment pada barang ber-SN: pilih **SN mana** yang hilang (reversal mengembalikannya).
+- Stock Transfer ditolak untuk barang yang sedang dihitung di opname; stok yang dipesan Item Request tidak ikut pindah.
+- Serial number: satu SN per unit stok, kejadian terakhir yang berlaku; stok lama tanpa SN diketik saat serah terima.
 
 ### Infrastruktur (Google Cloud)
 
@@ -179,7 +197,7 @@ Approval umum: **Manager → Direktur**. Semua perubahan stok lewat ledger dalam
 | **Purchase** | Draft / List Purchase Request, Orders, Purchase Order, Receipt, Purchase Information (harga vendor), Return |
 | **Manufacturing** | Manufacturing Order, Bills of Materials (BoM membuat N unit), Production History, Disassembly |
 | **Sales** | Quotations (SQ), Sales Orders, Sales Information |
-| **Inventaris** | Tracking (Lending, Borrow, STPP, Ban Luar, Maintenance, Manufaktur, Bekas), Analisis Safety Stock, Physical Inventory (opname), Stock Adjustment, Kartu Stok |
+| **Inventaris** | Tracking (Lending, Borrow, STPP, Ban Luar, Maintenance, Manufaktur, Bekas), Analisis Safety Stock, Physical Inventory (opname), Stock Adjustment, Stock Transfer, Kartu Stok |
 | **Master Data** | Barang, Jasa, Liquid, Warehouses, Customers, Vendor, Pekerja, Kategori Barang, Data Quality, UOM |
 | **Sistem** | Log Aktivitas, Pengaturan (Users, Roles & Permissions, Update Alert, Auto Refresh), Panduan |
 
@@ -201,9 +219,9 @@ Catatan penting:
 | Role | Tugas utama |
 |---|---|
 | Super Admin | Akses penuh, kelola user / role, pengaturan |
-| Direktur | Approval akhir (Request, PR, DO, PO, MO, SQ, Stock Adjustment), dashboard executive |
-| Manager | Approval tahap 1 |
-| Gudang (`admin_gudang`) | Master produk, stok, verifikasi & serah terima, Receipt, opname — **tanpa harga** |
+| Direktur | Approval akhir (Request, PR, DO, PO, MO, SQ, Stock Adjustment), koreksi Receipt, dashboard executive |
+| Manager | Approval tahap 1, koreksi Receipt |
+| Gudang (`admin_gudang`) | Master produk, stok, verifikasi & serah terima, Receipt (+ ajukan koreksi), Stock Transfer, opname — **tanpa harga** |
 | Purchasing | Purchase Information, PO, vendor |
 | Sales | SQ, link ke customer, Sales Information, Sales Order |
 | Karyawan | Buat Item Request & pantau statusnya |

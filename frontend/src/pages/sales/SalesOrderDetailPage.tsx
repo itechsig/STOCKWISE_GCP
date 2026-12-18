@@ -26,6 +26,7 @@ import { showBlob } from '@/components/ui/lightbox'
 import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { confirmDialog } from '@/components/ui/confirm'
 import { usePrices } from '@/auth/prices'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 export const rupiah = (n: number | null) => (n == null ? '' : 'Rp ' + n.toLocaleString('id-ID'))
 
@@ -169,6 +170,7 @@ export function SalesOrderDetailPage() {
     }}>{step.requestGoods.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackagePlus className="size-4" />} {backorder ? 'Create backorder' : 'Request from warehouse'}</Button>}
     {so.status === 'CONFIRMED' && can('so.process') && <Button size="sm" variant={finished ? 'default' : 'outline'} onClick={() => (finished ? step.close.mutate(null, done('Sales Order done.')) : setAsk('close'))}><CheckCircle2 className="size-4" /> {finished ? 'Done' : 'Close'}</Button>}
     {['DRAFT', 'WAITING', 'CONFIRMED'].includes(so.status) && can('so.cancel') && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('cancel')}><Ban className="size-4" /> Cancel</Button>}
+    <TemplatePrintButton docType="SO" id={so.id} />
   </>
 
   return (

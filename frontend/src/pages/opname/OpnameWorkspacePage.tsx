@@ -21,6 +21,7 @@ import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { OpnameOrderForm } from './OpnameOrderForm'
 import { LostSerials, lostLines } from '@/components/npbg/LostSerials'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 const PAGE = 50
 
@@ -387,6 +388,7 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
         <div className="flex flex-wrap items-center gap-2">
           {buttons}
           <Button size="sm" variant="ghost" onClick={print} disabled={printing}><Printer className="size-4" />{['DRAFT', 'CONFIRMED'].includes(status) ? 'Count Sheet' : 'Print'}</Button>
+          <TemplatePrintButton docType="OPNAME" id={o.id} />
         </div>
         <StatusBar status={status} />
       </div>

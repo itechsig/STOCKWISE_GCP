@@ -16,6 +16,7 @@ import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { LostSerials, lostLines } from '@/components/npbg/LostSerials'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '–')
 const fmtAt = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '')
@@ -153,6 +154,7 @@ export function StockAdjustmentDetailPage() {
       subtitle={[d.warehouse?.code, d.reason_label, fmtDate(d.date)].filter(Boolean).join(' · ')}
       chatter={<Chatter type="stock_adjustment" id={id} />}
       actions={<>
+        <TemplatePrintButton docType="ADJUSTMENT" id={id} />
         {d.can.cancel && btn('cancel', 'Cancel', <Ban className="size-4" />, 'outline', 'text-destructive hover:bg-destructive/5 hover:text-destructive')}
         {d.can.reopen && btn('reopen', 'Back to draft', <Undo2 className="size-4" />)}
         {d.can.reverse && d.reversals.every((r) => r.status === 'CANCELLED') && btn('reverse', 'Reversal', <RotateCcw className="size-4" />)}

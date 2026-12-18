@@ -27,6 +27,7 @@ import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
 import { LinePriceInfo, PoUnitNote } from '@/components/purchasing/LinePriceInfo'
 import { SendToVendorModal } from '@/components/purchasing/SendToVendorModal'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
 
@@ -122,6 +123,7 @@ export function PoDetailPage() {
           <Button size="sm" variant={po.status === 'APPROVED' ? 'default' : 'outline'} onClick={() => setSending(true)}>Send PO</Button>
         )}
         <PrintDocButton url={`/api/purchase-orders/${po.id}/print`} docType="po" />
+        <TemplatePrintButton docType="PO" id={po.id} />
         {!isFromAccurate && !['RECEIVED', 'CLOSED', 'CANCELLED', 'PARTIAL_RECEIVED'].includes(po.status) && hasPermission('po.cancel') && (
           <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={action.isPending}
             onClick={async () => { if (await confirmDialog({ title: `Cancel ${po.number}?`, message: 'A cancelled PO cannot be processed again.', confirmLabel: 'Cancel PO', danger: true })) run('cancel', { reason: 'Cancelled from the UI' }) }}>

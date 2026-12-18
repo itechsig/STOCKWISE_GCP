@@ -27,6 +27,7 @@ import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { confirmDialog } from '@/components/ui/confirm'
 import { rupiah } from './SalesOrderDetailPage'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 /** The lines with their prices, and what the customer's PO said once it was checked. */
 export function SqLines({ sq }: { sq: SqDetail }) {
@@ -306,6 +307,7 @@ export function SalesQuotationDetailPage() {
     {sq.can.order && sq.customer && <Button size="sm" onClick={() => navigate('/sales-orders/new', { state: orderFrom(sq) })}><ShoppingBag className="size-4" /> Create Sales Order</Button>}
     {sq.can.revise && <Button size="sm" variant="outline" onClick={() => setAsk('revise')}><GitBranch className="size-4" /> Revise</Button>}
     {sq.can.cancel && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('cancel')}><Ban className="size-4" /> Cancel</Button>}
+    <TemplatePrintButton docType="SQ" id={sq.id} />
   </>
   const showBlockers = !sq.order_apart && (sq.status === 'APPROVED' || sq.status === 'EXPIRED')
 

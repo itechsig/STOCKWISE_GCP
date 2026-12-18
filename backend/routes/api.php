@@ -48,6 +48,7 @@ use App\Http\Controllers\Api\PurchasingApprovalController;
 use App\Http\Controllers\Api\RecordNoteController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\RiController;
+use App\Http\Controllers\Api\PrintTemplateController;
 use App\Http\Controllers\Api\RiCorrectionController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SafetyStockController;
@@ -709,6 +710,21 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // Koreksi RI: asked by the warehouse, applied when somebody else approves it (503 until its migration ran)
     Route::get('/ri/{ri}/corrections', [RiCorrectionController::class, 'index'])->middleware('permission:ri.view|ri.correct|ri.correct_approve')->name('api.ri.corrections');
     Route::post('/ri/{ri}/corrections', [RiCorrectionController::class, 'store'])->middleware(['permission:ri.correct', 'throttle:30,1'])->name('api.ri.corrections.store');
+    // Desain Cetakan: print designs per document type (Super Admin), printing a document with one (who sees the document)
+    Route::prefix('print-templates')->controller(PrintTemplateController::class)->group(function (): void {
+        Route::get('/', 'index')->name('api.print-templates.index');
+        Route::get('/catalog', 'catalog')->name('api.print-templates.catalog');
+        Route::get('/samples/{type}', 'samples')->name('api.print-templates.samples');
+        Route::post('/preview', 'preview')->middleware('throttle:120,1')->name('api.print-templates.preview');
+        Route::post('/', 'store')->middleware('throttle:60,1')->name('api.print-templates.store');
+        Route::get('/{id}', 'show')->whereNumber('id')->name('api.print-templates.show');
+        Route::put('/{id}', 'update')->whereNumber('id')->middleware('throttle:120,1')->name('api.print-templates.update');
+        Route::post('/{id}/duplicate', 'duplicate')->whereNumber('id')->name('api.print-templates.duplicate');
+        Route::delete('/{id}', 'destroy')->whereNumber('id')->name('api.print-templates.destroy');
+    });
+    Route::get('/print/{type}/{id}/templates', [PrintTemplateController::class, 'usable'])->whereNumber('id')->name('api.print.templates');
+    Route::get('/print/{type}/{id}/pdf', [PrintTemplateController::class, 'pdf'])->whereNumber('id')->middleware('throttle:30,1')->name('api.print.pdf');
+    Route::get('/print/{type}/{id}', [PrintTemplateController::class, 'print'])->whereNumber('id')->name('api.print.show');
     Route::get('/ri-corrections/{id}', [RiCorrectionController::class, 'show'])->whereNumber('id')->middleware('permission:ri.view|ri.correct|ri.correct_approve')->name('api.ri-corrections.show');
     Route::post('/ri-corrections/{id}/approve', [RiCorrectionController::class, 'approve'])->whereNumber('id')->middleware(['permission:ri.correct_approve', 'throttle:30,1'])->name('api.ri-corrections.approve');
     Route::post('/ri-corrections/{id}/reject', [RiCorrectionController::class, 'reject'])->whereNumber('id')->middleware(['permission:ri.correct_approve', 'throttle:30,1'])->name('api.ri-corrections.reject');

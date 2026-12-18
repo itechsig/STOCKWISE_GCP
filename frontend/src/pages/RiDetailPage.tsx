@@ -18,6 +18,7 @@ import { openImage, showUrl } from '@/components/ui/lightbox'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
 import { RiCorrections } from '@/components/ri/RiCorrections'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 function fmtDate(v: string | null) {
   return v ? new Date(v).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—'
@@ -67,6 +68,7 @@ export function RiDetailPage() {
           <Button asChild size="sm" variant="outline"><Link to={`/purchase-returns/new?ri=${encodeURIComponent(ri.no_ri)}`}><Undo2 className="size-4" /> Return items</Link></Button>
         )}
         <PrintDocButton url={`/api/ri/${ri.id}/print`} docType="ri" />
+        <TemplatePrintButton docType="RI" id={ri.id} />
       </>}
       aside={<>
         <DocSection title="Receiving">
