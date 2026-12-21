@@ -36,6 +36,8 @@ class SalesQuotationTest extends TestCase
 
     private Item $book;
 
+    private Item $ship;
+
     private Customer $customer;
 
     private User $sales;
@@ -52,6 +54,8 @@ class SalesQuotationTest extends TestCase
         $wh = Warehouse::factory()->create()->id;
         $this->pen = Item::factory()->create(['code' => 'PEN.001', 'description' => 'PULPEN', 'unit_id' => $pcs->id, 'is_active' => true]);
         $this->book = Item::factory()->create(['code' => 'BUK.001', 'description' => 'BUKU', 'unit_id' => $pcs->id, 'is_active' => true]);
+        // a service of the Product Master: no unit, no stock (every line of an SQ or SO comes from the master)
+        $this->ship = Item::factory()->create(['code' => 'JSA.001', 'description' => 'ONGKOS KIRIM', 'unit_id' => null, 'product_kind' => 'JASA', 'is_active' => true]);
         foreach ([$this->pen, $this->book] as $i) {
             app(StockLedgerService::class)->openingBalance($i->id, $wh, 50);
         }
@@ -65,7 +69,7 @@ class SalesQuotationTest extends TestCase
             'ppn_rate' => 11, 'payment_terms' => 'Net 30', 'delivery_terms' => 'Franco gudang pelanggan', 'delivery_method' => 'DELIVERY', 'lines' => [
                 ['item_id' => $this->pen->id, 'qty' => 10, 'price' => 5000, 'discount_pct' => 10],
                 ['item_id' => $this->book->id, 'qty' => 2, 'price' => 20000],
-                ['line_type' => 'TEXT', 'description' => 'Ongkos kirim', 'qty' => 1, 'unit' => 'LOT', 'price' => 15000],
+                ['item_id' => $this->ship->id, 'qty' => 1, 'unit' => 'LOT', 'price' => 15000],
             ]];
     }
 
@@ -115,7 +119,7 @@ class SalesQuotationTest extends TestCase
     {
         $q = $this->postJson('/api/sales-quotations', $this->payload())->assertCreated()->json('data');
         $this->assertMatchesRegularExpression('#^SQ/[IVX]+/\d{2}/001$#', $q['number']);
-        $this->assertSame(['DRAFT', 0, ['ITEM', 'ITEM', 'TEXT']], [$q['status'], $q['revision'], array_column($q['lines'], 'line_type')]);
+        $this->assertSame(['DRAFT', 0, ['ITEM', 'ITEM', 'ITEM']], [$q['status'], $q['revision'], array_column($q['lines'], 'line_type')]);
         $this->assertEquals([45000, 40000, 15000], array_column($q['lines'], 'line_total'));
         $this->assertEquals([100000, 11000, 111000], [$q['subtotal'], $q['ppn_amount'], $q['total']]);
         $line = fn (array $l) => $this->payload(['lines' => [$l + ['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1]]]);
@@ -125,13 +129,20 @@ class SalesQuotationTest extends TestCase
         $this->postJson('/api/sales-quotations', $line(['discount_pct' => 101]))->assertStatus(422);
         $this->postJson('/api/sales-quotations', $line(['unit' => 'XXX']))->assertStatus(422);
         $this->postJson('/api/sales-quotations', $line(['item_id' => 999999]))->assertStatus(422); // only the Product Master
-        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['line_type' => 'TEXT', 'description' => ' ', 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
+        // the name comes from the Product Master: a line typed freely or a text line is refused
+        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['line_type' => 'TEXT', 'description' => 'Ongkos kirim', 'qty' => 1, 'price' => 1]]]))
+            ->assertStatus(422)->assertJsonValidationErrors('lines.0.item_id');
+        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['line_type' => 'FREE', 'description' => 'Regulator', 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
+        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['description' => 'Regulator', 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
+        // and the master's name is kept, whatever is sent
+        $named = $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['item_id' => $this->pen->id, 'description' => 'pena biru', 'qty' => 1, 'price' => 1]]]))->assertCreated();
+        $named->assertJsonPath('data.lines.0.description', 'PULPEN');
         $this->postJson('/api/sales-quotations', $this->payload(['ppn_rate' => 5]))->assertStatus(422);
         $this->postJson('/api/sales-quotations', $this->payload(['valid_until' => now()->subDay()->toDateString()]))->assertStatus(422);
         $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1], ['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
         // edited while a draft
         $this->putJson("/api/sales-quotations/{$q['id']}", $this->payload(['ppn_rate' => 0]))->assertOk()->assertJsonPath('data.total', 100000);
-        $this->getJson('/api/sales-quotations?search=pulpen+pelanggan')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/sales-quotations?search=ongkos+pelanggan')->assertOk()->assertJsonPath('meta.total', 1);
     }
 
     public function test_the_form_keeps_business_unit_contact_billing_address_terms_and_sections(): void
@@ -258,7 +269,7 @@ class SalesQuotationTest extends TestCase
         $this->assertSame(['CONFIRMED', null, 'Net 30', $id, false, false], [$order['status'], $order['customer_po'], $order['payment_terms'], $order['quotation']['id'], $order['legacy'], $order['review_required']]);
         $this->assertEquals([5000, 20000, 15000], array_column($order['lines'], 'price'));
         $this->assertEquals([111000], [$order['total']]);
-        $this->assertSame([false, false, true], array_column($order['lines'], 'non_stock'));
+        $this->assertSame(['BARANG', 'BARANG', 'JASA'], array_column($order['lines'], 'kind')); // the service: no stock
         $this->assertEquals([50, 50], [$order['lines'][0]['available'], $order['lines'][1]['available']]);
         $this->getJson($at)->assertJsonPath('data.status', 'CONFIRMED')->assertJsonPath('data.order.id', $soId);
 
@@ -462,23 +473,24 @@ class SalesQuotationTest extends TestCase
         $this->assertContains($pen['id'], array_column($next['references'], 'id'));
     }
 
-    public function test_goods_may_be_named_freely_and_the_warehouse_picks_the_item(): void
+    public function test_an_alias_name_given_on_a_line_is_kept_in_the_items_master(): void
     {
-        [$id, $at] = $this->approvedQuotation(['lines' => [
-            ['item_id' => $this->pen->id, 'qty' => 2, 'price' => 5000],
-            ['line_type' => 'FREE', 'description' => 'Regulator oksigen kuningan', 'qty' => 3, 'unit' => 'pcs', 'price' => 250000],
-        ]]);
-        $q = $this->getJson($at)->json('data');
-        $this->assertSame(['FREE', null, 'PCS', 'FREE'], [$q['lines'][1]['line_type'], $q['lines'][1]['item_id'], $q['lines'][1]['unit'], $q['lines'][1]['kind']]);
-        $this->accept($at)->assertOk();
-        $so = ['id' => $this->order($id)->id];
-        $order = $this->getJson("/api/sales-orders/{$so['id']}")->json('data');
-        $this->assertSame([false, false], array_column($order['lines'], 'non_stock')); // goods, unlike a text line
-        // the warehouse gets it as typed, with no item: admin gudang matches it to the master when verifying
-        $lines = DB::table('item_request_lines')->where('item_request_id', $order['requests'][0]['id'])->orderBy('id')->get();
-        $this->assertEquals([$this->pen->id, null], $lines->pluck('item_id')->all());
-        $this->assertSame('Regulator oksigen kuningan', $lines[1]->deskripsi_barang);
-        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['line_type' => 'FREE', 'description' => ' ', 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
+        $lines = [['item_id' => $this->pen->id, 'alias' => 'pena  biru', 'qty' => 1, 'price' => 1], ['item_id' => $this->book->id, 'alias' => 'buku', 'qty' => 1, 'price' => 1]];
+        $q = $this->postJson('/api/sales-quotations', $this->payload(['lines' => $lines]))->assertCreated()->json('data');
+        // the master's own name is not an alias; the other is kept once, as a Sales name of that item
+        $this->assertSame([[$this->pen->id, 'SALES', 'pena biru', $q['number']]], DB::table('item_aliases')->get(['item_id', 'kind', 'alias_description', 'source'])
+            ->map(fn ($a) => [(int) $a->item_id, $a->kind, $a->alias_description, $a->source])->all());
+        $this->putJson("/api/sales-quotations/{$q['id']}", $this->payload(['lines' => $lines]))->assertOk();
+        $this->assertSame(1, DB::table('item_aliases')->count());
+        // found by it next time
+        $this->getJson('/api/items/lookup?search=pena+biru')->assertOk()->assertJsonPath('data.0.id', $this->pen->id);
+        // the name of another item is refused
+        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['item_id' => $this->book->id, 'alias' => 'Pena Biru', 'qty' => 1, 'price' => 1]]]))
+            ->assertStatus(422)->assertJsonValidationErrors('lines.0.alias');
+        // the same on a Sales Order
+        $this->postJson('/api/sales-orders', ['customer_id' => $this->customer->id, 'order_date' => now()->toDateString(), 'delivery_method' => 'PICKUP', 'ppn_rate' => 0,
+            'lines' => [['item_id' => $this->book->id, 'alias' => 'buku tulis tebal', 'qty' => 1]]])->assertCreated();
+        $this->assertTrue(DB::table('item_aliases')->where('item_id', $this->book->id)->where('alias_description', 'buku tulis tebal')->exists());
     }
 
     /** a server that sends emails (kept in memory) and that customers can reach */
@@ -492,7 +504,8 @@ class SalesQuotationTest extends TestCase
     public function test_an_approved_quotation_is_emailed_to_the_customer_by_itself(): void
     {
         $mails = $this->mailServer();
-        $lines = array_map(fn ($i) => ['line_type' => 'TEXT', 'description' => "Jasa nomor {$i}", 'qty' => 1, 'unit' => 'LOT', 'price' => 1000], range(1, 60));
+        $lines = array_map(fn ($i) => ['item_id' => Item::factory()->create(['code' => "JSA.N{$i}", 'description' => "Jasa nomor {$i}", 'unit_id' => null, 'product_kind' => 'JASA', 'is_active' => true])->id,
+            'qty' => 1, 'unit' => 'LOT', 'price' => 1000], range(1, 60));
         [$id, $at] = $this->approvedQuotation(['customer_email' => 'beli@pelanggan.co.id', 'customer_whatsapp' => '0812-3456-7890', 'lines' => $lines]);
 
         $this->assertCount(1, $mails->messages());

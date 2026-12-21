@@ -24,9 +24,9 @@ import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
-interface Line { key: string; item_id: number | null; code: string | null; description: string; unit: string; baseUnit: string | null; qty: string; note: string; price: string; discount: string }
+interface Line { key: string; item_id: number | null; code: string | null; description: string; unit: string; baseUnit: string | null; qty: string; note: string; price: string; discount: string; alias: string }
 let seq = 0
-const emptyLine = (): Line => ({ key: `n${++seq}`, item_id: null, code: null, description: '', unit: '', baseUnit: null, qty: '', note: '', price: '', discount: '' })
+const emptyLine = (): Line => ({ key: `n${++seq}`, item_id: null, code: null, description: '', unit: '', baseUnit: null, qty: '', note: '', price: '', discount: '', alias: '' })
 /** "1.250,5" and "1250.5" both read as the number */
 const num = (v: string) => {
   const t = v.trim().replace(/\s/g, '')
@@ -54,8 +54,8 @@ export function UnitSelect({ line, onChange }: { line: Pick<Line, 'item_id' | 'u
 }
 
 /**
- * The item name, typed freely (admin sales does not have to know the warehouse's names): the warehouse matches it later.
- * While typing, items of the master that look alike are offered; picking one is optional.
+ * The item: always one of the Product Master (decided 2026-12-21). What is typed searches it (code, name, alias); the
+ * line counts once an item is picked.
  */
 function NameInput({ line, prices, onType, onPick, onPrice }: { line: Line; prices: SiPrice[]; onType: (v: string) => void; onPick: (it: ItemLookupResult) => void; onPrice: (p: SiPrice) => void }) {
   const [open, setOpen] = useState(false)
@@ -64,9 +64,10 @@ function NameInput({ line, prices, onType, onPick, onPrice }: { line: Line; pric
   const found = (lookup.data ?? []).filter((it) => !priced.some((p) => p.item_id === it.id)).slice(0, 8)
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
-      <Input data-name aria-label={`Item name ${line.key}`} placeholder="e.g. thick notebook, blue cover" maxLength={400} value={line.description}
+      <Input data-name aria-label={`Item name ${line.key}`} placeholder="Search the Product Master: code, name, alias…" maxLength={400} value={line.description}
         onFocus={() => setOpen(true)} onChange={(e) => { onType(e.target.value); setOpen(true) }} />
-      {line.item_id ? <div className="mt-0.5 text-[11px] text-emerald-700">{line.code} · from the Product Master</div> : null}
+      {line.item_id ? <div className="mt-0.5 text-[11px] text-emerald-700">{line.code} · from the Product Master</div>
+        : line.description.trim() ? <div className="mt-0.5 text-[11px] text-amber-700">Not picked yet: click an item of the Product Master</div> : null}
       {open && !line.item_id && (found.length > 0 || priced.length > 0) && (
         <ul className="absolute z-20 mt-1 max-h-64 w-full min-w-[20rem] overflow-auto rounded-md border bg-card text-sm shadow-md">
           {priced.length > 0 && <li className="px-3 py-1.5 text-[11px] text-muted-foreground">With a price in Sales Information</li>}
@@ -74,7 +75,7 @@ function NameInput({ line, prices, onType, onPick, onPrice }: { line: Line; pric
             <li key={`si${p.si_id}`}><button type="button" className="flex w-full justify-between gap-3 px-3 py-2 text-left hover:bg-muted" onClick={() => { onPrice(p); setOpen(false) }}>
               <span><span className="text-[13px] text-muted-foreground">{p.item_code}</span> {p.description}</span><span className="shrink-0 tabular-nums">{rupiah(p.price)}{p.unit ? ` / ${p.unit}` : ''}</span></button></li>
           ))}
-          {found.length > 0 && <li className="px-3 py-1.5 text-[11px] text-muted-foreground">Maybe one of these (optional): otherwise the warehouse matches it</li>}
+          {found.length > 0 && <li className="px-3 py-1.5 text-[11px] text-muted-foreground">From the Product Master</li>}
           {found.map((it) => (
             <li key={it.id}><button type="button" className="block w-full px-3 py-2 text-left hover:bg-muted" onClick={() => { onPick(it); setOpen(false) }}>
               <span className="text-[13px] text-muted-foreground">{it.code}</span> {it.description}</button></li>
@@ -140,7 +141,7 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
     setH((x) => ({ ...x, delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? (own.length === 1 ? own[0].address : '') : x.delivery_address }))
   }
   // a price already on an older order is kept as it is
-  const [lines, setLines] = useState<Line[]>(() => [...(so?.lines ?? []).map((l) => ({ key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: String(l.qty), note: l.note ?? '', price: l.price ? String(l.price) : '', discount: l.discount_pct ? String(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), emptyLine()])
+  const [lines, setLines] = useState<Line[]>(() => [...(so?.lines ?? []).map((l) => ({ key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: String(l.qty), note: l.note ?? '', price: l.price ? String(l.price) : '', discount: l.discount_pct ? String(l.discount_pct) : '', alias: '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), emptyLine()])
   const [err, setErr] = useState<string | null>(null)
   // how the goods reach the customer: always asked
   const [method, setMethod] = useState<DeliveryMethod | ''>(so?.delivery_method ?? from?.delivery_method ?? '')
@@ -177,15 +178,17 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
     if (filled.length === 0) return setErr('Fill in at least one item.')
     if (!method) return setErr('Choose how the goods reach the customer (delivered by us, picked up, or parcel).')
     if (si && method !== 'PICKUP' && !h.delivery_address.trim()) return setErr('Choose the delivery address of the customer.')
-    const bad = filled.findIndex((l) => !l.description.trim() || !(num(l.qty) > 0))
-    if (bad >= 0) return setErr(`Item ${bad + 1}: fill in the item name and quantity (more than 0).`)
+    const loose = filled.findIndex((l) => !l.item_id)
+    if (loose >= 0) return setErr(`Item ${loose + 1}${filled[loose].description.trim() ? ` (${filled[loose].description.trim()})` : ''}: pick it from the Product Master.`)
+    const bad = filled.findIndex((l) => !(num(l.qty) > 0))
+    if (bad >= 0) return setErr(`Item ${bad + 1}: fill in the quantity (more than 0).`)
     save.mutate({
       id: so?.id,
       data: {
         customer_id: customer.id, customer_po: h.customer_po.trim() || null, order_date: h.order_date, delivery_date: h.delivery_date || null, delivery_address: h.delivery_address.trim() || null,
         payment_terms: h.payment_terms.trim() || null, ppn_rate: so?.ppn_rate ?? 11, notes: h.notes.trim() || null,
         delivery_method: method, delivery_note: methodNote.trim() || null,
-        lines: filled.map((l) => ({ item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null })),
+        lines: filled.map((l) => ({ item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null, alias: l.alias.trim() || null })),
       },
     }, {
       onSuccess: async (d) => {
@@ -230,7 +233,7 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
       <div ref={root} className="overflow-visible rounded-lg border bg-card">
         <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2">
           <span className="text-sm font-semibold">Ordered items</span>
-          <span className="text-xs text-muted-foreground">{filled.length} items · write the name as the customer says it; the warehouse matches it</span>
+          <span className="text-xs text-muted-foreground">{filled.length} items · picked from the Product Master; the name the customer uses can go in Alias</span>
         </div>
         <datalist id="so-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
         <div className="hidden grid-cols-[2rem_minmax(0,1.6fr)_6rem_7rem_minmax(0,1fr)_2.25rem] gap-2 border-b px-3 py-2 text-xs font-medium text-muted-foreground sm:grid">
@@ -245,6 +248,7 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
                   onPick={(it) => change(l.key, { item_id: it.id, code: it.code, description: it.description, unit: prices.find((p) => p.item_id === it.id)?.unit ?? it.unit ?? l.unit, baseUnit: it.unit })}
                   onPrice={(p) => change(l.key, { item_id: p.item_id, code: p.item_code, description: p.description ?? '', unit: p.unit ?? l.unit, baseUnit: p.unit })} />
                 {si && customer && priceList.data && l.description.trim() && <PriceNote line={l} price={priceOf(prices, l)} />}
+                <Input className="mt-1 h-8 text-xs" aria-label={`Alias ${i + 1}`} placeholder="Alias name (optional): kept in this item's master" maxLength={400} value={l.alias} onChange={(e) => change(l.key, { alias: e.target.value })} />
               </div>
               <Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${i + 1}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} />
               {l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />

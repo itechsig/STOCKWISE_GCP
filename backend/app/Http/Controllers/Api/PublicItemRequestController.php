@@ -235,6 +235,7 @@ class PublicItemRequestController extends Controller
             'lines.*.qty' => ['required'],
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
+            'lines.*.alias' => ['nullable', 'string', 'max:400'],
         ], ['customer_id.required' => 'Pilih pelanggan.', 'lines.required' => 'Tambahkan minimal satu barang.']);
         $service = app(\App\Services\SalesOrderService::class);
         $order = \Illuminate\Support\Facades\DB::transaction(function () use ($service, $user, $data) {

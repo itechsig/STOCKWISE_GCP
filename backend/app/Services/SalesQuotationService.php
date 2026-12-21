@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Customer;
 use App\Models\Item;
+use App\Models\ItemAlias;
 use App\Models\SalesInformation;
 use App\Models\SalesOrder;
 use App\Models\SalesQuotation;
@@ -46,12 +47,14 @@ class SalesQuotationService
     public function create(User $user, array $data): SalesQuotation
     {
         [$head, $lines] = $this->values($data);
+        $aliases = ItemAlias::fromLines($data['lines'] ?? []);
 
-        return DB::transaction(function () use ($user, $head, $lines) {
+        return DB::transaction(function () use ($user, $head, $lines, $aliases) {
             $q = SalesQuotation::create($head + ['number' => $this->numbers->nextShort(self::DOC), 'revision' => 0, 'status' => 'DRAFT',
                 'created_by' => $user->id, 'responsible_id' => $user->id]);
             $q->update(['root_id' => $q->id]);
             $q->lines()->createMany($lines);
+            $aliases($user->id, $q->number);
             $this->log($q, 'CREATED', $user, null, 'DRAFT', null);
 
             return $q->refresh();
@@ -61,8 +64,9 @@ class SalesQuotationService
     public function update(SalesQuotation $q, User $user, array $data): SalesQuotation
     {
         [$head, $lines] = $this->values($data);
+        $aliases = ItemAlias::fromLines($data['lines'] ?? []);
 
-        return DB::transaction(function () use ($q, $user, $head, $lines) {
+        return DB::transaction(function () use ($q, $user, $head, $lines, $aliases) {
             $q = $this->locked($q, SalesQuotation::EDITABLE, 'Quotation ini sudah diajukan atau disetujui: buat revisi untuk mengubahnya.');
             if ((int) $head['customer_id'] !== (int) $q->customer_id && $q->revision > 0) {
                 throw ValidationException::withMessages(['customer_id' => 'Pelanggan revisi harus sama dengan quotation awalnya.']);
@@ -71,6 +75,7 @@ class SalesQuotationService
             $q->update($head);
             $q->lines()->delete();
             $q->lines()->createMany($lines);
+            $aliases($user->id, $q->number);
             $this->log($q, 'UPDATED', $user, null, null, (float) $before !== (float) $q->total ? 'Total '.$this->rp($before).' → '.$this->rp($q->total) : null);
 
             return $q->refresh();
@@ -529,50 +534,42 @@ class SalesQuotationService
         foreach (array_values($given) as $i => $l) {
             $type = $l['line_type'] ?? (empty($l['item_id']) ? 'TEXT' : 'ITEM');
             [$price, $disc] = $this->money($l, $i);
-            if ($type === 'TEXT' || $type === 'FREE') {
-                // TEXT: a service or a special description: priced, never asked from the warehouse.
-                // FREE: goods named freely, not bound to the Product Master: admin gudang matches the item when the
-                // Sales Order's Item Request is verified.
-                $name = $this->text($l['description'] ?? null, 400);
-                if ($name === null) {
-                    throw ValidationException::withMessages(["lines.{$i}.description" => 'Isi uraian baris '.($i + 1).'.']);
-                }
-                $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$name}");
-                $unit = $this->text($l['unit'] ?? null, 20);
-                $row = ['line_type' => $type, 'item_id' => null, 'item_code' => null, 'description' => $name, 'qty' => $qty, 'unit' => $unit ? mb_strtoupper($unit) : null,
-                    'unit_ratio' => 1, 'base_qty' => 0, 'base_unit' => null];
-            } else {
-                $item = $items->get((int) ($l['item_id'] ?? 0));
-                if (! $item || ! $item->is_active) {
-                    throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Barang baris '.($i + 1).' tidak ditemukan di Master Produk atau tidak aktif.']);
-                }
-                if (isset($seen[$item->id])) {
-                    throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} tercantum dua kali. Gabungkan jumlahnya di satu baris."]);
-                }
-                $seen[$item->id] = true;
-                $service = $item->product_kind === 'JASA'; // no unit in the master: the unit is a word, nothing is converted
-                $base = $item->unit_id ? $units->firstWhere('id', $item->unit_id) : null;
-                if (! $base && ! $service) {
-                    throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} belum punya satuan. Atur dulu di menu UOM."]);
-                }
-                $unit = $service ? null : $units->get(mb_strtoupper(trim((string) ($l['unit'] ?? ''))) ?: $base->code);
-                if (! $unit && ! $service) {
-                    throw ValidationException::withMessages(["lines.{$i}.unit" => "Satuan {$l['unit']} tidak ada di Master UOM."]);
-                }
-                $item->setRelation('unit', $base);
-                try {
-                    $ratio = $service ? '1' : $this->uom->documentRatio($item, $unit);
-                } catch (ValidationException $e) {
-                    throw ValidationException::withMessages(["lines.{$i}.unit" => "{$item->code}: ".collect($e->errors())->flatten()->first()]);
-                }
-                $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$item->code}");
-                $baseQty = MrpQty::mul($qty, $ratio, 8);
-                if (! $service && ! MrpQty::fitsStock($baseQty)) {
-                    throw ValidationException::withMessages(["lines.{$i}.qty" => MrpQty::show($qty)." {$unit->code} = ".MrpQty::show($baseQty)." {$base->code}; stok dicatat dengan 2 desimal. Sesuaikan jumlahnya."]);
-                }
-                $row = ['line_type' => 'ITEM', 'item_id' => $item->id, 'item_code' => $item->code, 'description' => $this->text($l['description'] ?? null, 400) ?? mb_substr((string) $item->description, 0, 400),
-                    'qty' => $qty, 'unit' => $service ? (mb_strtoupper((string) $this->text($l['unit'] ?? null, 20)) ?: null) : $unit->code, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $service ? null : $base->code];
+            // the name comes from the Product Master (decided 2026-12-21): goods, services and liquid alike; a line
+            // typed freely (FREE) or a service text (TEXT) is refused, older quotations keep theirs until edited
+            if ($type === 'TEXT' || $type === 'FREE' || empty($l['item_id'])) {
+                $typed = $this->text($l['description'] ?? null, 400);
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Baris '.($i + 1).($typed ? " ({$typed})" : '').': pilih dari Master Produk.']);
             }
+            $item = $items->get((int) ($l['item_id'] ?? 0));
+            if (! $item || ! $item->is_active) {
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Barang baris '.($i + 1).' tidak ditemukan di Master Produk atau tidak aktif.']);
+            }
+            if (isset($seen[$item->id])) {
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} tercantum dua kali. Gabungkan jumlahnya di satu baris."]);
+            }
+            $seen[$item->id] = true;
+            $service = $item->product_kind === 'JASA'; // no unit in the master: the unit is a word, nothing is converted
+            $base = $item->unit_id ? $units->firstWhere('id', $item->unit_id) : null;
+            if (! $base && ! $service) {
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} belum punya satuan. Atur dulu di menu UOM."]);
+            }
+            $unit = $service ? null : $units->get(mb_strtoupper(trim((string) ($l['unit'] ?? ''))) ?: $base->code);
+            if (! $unit && ! $service) {
+                throw ValidationException::withMessages(["lines.{$i}.unit" => "Satuan {$l['unit']} tidak ada di Master UOM."]);
+            }
+            $item->setRelation('unit', $base);
+            try {
+                $ratio = $service ? '1' : $this->uom->documentRatio($item, $unit);
+            } catch (ValidationException $e) {
+                throw ValidationException::withMessages(["lines.{$i}.unit" => "{$item->code}: ".collect($e->errors())->flatten()->first()]);
+            }
+            $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$item->code}");
+            $baseQty = MrpQty::mul($qty, $ratio, 8);
+            if (! $service && ! MrpQty::fitsStock($baseQty)) {
+                throw ValidationException::withMessages(["lines.{$i}.qty" => MrpQty::show($qty)." {$unit->code} = ".MrpQty::show($baseQty)." {$base->code}; stok dicatat dengan 2 desimal. Sesuaikan jumlahnya."]);
+            }
+            $row = ['line_type' => 'ITEM', 'item_id' => $item->id, 'item_code' => $item->code, 'description' => mb_substr((string) $item->description, 0, 400),
+                'qty' => $qty, 'unit' => $service ? (mb_strtoupper((string) $this->text($l['unit'] ?? null, 20)) ?: null) : $unit->code, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $service ? null : $base->code];
             $total = UomConverter::roundDec(bcmul(bcmul(MrpQty::dec($row['qty']), MrpQty::dec($price), 8), bcdiv(bcsub('100', MrpQty::dec($disc), 4), '100', 8), 8), 2);
             $subtotal = bcadd($subtotal, $total, 2);
             $lines[] = $row + ['price' => $price, 'discount_pct' => $disc, 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i]

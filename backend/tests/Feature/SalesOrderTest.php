@@ -37,6 +37,8 @@ class SalesOrderTest extends TestCase
 
     private Item $book;
 
+    private Item $ship;
+
     private Customer $customer;
 
     protected function setUp(): void
@@ -49,6 +51,8 @@ class SalesOrderTest extends TestCase
         $wh = Warehouse::factory()->create()->id;
         $this->pen = Item::factory()->create(['code' => 'PEN.001', 'description' => 'PULPEN', 'unit_id' => $pcs->id, 'is_active' => true]);
         $this->book = Item::factory()->create(['code' => 'BUK.001', 'description' => 'BUKU', 'unit_id' => $pcs->id, 'is_active' => true]);
+        // a service of the Product Master: no unit, no stock (every line of an SQ or SO comes from the master)
+        $this->ship = Item::factory()->create(['code' => 'JSA.900', 'description' => 'ONGKOS KIRIM', 'unit_id' => null, 'product_kind' => 'JASA', 'is_active' => true]);
         foreach ([$this->pen, $this->book] as $i) {
             app(StockLedgerService::class)->openingBalance($i->id, $wh, 50);
         }
@@ -135,7 +139,7 @@ class SalesOrderTest extends TestCase
         $sales = $this->actingAsRole('sales', ['name' => 'SARI']);
         $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 4000]]);
         $at = $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 10, 'price' => 5000, 'discount_pct' => 10],
-            ['line_type' => 'TEXT', 'description' => 'Ongkos kirim', 'qty' => 1, 'unit' => 'LOT', 'price' => 15000]]);
+            ['item_id' => $this->ship->id, 'qty' => 1, 'unit' => 'LOT', 'price' => 15000]]);
         $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 9999]], false); // not accepted by the customer
         $other = Customer::create(['name' => 'PT LAIN', 'is_active' => true]);
         $this->quoted($sales, [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1], ['item_id' => $this->book->id, 'qty' => 1, 'price' => 1]], true, $other->id);
@@ -148,13 +152,16 @@ class SalesOrderTest extends TestCase
         $this->assertEqualsCanonicalizing([5000, 15000], $prices->pluck('price')->all());
 
         // the price sent is not used; an address is needed
-        $body = $this->payload(['lines' => [['item_id' => $this->pen->id, 'qty' => 10, 'price' => 1], ['description' => 'ongkos  KIRIM', 'qty' => 1], ['item_id' => $this->book->id, 'qty' => 2, 'price' => 7]]]);
+        $body = $this->payload(['lines' => [['item_id' => $this->pen->id, 'qty' => 10, 'price' => 1], ['item_id' => $this->ship->id, 'qty' => 1], ['item_id' => $this->book->id, 'qty' => 2, 'price' => 7]]]);
         $this->postJson('/api/sales-orders', $body)->assertStatus(422)->assertJsonValidationErrors('delivery_address');
         $o = $this->postJson('/api/sales-orders', $body + ['delivery_address' => 'Jl. Gresik 2'])->assertCreated()->json('data');
         $url = "/api/sales-orders/{$o['id']}";
         $this->assertSame(['DRAFT', false, true, 'Jl. Gresik 2', null], [$o['status'], $o['legacy'], $o['price_from_si'], $o['delivery_address'], $o['quotation']]);
         $this->assertEquals([[5000, 45000, false], [15000, 15000, false], [0, 0, true]], array_map(fn ($l) => [$l['price'], $l['line_total'], $l['price_missing']], $o['lines']));
-        $this->assertSame([false, true, false], array_column($o['lines'], 'non_stock')); // the service is never asked from the warehouse
+        $this->assertSame(['BARANG', 'JASA', 'BARANG'], array_column($o['lines'], 'kind')); // the service is never asked from the warehouse
+        // the name comes from the Product Master: a line typed freely is refused
+        $this->postJson('/api/sales-orders', $this->payload(['delivery_address' => 'Jl. Gresik 2', 'lines' => [['description' => 'buku tulis tebal', 'qty' => 1]]]))
+            ->assertStatus(422)->assertJsonValidationErrors('lines.0.item_id');
         $this->assertStringStartsWith('SQ/', $o['lines'][0]['price_source']);
 
         // the book has no price: a quotation first; once accepted the same draft goes on
@@ -381,12 +388,12 @@ class SalesOrderTest extends TestCase
     public function test_an_item_typed_freely_is_matched_by_the_warehouse_and_the_order_follows_it(): void
     {
         $sales = $this->actingAsRole('sales', ['name' => 'SARI']);
-        // admin sales does not know the warehouse's names: a name, a quantity and a unit, without a price
-        // a legacy order (made by hand): typed freely, matched by the warehouse
+        // an older order with a line typed freely (no longer made since 2026-12-21): matched by the warehouse
         $o = ['id' => $this->legacy($sales, ['customer_id' => $this->customer->id, 'order_date' => now()->toDateString(), 'delivery_method' => 'DELIVERY', 'lines' => [
             ['item_id' => $this->pen->id, 'qty' => 2],
-            ['description' => 'buku tulis tebal', 'qty' => 3, 'unit' => 'pcs', 'note' => 'sampul biru'],
+            ['item_id' => $this->book->id, 'qty' => 3, 'unit' => 'PCS', 'note' => 'sampul biru'],
         ]])->id];
+        DB::table('sales_order_lines')->where('sales_order_id', $o['id'])->where('item_id', $this->book->id)->update(['item_id' => null, 'item_code' => null, 'description' => 'buku tulis tebal']);
         $url = "/api/sales-orders/{$o['id']}";
         $this->getJson($url)->assertJsonPath('data.lines.1.free', true)->assertJsonPath('data.lines.1.item_id', null);
         $this->postJson("{$url}/submit")->assertOk();

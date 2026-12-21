@@ -28,6 +28,8 @@ const TABS: { kind: Kind; label: string }[] = [{ kind: 'BARANG', label: 'Barang'
 interface Line {
   key: string; type: 'ITEM' | 'FREE' | 'TEXT'; kind: string; item_id: number | null; code: string | null; description: string; unit: string; baseUnit: string | null
   qty: string; price: string; discount: string; note: string
+  /** optional: another name of the item (as the customer calls it), kept in its master */
+  alias: string
 }
 let seq = 0
 /** "1.250,5" and "1250.5" both read as the number */
@@ -42,8 +44,8 @@ const lineTotal = (l: Pick<Line, 'qty' | 'price' | 'discount'>) => Math.round(nu
 const KIND_LABEL: Record<string, string> = { BARANG: 'Barang', JASA: 'Jasa', LIQUID: 'Liquid', TEXT: 'Jasa · teks', FREE: 'Barang · nama bebas' }
 
 /**
- * The name of the line: typed freely (it is used as typed), with the Product Master's items of the tab's kind
- * suggested below it; picking one binds the line to that item.
+ * The name of the line: always an item of the Product Master (decided 2026-12-21). What is typed only searches the
+ * items of the tab's kind (by code, name or alias); picking one binds the line to that item.
  */
 function ItemSearch({ kind, value, onType, onPick }: { kind: Kind; value: string; onType: (text: string) => void; onPick: (it: ItemLookupResult) => void }) {
   const [open, setOpen] = useState(false)
@@ -52,11 +54,14 @@ function ItemSearch({ kind, value, onType, onPick }: { kind: Kind; value: string
   const label = TABS.find((t) => t.kind === kind)?.label ?? ''
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
-      <Input aria-label={`Nama ${label}`} placeholder={`Ketik nama ${label.toLowerCase()}, atau pilih dari Master Produk…`} maxLength={400} value={value}
+      <Input aria-label={`Nama ${label}`} placeholder={`Cari ${label.toLowerCase()} di Master Produk: kode, nama, alias…`} maxLength={400} value={value}
         onFocus={() => setOpen(true)} onChange={(e) => { onType(e.target.value); setOpen(true) }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') setOpen(false) }} />
+      {open && value.trim().length >= 2 && !lookup.isFetching && found.length === 0 && (
+        <div className="absolute z-20 mt-1 w-full min-w-[20rem] rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground shadow-md">Tidak ada di Master Produk ({label}). Coba kata lain, atau minta item ini ditambahkan ke master dulu.</div>
+      )}
       {open && value.trim().length >= 2 && found.length > 0 && (
         <ul className="absolute z-20 mt-1 max-h-64 w-full min-w-[20rem] overflow-auto rounded-md border bg-card text-sm shadow-md">
-          <li className="px-3 py-1.5 text-[11px] text-muted-foreground">Dari Master Produk (opsional), atau lanjut isi qty, satuan dan harga dengan nama yang diketik</li>
+          <li className="px-3 py-1.5 text-[11px] text-muted-foreground">Pilih dari Master Produk</li>
           {found.map((it) => (
             <li key={it.id}><button type="button" className="block w-full px-3 py-2 text-left hover:bg-muted" onClick={() => { onPick(it); setOpen(false) }}>
               <span className="text-[13px] text-muted-foreground">{it.code}</span> {it.description}{it.unit && <span className="text-xs text-muted-foreground"> · {it.unit}</span>}</button></li>
@@ -89,10 +94,10 @@ function Fixed({ label, value, muted }: { label: string; value: string; muted?: 
 }
 
 type Draft = Omit<Line, 'key'>
-/** a line being typed: goods named freely (admin gudang picks the item later), or in the Jasa tab a service text line */
+/** a line being typed: what is typed searches the Product Master; it is added once an item is picked */
 const blankDraft = (tab: Kind, keep?: Partial<Draft>): Draft => ({
-  type: tab === 'JASA' ? 'TEXT' : 'FREE', kind: tab === 'JASA' ? 'TEXT' : 'FREE', item_id: null, code: null, description: '', unit: tab === 'JASA' ? 'LOT' : '', baseUnit: null,
-  qty: '', price: '', discount: '', note: '', ...keep,
+  type: 'ITEM', kind: tab, item_id: null, code: null, description: '', unit: tab === 'JASA' ? 'LOT' : '', baseUnit: null,
+  qty: '', price: '', discount: '', note: '', alias: '', ...keep,
 })
 
 function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales Order that have no price yet */ from?: SalesPrefill | null; onReset: () => void }) {
@@ -126,10 +131,10 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const whatsapp = sendTo.whatsapp ?? known?.whatsapp ?? ''
   const [lines, setLines] = useState<Line[]>(() => (from && !sq ? from.lines.map((l): Line => ({
     key: `n${++seq}`, type: l.item_id ? 'ITEM' : 'FREE', kind: l.item_id ? 'BARANG' : 'FREE', item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit,
-    qty: l.qty, price: '', discount: '', note: l.note ?? '',
+    qty: l.qty, price: '', discount: '', note: l.note ?? '', alias: '',
   })) : (sq?.lines ?? []).map((l) => ({
     key: `l${l.id}`, type: l.line_type, kind: l.line_type === 'TEXT' ? 'TEXT' : l.kind, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit,
-    qty: String(l.qty), price: String(l.price), discount: l.discount_pct ? String(l.discount_pct) : '', note: l.note ?? '',
+    qty: String(l.qty), price: String(l.price), discount: l.discount_pct ? String(l.discount_pct) : '', note: l.note ?? '', alias: '',
   }))))
   const [tab, setTab] = useState<Kind>('BARANG')
   const [draft, setDraft] = useState<Draft>(() => blankDraft('BARANG'))
@@ -148,19 +153,19 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
 
   // a master item picked: the numbers already typed stay
   const pickItem = (it: ItemLookupResult) => setDraft((d) => ({ ...d, type: 'ITEM', kind: tab, item_id: it.id, code: it.code, description: it.description, unit: tab === 'JASA' ? d.unit || 'LOT' : it.unit ?? '', baseUnit: it.unit }))
-  const unpick = () => setDraft((d) => blankDraft(tab, { description: d.description, qty: d.qty, price: d.price, discount: d.discount }))
+  const unpick = () => setDraft((d) => blankDraft(tab, { description: d.description, qty: d.qty, price: d.price, discount: d.discount, alias: d.alias }))
   const addToList = () => {
     setErr(null)
-    if (!draft.description.trim()) return setErr(`Isi nama ${TABS.find((t) => t.kind === tab)?.label.toLowerCase()}.`)
+    if (!draft.item_id) return setErr(`Pilih ${TABS.find((t) => t.kind === tab)?.label.toLowerCase()} dari Master Produk: ketik untuk mencari, lalu klik salah satu.`)
     if (!(num(draft.qty) > 0)) return setErr('Isi jumlah (lebih dari 0).')
     if (draft.price.trim() === '' || num(draft.price) < 0) return setErr('Isi harga.')
     const same = draft.item_id ? lines.find((l) => l.item_id === draft.item_id) : undefined
     if (same) {
       // one line per item: the quantity is added to it
-      change(same.key, { qty: String(num(same.qty) + num(draft.qty)) })
+      change(same.key, { qty: String(num(same.qty) + num(draft.qty)), alias: same.alias || draft.alias })
       toast.success(`${draft.code} sudah ada di list: jumlahnya ditambahkan.`)
     } else {
-      setLines((ls) => [...ls, { ...draft, description: draft.description.trim(), unit: draft.unit.trim().toUpperCase(), key: `n${++seq}` }])
+      setLines((ls) => [...ls, { ...draft, description: draft.description.trim(), unit: draft.unit.trim().toUpperCase(), alias: draft.alias.trim(), key: `n${++seq}` }])
     }
     setDraft(blankDraft(tab))
   }
@@ -174,7 +179,9 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     if (!customer) return setErr('Pilih Nama Customer.')
     if (!h.valid_until) return setErr('Isi Tanggal Berlaku.')
     if (lines.length === 0) return setErr('Tambahkan minimal satu barang / jasa / liquid ke list.')
-    const bad = lines.findIndex((l) => (l.type !== 'ITEM' && !l.description.trim()) || !(num(l.qty) > 0) || l.price.trim() === '' || num(l.price) < 0)
+    const loose = lines.findIndex((l) => l.type !== 'ITEM' || !l.item_id)
+    if (loose >= 0) return setErr(`Baris ${loose + 1} (${lines[loose].description}) tidak dari Master Produk: hapus, lalu pilih item-nya dari master.`)
+    const bad = lines.findIndex((l) => !(num(l.qty) > 0) || l.price.trim() === '' || num(l.price) < 0)
     if (bad >= 0) return setErr(`Baris ${bad + 1}: isi uraian, jumlah (lebih dari 0) dan harga.`)
     save.mutate({
       id: sq?.id,
@@ -188,7 +195,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         sender_name: sq?.sender_name ?? null, terms_conditions: terms.trim() || null, rfq_reference: h.rfq_reference.trim() || null,
         customer_email: email.trim() || null, customer_whatsapp: whatsapp.trim() || null,
         lines: lines.map((l) => ({ line_type: l.type, item_id: l.type === 'ITEM' ? l.item_id : null, description: l.description.trim() || null, qty: String(num(l.qty)), unit: l.unit.trim() || null,
-          price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null, section: null })),
+          price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null, alias: l.alias.trim() || null, section: null })),
       },
     }, {
       onSuccess: async (d) => {
@@ -310,7 +317,8 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
                   </div>
                 )
                 : <ItemSearch key={tab} kind={tab} value={draft.description} onType={(text) => setDraft((d) => ({ ...d, description: text }))} onPick={pickItem} />}
-              {!draft.item_id && draft.description.trim() && <div className="mt-0.5 text-[11px] text-muted-foreground">{draft.type === 'TEXT' ? 'Jasa teks · tanpa stok' : 'Nama bebas · item dipilih admin gudang nanti'}</div>}
+              {!draft.item_id && draft.description.trim() && <div className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">Belum dipilih: klik item dari daftar Master Produk</div>}
+              <Input className="mt-1 h-8 text-xs" aria-label="Nama alias" placeholder="Nama alias (opsional): disimpan di master item ini" maxLength={400} value={draft.alias} onChange={(e) => setDraft((d) => ({ ...d, alias: e.target.value }))} />
               {draft.item_id && <SiHint rows={si.data ?? []} line={draft} onUse={(price, unit) => setDraft((d) => ({ ...d, price: String(price), ...(unit ? { unit } : {}) }))} />}
             </div>
             <Input className="text-right tabular-nums" inputMode="decimal" aria-label="Jumlah" placeholder="Qty" value={draft.qty} onChange={(e) => setDraft((d) => ({ ...d, qty: e.target.value }))} />
@@ -335,8 +343,9 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
                         <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground lg:block">{i + 1}</span>
                         <div className="col-span-2 lg:col-span-1">
                           {l.type !== 'ITEM'
-                            ? <Input aria-label="Uraian" maxLength={400} value={l.description} onChange={(e) => change(l.key, { description: e.target.value })} />
+                            ? <div className="pt-1 text-sm"><div className="font-medium">{l.description}</div><div className="text-[11px] text-destructive">Tidak dari Master Produk: hapus baris ini lalu pilih item-nya dari master</div></div>
                             : <div className="pt-1 text-sm"><div className="font-medium">{l.description}</div><div className="text-[11px] text-muted-foreground">{l.code}</div></div>}
+                          {l.type === 'ITEM' && <Input className="mt-1 h-8 text-xs" aria-label="Nama alias baris" placeholder="Nama alias (opsional)" maxLength={400} value={l.alias} onChange={(e) => change(l.key, { alias: e.target.value })} />}
                           {l.item_id && <SiHint rows={si.data ?? []} line={l} onUse={(price, unit) => change(l.key, { price: String(price), ...(unit ? { unit } : {}) })} />}
                           <Input className="mt-1 h-8 text-xs" aria-label="Catatan baris" placeholder="Catatan baris (opsional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />
                         </div>

@@ -14,14 +14,14 @@ import { Textarea } from '@/components/ui/textarea'
 
 interface Customer { id: number; name: string; code: string | null; address: string | null }
 interface Suggestion { id: number; code: string; description: string; unit: string | null }
-interface Line { key: string; item_id: number | null; code: string | null; description: string; qty: string; unit: string; note: string }
+interface Line { key: string; item_id: number | null; code: string | null; description: string; qty: string; unit: string; note: string; alias: string }
 
 let seq = 0
-const emptyLine = (): Line => ({ key: `s${++seq}`, item_id: null, code: null, description: '', qty: '', unit: '', note: '' })
+const emptyLine = (): Line => ({ key: `s${++seq}`, item_id: null, code: null, description: '', qty: '', unit: '', note: '', alias: '' })
 const UNITS = ['PCS', 'UNIT', 'SET', 'BOX', 'PACK', 'ROLL', 'LEMBAR', 'BOTOL', 'KALENG', 'METER', 'LITER', 'KG', 'PASANG', 'LUSIN']
 const num = (v: string) => Number(v.trim().replace(',', '.'))
 
-/** The item name typed freely; items of the master that look alike are offered (optional). */
+/** The item: always one of the Product Master (decided 2026-12-21); what is typed searches it. */
 function NameInput({ token, session, line, onType, onPick }: { token: string; session: string; line: Line; onType: (v: string) => void; onPick: (s: Suggestion) => void }) {
   const [open, setOpen] = useState(false)
   const search = open && !line.item_id ? line.description.trim() : ''
@@ -34,12 +34,13 @@ function NameInput({ token, session, line, onType, onPick }: { token: string; se
   const found = search.length >= 2 ? data ?? [] : []
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
-      <Input data-name aria-label={`Item name ${line.key}`} placeholder="e.g. thick notebook, blue cover" maxLength={400} value={line.description}
+      <Input data-name aria-label={`Item name ${line.key}`} placeholder="Search the Product Master: code, name, alias…" maxLength={400} value={line.description}
         onFocus={() => setOpen(true)} onChange={(e) => { onType(e.target.value); setOpen(true) }} />
-      {line.item_id ? <div className="mt-0.5 text-[11px] text-emerald-700">{line.code} · from the Product Master</div> : null}
+      {line.item_id ? <div className="mt-0.5 text-[11px] text-emerald-700">{line.code} · from the Product Master</div>
+        : line.description.trim() ? <div className="mt-0.5 text-[11px] text-amber-700">Not picked yet: click an item of the Product Master</div> : null}
       {open && !line.item_id && found.length > 0 && (
         <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-md border bg-card text-sm shadow-md">
-          <li className="px-3 py-1.5 text-[11px] text-muted-foreground">Maybe one of these (optional): otherwise the warehouse matches it</li>
+          <li className="px-3 py-1.5 text-[11px] text-muted-foreground">From the Product Master</li>
           {found.map((s) => <li key={s.id}><button type="button" className="block w-full px-3 py-2 text-left hover:bg-muted" onClick={() => { onPick(s); setOpen(false) }}><span className="text-[13px] text-muted-foreground">{s.code}</span> {s.description}</button></li>)}
         </ul>
       )}
@@ -83,12 +84,14 @@ export function PublicSoForm({ token, session, me, onSignOut, onExpired }: { tok
     if (!customer) return invalidTo(setErr, 'Select the customer.')
     if (filled.length === 0) return invalidTo(setErr, 'Fill in at least one item.')
     if (!method) return invalidTo(setErr, 'Choose how the goods reach the customer (delivered by us, picked up, or parcel).')
-    const bad = filled.findIndex((l) => !l.description.trim() || !(num(l.qty) > 0))
-    if (bad >= 0) return invalidTo(setErr, `Item ${bad + 1}: fill in the item name and quantity (more than 0).`)
+    const loose = filled.findIndex((l) => !l.item_id)
+    if (loose >= 0) return invalidTo(setErr, `Item ${loose + 1}${filled[loose].description.trim() ? ` (${filled[loose].description.trim()})` : ''}: pick it from the Product Master.`)
+    const bad = filled.findIndex((l) => !(num(l.qty) > 0))
+    if (bad >= 0) return invalidTo(setErr, `Item ${bad + 1}: fill in the quantity (more than 0).`)
     send.mutate({
       session, website, customer_id: customer.id, customer_po: h.customer_po.trim() || null, delivery_date: h.delivery_date || null,
       delivery_address: h.delivery_address.trim() || null, notes: h.notes.trim() || null, delivery_method: method, delivery_note: methodNote.trim() || null,
-      lines: filled.map((l) => ({ item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, note: l.note.trim() || null })),
+      lines: filled.map((l) => ({ item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, note: l.note.trim() || null, alias: l.alias.trim() || null })),
     }, {
       onSuccess: (d) => setSent(d.number),
       onError: (e) => (isAxiosError(e) && e.response?.status === 419 ? onExpired() : setErr(apiErrorMessage(e))),
@@ -158,6 +161,7 @@ export function PublicSoForm({ token, session, me, onSignOut, onExpired }: { tok
               <div className="col-span-3 sm:col-span-1">
                 <NameInput token={token} session={session} line={l} onType={(v) => change(l.key, { description: v, ...(l.item_id ? { item_id: null, code: null } : {}) })}
                   onPick={(s) => change(l.key, { item_id: s.id, code: s.code, description: s.description, unit: s.unit ?? l.unit })} />
+                <Input className="mt-1 h-8 text-xs" aria-label={`Alias ${i + 1}`} placeholder="Alias name (optional)" maxLength={400} value={l.alias} onChange={(e) => change(l.key, { alias: e.target.value })} />
               </div>
               <Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${i + 1}`} placeholder="Qty" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} />
               <Input list="pso-units" aria-label={`Unit ${i + 1}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />

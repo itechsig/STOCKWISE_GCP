@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Customer;
 use App\Models\Item;
+use App\Models\ItemAlias;
 use App\Models\ItemRequest;
 use App\Models\ItemRequestFulfillment;
 use App\Models\ItemRequestLine;
@@ -130,10 +131,12 @@ class SalesOrderService
     public function create(User $user, array $data, bool $fromSi = false): SalesOrder
     {
         [$head, $lines] = $this->values($data, $fromSi);
+        $aliases = ItemAlias::fromLines($data['lines'] ?? []);
 
-        return DB::transaction(function () use ($user, $head, $lines, $fromSi) {
+        return DB::transaction(function () use ($user, $head, $lines, $fromSi, $aliases) {
             $order = SalesOrder::create($head + ($fromSi ? ['price_from_si' => true] : []) + ['number' => $this->numbers->nextShort('SO'), 'status' => 'DRAFT', 'created_by' => $user->id, 'responsible_id' => $user->id]);
             $order->lines()->createMany($lines);
+            $aliases($user->id, $order->number);
             $this->logStep($order, 'CREATED', $user, null, 'DRAFT', null);
 
             return $order->refresh();
@@ -143,13 +146,15 @@ class SalesOrderService
     public function update(SalesOrder $order, User $user, array $data): SalesOrder
     {
         [$head, $lines] = $this->values($data, (bool) $order->price_from_si);
+        $aliases = ItemAlias::fromLines($data['lines'] ?? []);
 
-        return DB::transaction(function () use ($order, $user, $head, $lines) {
+        return DB::transaction(function () use ($order, $user, $head, $lines, $aliases) {
             $order = $this->locked($order, ['DRAFT'], 'Hanya SO draft yang bisa diubah.');
             $before = $order->total;
             $order->update($head);
             $order->lines()->delete();
             $order->lines()->createMany($lines);
+            $aliases($user->id, $order->number);
             $this->logStep($order, 'UPDATED', $user, null, null, (float) $before !== (float) $order->total ? 'Total '.$this->rp($before).' → '.$this->rp($order->total) : null);
 
             return $order->refresh();
@@ -520,25 +525,11 @@ class SalesOrderService
         $given = $data['lines'] ?? [];
         ksort($given);
         foreach (array_values($given) as $i => $l) {
-            // typed freely: the name, the quantity and the unit as said; admin gudang matches it to the master later
+            // the name comes from the Product Master (decided 2026-12-21): a line typed freely is refused; older orders
+            // keep theirs (admin gudang still matches those when verifying)
             if (empty($l['item_id'])) {
-                if (! self::freeLinesReady()) {
-                    throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Barang baris '.($i + 1).': pilih dari Master Produk (barang ketik bebas belum aktif).']);
-                }
-                $name = $this->text($l['description'] ?? null, 400);
-                if ($name === null) {
-                    throw ValidationException::withMessages(["lines.{$i}.description" => 'Isi nama barang baris '.($i + 1).'.']);
-                }
-                $qty = MrpQty::positive($l['qty'] ?? null, "lines.{$i}.qty", MrpQty::SCALE, "Jumlah {$name}");
-                $unit = $this->text($l['unit'] ?? null, 20) ?? $prices?->get(SalesPrices::key(null, $name))['unit'] ?? null;
-                $hit = $prices ? $this->prices->price($prices, null, $name, $unit) : null;
-                $total = $hit ? $this->lineTotal($qty, $hit['price'], $hit['discount_pct']) : '0';
-                $subtotal = bcadd($subtotal, $total, 2);
-                $lines["free-{$i}"] = ($hit ?? []) + ['item_id' => null, 'item_code' => null, 'description' => $name, 'qty' => $qty, 'unit' => $unit ? mb_strtoupper($unit) : null,
-                    'unit_ratio' => 1, 'base_qty' => MrpQty::floor2($qty), 'base_unit' => $unit ? mb_strtoupper($unit) : null,
-                    'price' => 0, 'discount_pct' => 0, 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i];
-
-                continue;
+                $typed = $this->text($l['description'] ?? null, 400);
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Baris '.($i + 1).($typed ? " ({$typed})" : '').': pilih barang dari Master Produk.']);
             }
             $item = $items->get((int) ($l['item_id'] ?? 0));
             if (! $item || ! $item->is_active) {

@@ -382,6 +382,7 @@ class SalesQuotationController extends Controller
             'lines.*.price' => ['required'],
             'lines.*.discount_pct' => ['nullable'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
+            'lines.*.alias' => ['nullable', 'string', 'max:400'], // optional: another name of the item, kept in its master
         ], ['customer_id.required' => 'Pilih pelanggan.', 'valid_until.required' => 'Isi masa berlaku quotation.', 'lines.required' => 'Tambahkan minimal satu baris.', 'lines.*.price.required' => 'Isi harga tiap baris.']);
     }
 

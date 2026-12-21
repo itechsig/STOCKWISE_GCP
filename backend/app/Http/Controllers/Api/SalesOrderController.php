@@ -285,6 +285,7 @@ class SalesOrderController extends Controller
             'lines.*.price' => ['nullable'],
             'lines.*.discount_pct' => ['nullable'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
+            'lines.*.alias' => ['nullable', 'string', 'max:400'], // optional: another name of the item, kept in its master
         ], ['customer_id.required' => 'Pilih pelanggan.', 'lines.required' => 'Tambahkan minimal satu barang.']);
     }
 

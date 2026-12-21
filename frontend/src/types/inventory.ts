@@ -150,4 +150,4 @@ export interface CategoryNode {
 }
 
 /** One more name an item goes by. */
-export interface ItemName { id: number; kind: 'TEKNIS' | 'VENDOR' | 'GUDANG'; name: string; vendor_id: number | null; vendor: string | null }
+export interface ItemName { id: number; kind: 'TEKNIS' | 'VENDOR' | 'GUDANG' | 'SALES'; name: string; vendor_id: number | null; vendor: string | null }

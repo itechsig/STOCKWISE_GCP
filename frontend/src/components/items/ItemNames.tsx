@@ -12,6 +12,7 @@ export const NAME_KINDS: { kind: NameKind; label: string; hint: string; placehol
   { kind: 'TEKNIS', label: 'Technical name', hint: 'As the technicians or the datasheet call it', placeholder: 'e.g. Deep Groove Ball Bearing 6204 ZZ' },
   { kind: 'VENDOR', label: 'Vendor name', hint: 'As a vendor writes it on the quotation or invoice', placeholder: 'e.g. NSK 6204DDU' },
   { kind: 'GUDANG', label: 'Warehouse name', hint: 'As the warehouse admin calls it every day', placeholder: 'e.g. Laher dinamo' },
+  { kind: 'SALES', label: 'Sales name', hint: 'As Sales or the customer calls it (also added from a Sales Quotation / Sales Order line)', placeholder: 'e.g. Tabung oksigen 6 m3' },
 ]
 export const kindLabel = (k: NameKind) => NAME_KINDS.find((x) => x.kind === k)?.label ?? k
 
@@ -58,7 +59,7 @@ export function ItemNamesEditor({ rows, onChange }: { rows: NameRow[]; onChange:
 /** The names in a list: the kind as a small label. */
 export function ItemNamesCell({ names }: { names?: ItemName[] }) {
   if (!names?.length) return <span className="text-muted-foreground">—</span>
-  const short: Record<NameKind, string> = { TEKNIS: 'Tech', VENDOR: 'Vendor', GUDANG: 'Whse' }
+  const short: Record<NameKind, string> = { TEKNIS: 'Tech', VENDOR: 'Vendor', GUDANG: 'Whse', SALES: 'Sales' }
   return (
     <ul className="space-y-0.5 text-xs">
       {names.map((n) => <li key={n.id} className="whitespace-nowrap"><span className="mr-1 rounded bg-muted px-1 text-[10.5px] text-muted-foreground" title={`${kindLabel(n.kind)}${n.vendor ? ` · ${n.vendor}` : ''}`}>{short[n.kind]}</span>{n.name}</li>)}
