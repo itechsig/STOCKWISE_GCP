@@ -296,9 +296,14 @@ class PiDirectorPickTest extends TestCase
         $this->approvedPi([[$one, $a, 1000], [$two, $b, 2500]]);
         $lines = $this->approvedPpb('PPB/PI/020', [[$one, 2], [$two, 3]]);
         $site = \App\Models\Site::query()->value('id') ?? \App\Models\Site::factory()->create()->id;
+        $bare = Vendor::factory()->create(['is_active' => true]);
+        $gone = Vendor::factory()->create(['is_active' => false]);
         $this->actingAsRole('purchasing');
         $of = collect($this->getJson('/api/po-suppliers')->assertOk()->assertJsonPath('meta.ship_to_ready', true)->json('data'))->keyBy('id');
         $this->assertSame([1, 1, 'Jl. Lama 1'], [$of[$a->id]['items'], $of[$a->id]['waiting'], $of[$a->id]['address']]);
+        // every active vendor of the master is a supplier, also one without a PI yet (nothing to order from it)
+        $this->assertSame([0, 0], [$of[$bare->id]['items'] ?? null, $of[$bare->id]['waiting'] ?? null]);
+        $this->assertArrayNotHasKey($gone->id, $of->all());
         $this->getJson("/api/po-suppliers/{$a->id}/items")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.code', 'SHP.1')->assertJsonPath('data.0.price', 1000);
 
         // an item of another supplier is refused, from a Purchase Request or directly

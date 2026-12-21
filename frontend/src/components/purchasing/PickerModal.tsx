@@ -21,11 +21,14 @@ export interface PickRow {
  * A popup list with a box per row: search (flexible, best match first), tick one, several or all shown, apply. What
  * was picked before comes ticked; untick it to take it out.
  */
-export function PickerModal({ title, description, rows, selected, initialSearch = '', placeholder, applyLabel, empty, offTitle, footerExtra, onApply, onClose }: {
+export function PickerModal({ title, description, rows, selected, value, onChange, initialSearch = '', placeholder, applyLabel, empty, offTitle, footerExtra, onApply, onClose }: {
   title: string
   description?: string
   rows: PickRow[]
   selected: string[]
+  /** the ticks kept by the caller instead (it may answer a tick, e.g. with a popup of the row's items) */
+  value?: string[]
+  onChange?: (keys: string[]) => void
   initialSearch?: string
   placeholder: string
   applyLabel: (n: number) => string
@@ -36,7 +39,9 @@ export function PickerModal({ title, description, rows, selected, initialSearch 
   onClose: () => void
 }) {
   const [q, setQ] = useState(initialSearch)
-  const [on, setOn] = useState<Set<string>>(new Set(selected))
+  const [own, setOwn] = useState<Set<string>>(new Set(selected))
+  const on = value ? new Set(value) : own
+  const setOn = (f: (s: Set<string>) => Set<string>) => { const n = f(on); if (onChange) onChange([...n]); else setOwn(n) }
   const ranked = useMemo(() => rows.map((r, i) => ({ r, i, s: smartScore(r.text, q) })).filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r), [rows, q])
   const ok = ranked.filter((r) => !r.disabled)

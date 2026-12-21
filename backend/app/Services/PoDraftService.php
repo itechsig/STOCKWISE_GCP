@@ -113,23 +113,25 @@ class PoDraftService
     }
 
     /**
-     * The suppliers a PO can be made for: those the Direktur picked in the Purchase Information, with how many of their
-     * items there are and how many wait in approved Purchase Requests.
+     * The suppliers a PO can be made for: every active vendor of the Vendor master (decided 2026-12-21), with how many
+     * items the Direktur picked it for in the Purchase Information (0: nothing to order from it until a PI is approved)
+     * and how many wait in approved Purchase Requests.
      *
      * @return list<array{id:int, name:string, code:?string, address:?string, phone:?string, email:?string, items:int, waiting:int}>
      */
     public static function suppliers(): array
     {
-        if (! SchemaCache::hasColumn('vendor_prices', 'is_preferred')) {
-            return [];
+        $items = collect();
+        $of = collect();
+        if (SchemaCache::hasColumn('vendor_prices', 'is_preferred')) {
+            $items = self::offersQuery()->get(['item_id', 'vendor_id'])->unique('item_id')->countBy('vendor_id');
+            $waiting = self::waiting()->whereNotNull('item_id')->pluck('item_id');
+            $offers = self::piOffers($waiting);
+            $of = $waiting->map(fn ($id) => isset($offers[$id]) ? (int) $offers[$id]->vendor_id : null)->filter()->countBy();
         }
-        $items = self::offersQuery()->get(['item_id', 'vendor_id'])->unique('item_id')->countBy('vendor_id');
-        $waiting = self::waiting()->whereNotNull('item_id')->pluck('item_id');
-        $offers = self::piOffers($waiting);
-        $of = $waiting->map(fn ($id) => isset($offers[$id]) ? (int) $offers[$id]->vendor_id : null)->filter()->countBy();
 
-        return Vendor::whereIn('id', $items->keys())->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'address', 'phone', 'email'])
-            ->map(fn (Vendor $v) => $v->only('id', 'name', 'code', 'address', 'phone', 'email') + ['items' => (int) $items[$v->id], 'waiting' => (int) ($of[$v->id] ?? 0)])->all();
+        return Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'address', 'phone', 'email'])
+            ->map(fn (Vendor $v) => $v->only('id', 'name', 'code', 'address', 'phone', 'email') + ['items' => (int) ($items[$v->id] ?? 0), 'waiting' => (int) ($of[$v->id] ?? 0)])->all();
     }
 
     /**

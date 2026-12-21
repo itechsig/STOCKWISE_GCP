@@ -65,9 +65,10 @@ export function PoHeadFields({ head }: { head: PoHeadState }) {
         <div className="space-y-1">
           <Label htmlFor="po-supplier">Supplier *</Label>
           <SearchSelect id="po-supplier" aria-label="Supplier" value={head.vendorId ? String(head.vendorId) : ''} placeholder={head.isLoading ? 'Loading…' : 'Pick the supplier'}
-            options={head.suppliers.map((s) => ({ value: String(s.id), label: `${s.name}${s.waiting ? ` · ${s.waiting} requested` : ''}` }))}
+            options={head.suppliers.map((s) => ({ value: String(s.id), label: `${s.name}${s.waiting ? ` · ${s.waiting} requested` : ''}${s.items ? '' : ' · no PI yet'}` }))}
             onChange={(v) => head.pickSupplier(v ? Number(v) : null)} />
-          {!head.isLoading && head.suppliers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No supplier yet: the Director picks one per item in the Purchase Information first.</p>}
+          {head.supplier && !head.supplier.items && <p className="text-xs text-amber-700 dark:text-amber-300">{head.supplier.name} has no item in the Purchase Information yet: create a PI first, the Director picks and approves it.</p>}
+          {!head.isLoading && head.suppliers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No active vendor in Master Data › Vendor yet.</p>}
           {supplier && (supplier.phone || supplier.email) && <p className="text-xs text-muted-foreground">{[supplier.phone, supplier.email].filter(Boolean).join(' · ')}</p>}
         </div>
         <div className="space-y-1">

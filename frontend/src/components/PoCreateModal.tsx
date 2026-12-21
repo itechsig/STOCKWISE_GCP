@@ -106,6 +106,10 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
   const [prs, setPrs] = useState<string[]>([])
   const [dropped, setDropped] = useState<Set<number>>(new Set())
   const [picking, setPicking] = useState<string | null>(null)
+  // while the popup is open: the Purchase Requests ticked in it, with the items chosen of each
+  const [sel, setSel] = useState<Map<string, Set<number>>>(new Map())
+  // the popup of one Purchase Request's items; `fresh` = just ticked, so closing it unticks the request
+  const [itemsOf, setItemsOf] = useState<{ no: string; fresh: boolean } | null>(null)
   const [piFor, setPiFor] = useState<PoDraftLine[] | null>(null)
   const [qty, setQty] = useState<Record<number, string>>({})
   const [err, setErr] = useState<string | null>(null)
@@ -146,7 +150,10 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
       sub: <span className="line-clamp-2">{ls.map((l) => `${l.description} (${fmtQty(l.qty)} ${l.unit ?? ''})${l.pi ? '' : ' · no PI'}`).join(', ')}</span>,
       right: (
         <span className="flex flex-col items-end gap-0.5">
-          <span>{ls.length} item{ls.length > 1 ? 's' : ''}</span>
+          {sel.has(no)
+            ? <button type="button" className="font-medium text-primary hover:underline" aria-label={`Choose items of ${no}`}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setItemsOf({ no, fresh: false }) }}>{sel.get(no)!.size} of {ls.length} item{ls.length > 1 ? 's' : ''} · choose</button>
+            : <span>{ls.length} item{ls.length > 1 ? 's' : ''}</span>}
           {ready > 0 ? <span className="text-emerald-700 dark:text-emerald-400">{ready} ready{head.vendorId ? ' for this supplier' : ''}</span> : null}
           {ls.length - priced > 0 && <span className="text-amber-700 dark:text-amber-400">{ls.length - priced} no PI yet</span>}
         </span>
@@ -154,20 +161,54 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
       text: [no, ls[0].ppb?.peminta, ls[0].ppb?.divisi, ...ls.map((l) => `${l.item_code ?? ''} ${l.description}`)].join(' '),
     }
   })
-  const applyPrs = (nos: string[]) => {
+  /** the requests used, with the items left out of them (by default: those left out before, of the requests kept) */
+  const applyPrs = (nos: string[], out?: Set<number>) => {
     const gone = prs.filter((no) => !nos.includes(no))
+    const left = out ?? new Set([...dropped].filter((id) => !gone.some((no) => (byPr.get(no) ?? []).some((l) => l.id === id))))
     setPrs(nos)
-    if (gone.length) setDropped((d) => new Set([...d].filter((id) => !gone.some((no) => (byPr.get(no) ?? []).some((l) => l.id === id)))))
+    setDropped(left)
     // no supplier yet: the one most of these items are priced for
     if (!head.vendorId) {
       const count = new Map<number, number>()
-      for (const l of waiting) if (nos.includes(prKey(l)) && l.pi) count.set(l.pi.vendor_id, (count.get(l.pi.vendor_id) ?? 0) + 1)
+      for (const l of waiting) if (nos.includes(prKey(l)) && !left.has(l.id) && l.pi) count.set(l.pi.vendor_id, (count.get(l.pi.vendor_id) ?? 0) + 1)
       const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0]
       if (top && head.suppliers.some((s) => s.id === top[0])) head.pickSupplier(top[0])
     }
     setPicking(null)
   }
   const removePr = (no: string) => applyPrs(prs.filter((x) => x !== no))
+
+  const idsOf = (no: string) => (byPr.get(no) ?? []).map((l) => l.id)
+  /** the popup opens with what is in the PO now */
+  const openPicker = (typed: string) => {
+    setSel(new Map(prs.map((no) => [no, new Set(idsOf(no).filter((id) => !dropped.has(id)))])))
+    setPicking(typed)
+  }
+  /** a request ticked: all its items, and the popup of its items to choose from; untick: it goes */
+  const tickPrs = (keys: string[]) => {
+    const added = keys.filter((k) => !sel.has(k))
+    const next = new Map([...sel].filter(([k]) => keys.includes(k)))
+    for (const k of added) next.set(k, new Set(idsOf(k)))
+    setSel(next)
+    if (added.length === 1) setItemsOf({ no: added[0], fresh: true })
+  }
+  const chooseItems = (no: string, ids: number[]) => {
+    setSel((m) => { const n = new Map(m); if (ids.length) n.set(no, new Set(ids)); else n.delete(no); return n })
+    setItemsOf(null)
+  }
+  const closeItems = () => {
+    if (itemsOf?.fresh) setSel((m) => { const n = new Map(m); n.delete(itemsOf.no); return n })
+    setItemsOf(null)
+  }
+  const applyPicked = (nos: string[]) => applyPrs(nos, new Set(nos.flatMap((no) => idsOf(no).filter((id) => !sel.get(no)?.has(id)))))
+  const itemRows: PickRow[] = itemsOf ? (byPr.get(itemsOf.no) ?? []).map((l) => ({
+    key: String(l.id), text: `${l.item_code ?? ''} ${l.description}`,
+    title: <><span className="font-medium">{l.description}</span>{l.item_code && <span className="text-xs text-muted-foreground"> · {l.item_code}</span>}</>,
+    sub: <>{fmtQty(l.qty)} {l.unit ?? ''}</>,
+    right: l.pi
+      ? <span className="flex flex-col items-end"><span>{l.pi.vendor_name ?? `Vendor #${l.pi.vendor_id}`}</span><span>{rupiah(l.pi.unit_price)} · 1 {l.pi.po_unit ?? l.unit}</span></span>
+      : <span className="text-amber-700 dark:text-amber-400">no PI yet</span>,
+  })) : []
 
   // in the PO's unit: the PI's (a PCS request sold per KG is ordered in KG, and how much is typed)
   const qtyOf = (l: PoDraftLine) => qty[l.id] ?? (l.pi!.po_qty == null ? '' : String(l.pi!.po_qty))
@@ -197,12 +238,18 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
   const piItems = (ls: PoDraftLine[]) => ls.filter((l) => l.item_id != null)
   const picker = (
     <>
-      <PickerField placeholder={isLoading ? 'Loading…' : prs.length ? 'Add or remove Purchase Requests…' : 'Click or type to pick approved Purchase Requests…'} disabled={isLoading} onOpen={setPicking} />
+      <PickerField placeholder={isLoading ? 'Loading…' : prs.length ? 'Add or remove Purchase Requests…' : 'Click or type to pick approved Purchase Requests…'} disabled={isLoading} onOpen={openPicker} />
       {picking !== null && (
-        <PickerModal title="Pick Purchase Requests" description="Approved and waiting to be ordered. Every item of the ones ticked comes in; delete an item from the PO and it stays waiting in its Purchase Request."
-          rows={prRows} selected={prs} initialSearch={picking} placeholder="Search number, item, requester, division"
+        <PickerModal title="Pick Purchase Requests" description="Approved and waiting to be ordered. Tick one to choose its items, then tick another to add its items too. An item left out stays waiting in its Purchase Request."
+          rows={prRows} selected={prs} value={[...sel.keys()]} onChange={tickPrs} initialSearch={picking} placeholder="Search number, item, requester, division"
           empty="No approved Purchase Request is waiting." applyLabel={(n) => (n ? `Use ${n} Purchase Request${n > 1 ? 's' : ''}` : 'Use none')}
-          onApply={applyPrs} onClose={() => setPicking(null)} />
+          onApply={applyPicked} onClose={() => setPicking(null)} />
+      )}
+      {picking !== null && itemsOf && (
+        <PickerModal key={itemsOf.no} title={`Items of ${itemsOf.no}`} description="Tick the items for this PO. The ones not ticked stay waiting in the Purchase Request."
+          rows={itemRows} selected={[...(sel.get(itemsOf.no) ?? [])].map(String)} placeholder="Search code, name"
+          empty="No item waiting in this Purchase Request." applyLabel={(n) => (n ? `Use ${n} item${n > 1 ? 's' : ''}` : 'Use none')}
+          onApply={(keys) => chooseItems(itemsOf.no, keys.map(Number))} onClose={closeItems} />
       )}
     </>
   )

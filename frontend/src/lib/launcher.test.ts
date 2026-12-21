@@ -21,7 +21,7 @@ describe('the menu bar of an app, in the order of the work', () => {
     expect(bar(['ppb.view', 'ppb.create', 'po.view', 'po.create', 'purchase_return.view', 'rfq.view', 'master.vendor.view'], 'purchase')).toEqual([
       ['Orders', ['Orders', 'Purchase Order', 'Return']],
       ['Purchase Information', ['Draft Purchase Information', 'Purchase Information']],
-      ['Vendor', []],
+      ['Master Data', ['Vendor', 'Customers']],
     ])
   })
 

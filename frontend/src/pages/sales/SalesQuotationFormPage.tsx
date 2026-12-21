@@ -7,8 +7,7 @@ import { toast } from '@/lib/notify'
 import { useAuth } from '@/auth/AuthContext'
 import type { Customer, SalesPrefill } from '@/features/salesOrders/api'
 import { SQ_STATUS, uploadSqFiles, useSaveSq, useSiReference, useSq, useSqFormOptions, type SiRow, type SqDetail } from '@/features/salesQuotations/api'
-import { AddressField, customerAddresses, useCustomerAddresses } from '@/components/sales/CustomerLocations'
-import { DeliveryMethodSelect, type DeliveryMethod } from '@/components/sales/DeliveryMethod'
+import { customerAddresses, useCustomerAddresses } from '@/components/sales/CustomerLocations'
 import { useItemLookup, type ItemLookupResult } from '@/features/inventory/api'
 import { CustomerPicker, UnitSelect } from './SalesOrderFormPage'
 import { rupiah } from './SalesOrderDetailPage'
@@ -100,23 +99,22 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const navigate = useNavigate()
   const save = useSaveSq()
   const qc = useQueryClient()
-  const { user, hasPermission } = useAuth()
+  const { hasPermission } = useAuth()
   const [customer, setCustomer] = useState<Customer | null>(sq?.customer ?? from?.customer ?? null)
   const opts = useSqFormOptions(customer?.id ?? null)
   const [h, setH] = useState({
     quotation_date: sq?.quotation_date ?? ymd(new Date()), valid_until: sq?.valid_until ?? inDays(14),
     business_unit: sq?.business_unit ?? 'Surya Inti Gas', contact_person: sq?.contact_person ?? '', billing_address: sq?.billing_address ?? from?.customer.address ?? '',
-    sender_name: sq?.sender_name ?? (sq ? '' : user?.name ?? ''), terms_conditions: sq?.terms_conditions ?? '', rfq_reference: sq?.rfq_reference ?? '',
-    delivery_address: sq?.delivery_address ?? from?.delivery_address ?? '', delivery_note: sq?.delivery_note ?? from?.delivery_note ?? '', notes: sq?.notes ?? '', ppn_rate: String(sq?.ppn_rate ?? 11),
+    terms_conditions: sq?.terms_conditions ?? '', rfq_reference: sq?.rfq_reference ?? '',
+    notes: sq?.notes ?? '', ppn_rate: String(sq?.ppn_rate ?? 11),
   })
   const addresses = useCustomerAddresses(customer)
   /** another customer: its main address; an address typed by hand stays, one of the customer before does not */
   const pickCustomer = (c: Customer | null) => {
-    const before = addresses.map((a) => a.address)
     const main = c ? customerAddresses(c)[0]?.address ?? '' : ''
     setCustomer(c)
     setSendTo({ email: null, whatsapp: null })
-    setH((x) => ({ ...x, billing_address: main, delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? main : x.delivery_address }))
+    setH((x) => ({ ...x, billing_address: main }))
   }
   // filled once from the last terms used, while the user has not typed any
   const [termsTouched, setTermsTouched] = useState(!!sq)
@@ -126,7 +124,6 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const known = customer && !opts.isPlaceholderData ? opts.data?.send_to : undefined
   const email = sendTo.email ?? known?.email ?? ''
   const whatsapp = sendTo.whatsapp ?? known?.whatsapp ?? ''
-  const [method, setMethod] = useState<DeliveryMethod | ''>(sq?.delivery_method ?? from?.delivery_method ?? '')
   const [lines, setLines] = useState<Line[]>(() => (from && !sq ? from.lines.map((l): Line => ({
     key: `n${++seq}`, type: l.item_id ? 'ITEM' : 'FREE', kind: l.item_id ? 'BARANG' : 'FREE', item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit,
     qty: l.qty, price: '', discount: '', note: l.note ?? '',
@@ -185,9 +182,10 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         customer_id: customer.id, quotation_date: h.quotation_date, valid_until: h.valid_until,
         // older quotations keep the terms they had; new ones write them in Terms & Condition
         payment_terms: sq?.payment_terms ?? null, delivery_terms: sq?.delivery_terms ?? null,
-        delivery_address: h.delivery_address.trim() || null, delivery_method: method || null, delivery_note: h.delivery_note.trim() || null, ppn_rate: Number(h.ppn_rate), notes: h.notes.trim() || null,
+        // where and how it is shipped, and who sends it, belong to the Sales Order: older quotations keep what they had
+        delivery_address: sq?.delivery_address ?? null, delivery_method: sq?.delivery_method ?? null, delivery_note: sq?.delivery_note ?? null, ppn_rate: Number(h.ppn_rate), notes: h.notes.trim() || null,
         business_unit: h.business_unit, contact_person: h.contact_person.trim() || null, billing_address: h.billing_address.trim() || null,
-        sender_name: h.sender_name.trim() || null, terms_conditions: terms.trim() || null, rfq_reference: h.rfq_reference.trim() || null,
+        sender_name: sq?.sender_name ?? null, terms_conditions: terms.trim() || null, rfq_reference: h.rfq_reference.trim() || null,
         customer_email: email.trim() || null, customer_whatsapp: whatsapp.trim() || null,
         lines: lines.map((l) => ({ line_type: l.type, item_id: l.type === 'ITEM' ? l.item_id : null, description: l.description.trim() || null, qty: String(num(l.qty)), unit: l.unit.trim() || null,
           price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null, section: null })),
@@ -225,7 +223,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
       <BackLink to={sq ? `/sales-quotations/${sq.id}` : '/sales-quotations'} label={sq ? sq.label : 'Sales Quotations'} />
       <PageHeader title="Sales Quotation" subtitle={sq ? `Edit ${sq.label}` : 'New Data'} />
       {from && !sq && <Card className="border-sky-300 bg-sky-50/60 p-3 text-sm dark:bg-sky-950/30">Dari Sales Order: item di bawah belum punya harga di Sales Information. Isi harganya; setelah Direktur dan customer setuju, harga terisi otomatis di Sales Order.</Card>}
-      {!formReady && <Card className="border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/30">Business Unit, Contact Person, Pengirim, Terms &amp; Condition, dan Referensi RFQ belum disimpan sampai migrasi database dijalankan.</Card>}
+      {!formReady && <Card className="border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/30">Business Unit, Contact Person, Terms &amp; Condition, dan Referensi RFQ belum disimpan sampai migrasi database dijalankan.</Card>}
       {sq?.revision_reason && <Card className="border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/30">Revisi {sq.revision}: {sq.revision_reason}</Card>}
       {sq?.decision?.value === 'REVISION' && sq.decision.note && <Card className="border-orange-300 bg-orange-50/60 p-3 text-sm dark:bg-orange-950/30">Permintaan Direktur: {sq.decision.note}</Card>}
 
@@ -265,7 +263,6 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
           {opts.data?.billing_ready === false && <p className="text-xs text-amber-700">Belum bisa diisi sampai migrasi database dijalankan.</p>}
           {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground">Customer ini belum punya alamat. Tambahkan di Master Data › Customers.</p>}
         </div>
-        <div className="space-y-1.5"><Label htmlFor="sq-sender">Pengirim</Label><Input id="sq-sender" maxLength={150} value={h.sender_name} onChange={set('sender_name')} /></div>
         <div className="space-y-1.5 md:col-span-2"><Label htmlFor="sq-terms">Terms &amp; Condition</Label>
           <Textarea id="sq-terms" rows={4} maxLength={5000} placeholder="Syarat pembayaran, pengiriman, garansi…" value={terms} onChange={(e) => { setTermsTouched(true); setH((x) => ({ ...x, terms_conditions: e.target.value })) }} />
           {sq && (sq.payment_terms || sq.delivery_terms) && <p className="text-xs text-muted-foreground">Tercatat sebelumnya: {[sq.payment_terms && `pembayaran ${sq.payment_terms}`, sq.delivery_terms && `pengiriman ${sq.delivery_terms}`].filter(Boolean).join(' · ')}</p>}
@@ -285,10 +282,6 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         </div>
         <div className="space-y-1.5"><Label htmlFor="sq-rfq">Referensi RFQ</Label><Input id="sq-rfq" maxLength={100} value={h.rfq_reference} onChange={set('rfq_reference')} /></div>
         <div className="space-y-1.5"><Label htmlFor="sq-notes">Catatan</Label><Textarea id="sq-notes" rows={2} maxLength={2000} value={h.notes} onChange={set('notes')} /></div>
-        <div className="space-y-1.5 md:col-span-2"><Label htmlFor="sq-addr">Alamat kirim</Label>
-          <AddressField key={customer?.id ?? 0} id="sq-addr" addresses={addresses} value={h.delivery_address} onChange={(a) => setH((x) => ({ ...x, delivery_address: a }))} text={{ placeholder: 'Pilih Alamat Kirim', other: 'Alamat lain (ketik sendiri)…', back: 'Pilih dari daftar' }} /></div>
-        <div className="space-y-1.5 md:col-span-2"><Label>Pengiriman</Label>
-          <DeliveryMethodSelect value={method} note={h.delivery_note} onChange={setMethod} onNote={(n) => setH((x) => ({ ...x, delivery_note: n }))} /></div>
         {siTerms.length > 0 && (
           <div className="space-y-1 rounded-md border border-sky-200 bg-sky-50/60 p-3 text-xs md:col-span-2 dark:border-sky-900 dark:bg-sky-950/30">
             <div className="font-medium text-sky-800 dark:text-sky-200">Sales Information untuk {customer?.name} (referensi saja)</div>

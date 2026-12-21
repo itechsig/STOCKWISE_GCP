@@ -55,29 +55,33 @@ const LAUNCHER: LauncherDef[] = [
   },
   { key: 'approvals', category: 'daily', label: 'Approvals', icon: ShieldCheck, color: 'from-rose-500 to-red-600', description: 'Persetujuan manager, direktur dan serah terima', targets: ['Approval'] },
   {
-    key: 'purchase', category: 'ops', label: 'Purchase', icon: ShoppingCart, color: 'from-fuchsia-500 to-pink-600', description: 'Purchase Order, Purchase Information, Return, Vendor',
-    targets: ['Purchase Order', 'Purchase Information', 'Return', 'Vendor'],
+    key: 'purchase', category: 'ops', label: 'Purchase', icon: ShoppingCart, color: 'from-fuchsia-500 to-pink-600', description: 'Purchase Order, Purchase Information, Return, Vendor, Customer',
+    targets: ['Purchase Order', 'Purchase Information', 'Return', 'Vendor', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses', 'Customers'],
     menus: [
       { label: 'Orders', pages: ['Orders', 'Price Quotation', { page: 'List PO', as: 'Purchase Order' }, 'Return'] },
       { label: 'Purchase Information', pages: ['Draft Purchase Information', 'Purchase Information'] },
-      { label: 'Master Data', pages: ['Vendor'] },
+      // the masters of Inventory too (2026-12-21), without UOM
+      { label: 'Products', pages: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang'] },
+      { label: 'Master Data', pages: ['Vendor', 'Warehouses', 'Customers'] },
     ],
   },
   {
     key: 'sales', category: 'ops', label: 'Sales', icon: TrendingUp, color: 'from-orange-500 to-amber-600', description: 'Quotation, Sales Order, Sales Information dan pelanggan',
-    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers'],
+    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses'],
     menus: [
       { label: 'Orders', pages: ['Quotations', 'Sales Orders'] },
-      { label: 'Master Data', pages: ['Sales Information', 'Customers'] },
+      // the masters of Inventory too (2026-12-21), without UOM
+      { label: 'Products', pages: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang'] },
+      { label: 'Master Data', pages: ['Sales Information', 'Customers', 'Warehouses'] },
     ],
   },
   {
     key: 'inventory', category: 'ops', label: 'Inventory', icon: Warehouse, color: 'from-teal-500 to-emerald-700', description: 'Permintaan barang, Delivery Order, Purchase Request, Receipt, kartu stok, stock opname, safety stock',
-    targets: ['Item Request', 'Purchase Request', 'Receipt', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'UOM', 'Warehouses', 'Kartu Stok', 'Physical Inventory', 'Stock Adjustment', 'Stock Transfer', 'Analisis Safety Stock', 'Data Quality'],
+    targets: ['Item Request', 'Purchase Request', 'Receipt', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'UOM', 'Warehouses', 'Customers', 'Kartu Stok', 'Physical Inventory', 'Stock Adjustment', 'Stock Transfer', 'Analisis Safety Stock', 'Data Quality'],
     menus: [
       { label: 'Operations', pages: [{ page: 'List Request', as: 'Item Request' }, 'Delivery Order', 'Draft Purchase Request', { page: 'List Purchase Request', as: 'Purchase Request' }, 'Receipt', 'Physical Inventory', 'Stock Adjustment', 'Stock Transfer'] },
       { label: 'Products', pages: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'UOM'] },
-      { label: 'Warehouse', pages: ['Warehouses'] },
+      { label: 'Master Data', pages: ['Warehouses', 'Customers'] },
       { label: 'Reporting', pages: ['Kartu Stok', 'Analisis Safety Stock', 'Data Quality'] },
     ],
   },

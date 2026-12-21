@@ -198,7 +198,7 @@ export const router = createBrowserRouter([
             children: [{ path: '/uom', element: <UomPage /> }],
           },
           {
-            element: <RequirePermission permission={['master.category.view']} />,
+            element: <RequirePermission permission={['master.category.view', 'sq.view']} />,
             children: [{ path: '/item-categories', element: <ItemCategoriesPage /> }],
           },
           {
@@ -358,7 +358,7 @@ export const router = createBrowserRouter([
             ],
           },
           {
-            element: <RequirePermission permission="master.customer.manage" />,
+            element: <RequirePermission permission={['master.customer.view', 'master.customer.manage', 'po.view']} />,
             children: [{ path: '/customers', element: <CustomersPage /> }],
           },
           {

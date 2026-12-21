@@ -20,8 +20,12 @@ const open = (props: Partial<Parameters<typeof PoCreateModal>[0]> = {}) => rende
 /** the Purchase Request field opens the popup list: tick the numbers, use them */
 const pickPrs = (...nos: string[]) => {
   fireEvent.click(screen.getByLabelText(/pick approved Purchase Requests|Add or remove Purchase Requests/))
-  for (const no of nos) fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(no) }))
-  fireEvent.click(screen.getByRole('button', { name: /^Use / }))
+  for (const no of nos) {
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(no) }))
+    // ticked: the popup of its items, all ticked
+    if (screen.queryByText(`Items of ${no}`)) fireEvent.click(screen.getByRole('button', { name: /^Use \d+ items?$/ }))
+  }
+  fireEvent.click(screen.getByRole('button', { name: /^Use .*Purchase Request|^Use none$/ }))
 }
 
 const supplier = (name: string) => { fireEvent.click(screen.getByRole('button', { name: 'Supplier' })); fireEvent.click(screen.getByText(new RegExp(`^${name}`))) }
@@ -57,6 +61,28 @@ describe('Create PO', () => {
     expect(screen.getByLabelText('Qty Kabel')).toBeInTheDocument()
     expect(screen.queryByLabelText('Qty Bearing')).toBeNull()
     expect(screen.getByText(/Not in this PO \(3\)/)).toBeInTheDocument()
+  })
+
+  it('a Purchase Request ticked opens its items: some are chosen, then another request is added; X unticks it', () => {
+    open()
+    supplier('PT VENDOR')
+    fireEvent.click(screen.getByLabelText(/pick approved Purchase Requests/))
+    fireEvent.click(screen.getByRole('checkbox', { name: /PR\/001/ }))
+    expect(screen.getByText('Items of PR/001')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Kabel/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use 3 items' }))
+    expect(screen.getByRole('button', { name: 'Choose items of PR/001' })).toHaveTextContent('3 of 4 items')
+    // another one, closed with X: not ticked
+    fireEvent.click(screen.getByRole('checkbox', { name: /PR\/003/ }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+    expect(screen.getByRole('checkbox', { name: /PR\/003/ })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('checkbox', { name: /PR\/002/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 item' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use 2 Purchase Requests' }))
+    expect(screen.getByLabelText('Qty Bearing')).toBeInTheDocument()
+    expect(screen.getByLabelText('Qty Cat')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Qty Kabel')).toBeNull()
+    expect(screen.getByText(/Not in this PO \(1\)/)).toBeInTheDocument()
   })
 
   it('or from items, at the pick of the Purchase Information; without one it cannot be ordered', () => {

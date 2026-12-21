@@ -164,10 +164,10 @@ export const NAV: NavGroup[] = [
       // shown in Inventory › Products beside Barang and Jasa; same icon as Barang (the user wants no Liquid icon of its own)
       { to: '/items?kind=LIQUID', label: 'Liquid', icon: Package, keywords: 'liquid gas cair master produk', permissions: ['item.view'] },
       { to: '/warehouses', label: 'Warehouses', icon: WarehouseIcon, keywords: 'master gudang rak lokasi zona baris kolom bin warehouse rack location', permissions: ['master.warehouse.view'] },
-      { to: '/customers', label: 'Customers', icon: Contact, keywords: 'master pelanggan customer', permissions: ['master.customer.manage'] },
+      { to: '/customers', label: 'Customers', icon: Contact, keywords: 'master pelanggan customer', permissions: ['master.customer.view', 'master.customer.manage', 'po.view'] },
       { to: '/vendors', label: 'Vendor', icon: Store, keywords: 'master vendor supplier pemasok', permissions: ['master.vendor.view'] },
       { to: '/employees', label: 'Pekerja', icon: Users, keywords: 'employees master pekerja karyawan pegawai roster', permissions: ['master.employee.view'] },
-      { to: '/item-categories', label: 'Kategori Barang', icon: FolderTree, keywords: 'item categories master kategori induk anak prefix barang produk', permissions: ['master.category.view'] },
+      { to: '/item-categories', label: 'Kategori Barang', icon: FolderTree, keywords: 'item categories master kategori induk anak prefix barang produk', permissions: ['master.category.view', 'sq.view'] },
       { to: '/master-data/quality', label: 'Data Quality', icon: ShieldAlert, keywords: 'kualitas data master duplikat ganda satuan kosong vendor mirip departemen konversi tinjau review', permissions: ['item.view', 'master.unit.view', 'master.vendor.view', 'master.employee.view'] },
       { to: '/uom', label: 'UOM', icon: Ruler, keywords: 'uom satuan konversi unit measure pack pcs', permissions: ['master.unit.view'] },
     ],

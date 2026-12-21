@@ -225,8 +225,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
     |--------------------------------------------------------------------------
     */
     // Master Kategori Barang (Kategori Induk / Anak 1 / 2 / 3 of a Master Produk)
+    // Sales (sq.view) sees the categories too, in the Sales app; view only (2026-12-21)
     Route::get('/item-categories', [ItemCategoryController::class, 'index'])
-        ->middleware('permission:master.category.view')->name('api.item-categories.index');
+        ->middleware('permission:master.category.view|sq.view')->name('api.item-categories.index');
     Route::middleware('permission:master.category.manage')->controller(ItemCategoryController::class)->group(function (): void {
         Route::post('/item-categories', 'store')->name('api.item-categories.store');
         Route::put('/item-categories/{id}', 'update')->whereNumber('id')->name('api.item-categories.update');
@@ -875,8 +876,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
         ->middleware('permission:po.cancel')->name('api.po.cancel');
 
     // PHASE 8 — Tracking masters + modules.
+    // Purchasing (po.view) sees the customers too, in the Purchase app; view only (2026-12-21)
     Route::get('/customers', [MasterDataController::class, 'customers'])
-        ->middleware('permission:master.customer.view')->name('api.customers');
+        ->middleware('permission:master.customer.view|po.view')->name('api.customers');
     Route::post('/customers', [MasterDataController::class, 'storeCustomer'])->middleware(['permission:master.customer.manage', 'throttle:60,1'])->name('api.customers.store');
     Route::put('/customers/{customer}', [MasterDataController::class, 'updateCustomer'])->whereNumber('customer')->middleware('permission:master.customer.manage')->name('api.customers.update');
 
