@@ -31,6 +31,11 @@ interface LauncherDef {
   /** no module yet: the tile opens the Coming Soon page */
   comingSoon?: boolean
   targets?: Target[]
+  /**
+   * Menus of other apps shown here too (Inventory's masters in Purchase and Sales, view only): they never make the app
+   * show by themselves, only join it when the user may open one of its own targets.
+   */
+  shared?: string[]
   /** the app's one dashboard (see APP_HOMES): the tile opens it, and it heads the app's menus */
   home?: string
   /**
@@ -55,8 +60,9 @@ const LAUNCHER: LauncherDef[] = [
   },
   { key: 'approvals', category: 'daily', label: 'Approvals', icon: ShieldCheck, color: 'from-rose-500 to-red-600', description: 'Persetujuan manager, direktur dan serah terima', targets: ['Approval'] },
   {
-    key: 'purchase', category: 'ops', label: 'Purchase', icon: ShoppingCart, color: 'from-fuchsia-500 to-pink-600', description: 'Purchase Order, Purchase Information, Return, Vendor, Customer',
-    targets: ['Purchase Order', 'Purchase Information', 'Return', 'Vendor', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses', 'Customers'],
+    key: 'purchase', category: 'ops', label: 'Purchase', icon: ShoppingCart, color: 'from-fuchsia-500 to-pink-600', description: 'Purchase Order, Purchase Information, Return, Vendor',
+    targets: ['Purchase Order', 'Purchase Information', 'Return', 'Vendor'],
+    shared: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses', 'Customers'],
     menus: [
       { label: 'Orders', pages: ['Orders', 'Price Quotation', { page: 'List PO', as: 'Purchase Order' }, 'Return'] },
       { label: 'Purchase Information', pages: ['Draft Purchase Information', 'Purchase Information'] },
@@ -67,7 +73,8 @@ const LAUNCHER: LauncherDef[] = [
   },
   {
     key: 'sales', category: 'ops', label: 'Sales', icon: TrendingUp, color: 'from-orange-500 to-amber-600', description: 'Quotation, Sales Order, Sales Information dan pelanggan',
-    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses'],
+    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers'],
+    shared: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses'],
     menus: [
       { label: 'Orders', pages: ['Quotations', 'Sales Orders'] },
       // the masters of Inventory too (2026-12-21), without UOM
@@ -176,6 +183,10 @@ export function launcherApps(groups: NavGroup[], hasPermission: (p: string) => b
       }
     }
     if (items.length === 0) continue
+    for (const label of def.shared ?? []) {
+      const item = byLabel.get(label)
+      if (item && !items.includes(item)) items.push(item)
+    }
     const keywords = [def.description, ...items.flatMap((i) => [i.label, i.keywords ?? '', ...(i.children ?? []).map((c) => `${c.label} ${c.keywords ?? ''}`)])].join(' ')
     const menus = def.menus && menuBar(def.menus, items)
     // no dashboard of its own (2026-11-21: every dashboard is on the Dashboard app): the icon opens the first page of its menu bar
