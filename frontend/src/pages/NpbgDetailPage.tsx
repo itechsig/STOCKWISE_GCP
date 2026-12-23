@@ -200,7 +200,7 @@ function NpbgApprovalCard({ npbg }: { npbg: Npbg }) {
   const meta = NPBG_APPROVAL[a.status]
   const run = (action: 'APPROVE' | 'REJECT' | 'RETURN') => {
     setErr(null)
-    if (action !== 'APPROVE' && !note.trim()) return invalidTo(setErr, action === 'REJECT' ? 'The rejection reason is required.' : 'A note is required: write why it is revised.')
+    if (action !== 'APPROVE' && !note.trim()) return invalidTo(setErr, action === 'REJECT' ? 'The rejection reason is required.' : 'A note is required: write why it is revised.', action === 'REJECT' ? 'Rejection reason' : 'Why revise')
     decide.mutate({ action, note: note.trim() || null }, {
       onSuccess: () => { setRejecting(false); setNote('') }, onError: (e) => setErr(apiErrorMessage(e)),
     })

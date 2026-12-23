@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SalesOrderFormPage } from './SalesOrderFormPage'
@@ -7,13 +7,13 @@ import { SalesOrderFormPage } from './SalesOrderFormPage'
 const save = vi.fn()
 const customer = { id: 5, name: 'PT PELANGGAN', code: null, address: 'Jl. Satu', phone: null, email: null, tax_no: null, contact_person: 'Budi', terms_conditions: 'Franco gudang', is_active: true, locations: [{ id: 1, name: 'Tutup', address: 'Jl. Tutup', contact_person: null, phone: null, is_active: false }] }
 vi.mock('@/features/salesOrders/api', () => ({ useCustomers: () => ({ data: [customer] }), useSaveSo: () => ({ mutate: save, isPending: false }), useSo: () => ({}),
-  useSiPrices: () => ({ data: { ready: true, prices: [{ si_id: 1, item_id: 9, item_code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS', price: 5000, discount_pct: 10, non_stock: false, source: 'SQ/XII/26/001', date: '2026-12-01', every_customer: false }] } }) }))
+  useSiPrices: () => ({ data: { ready: true, lineActions: true, prices: [{ si_id: 1, item_id: 9, item_code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS', price: 5000, discount_pct: 10, non_stock: false, source: 'SQ/XII/26/001', date: '2026-12-01', every_customer: false }] } }) }))
 vi.mock('@/features/inventory/api', () => ({ useItemLookup: (q: string) => ({ data: q.length < 2 ? [] : /tebal/i.test(q) ? [{ id: 11, code: 'BUK.002', description: 'BUKU TEBAL A5', unit: 'PCS' }]
   : /pensil/i.test(q) ? [] : [{ id: 9, code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS' }] }) }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => false }) }))
 vi.mock('./CustomersPage', () => ({ CustomerForm: () => null }))
 
-it('the price comes from Sales Information, never typed; an item without one asks for a quotation', () => {
+it('the price comes from Sales Information, never typed; an item without one asks for a quotation', async () => {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SalesOrderFormPage /></MemoryRouter></QueryClientProvider>)
   expect(screen.queryByLabelText(/^Price/)).toBeNull()
   fireEvent.focus(screen.getByLabelText('Customer'))
@@ -45,14 +45,35 @@ it('the price comes from Sales Information, never typed; an item without one ask
   fireEvent.change(names()[2], { target: { value: 'pensil' } })
   fireEvent.change(screen.getByLabelText('Quantity 3'), { target: { value: '1' } })
   fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
-  expect(screen.getByText(/Item 3 \(pensil\): pick it from the Product Master/)).toBeInTheDocument()
+  expect(screen.getByDisplayValue('pensil')).toHaveAttribute('aria-invalid', 'true')
   expect(save).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Remove item 3' }))
+  const menu = (row: number, action: string) => { fireEvent.click(screen.getByRole('button', { name: `Row actions ${row}` })); fireEvent.click(screen.getByRole('menuitem', { name: action })) }
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  menu(3, 'Delete')
+  await waitFor(() => expect(names()).toHaveLength(2))
+  expect(ask).toHaveBeenCalledOnce()
 
   fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
   expect(save.mock.calls[0][0].data).toMatchObject({ delivery_method: 'PICKUP', billing_address: 'Jl. Satu', delivery_address: 'Jl. Satu', contact_person: 'Budi', terms_conditions: 'Franco gudang, 30 hari' })
   expect(save.mock.calls[0][0].data.lines).toMatchObject([
     { item_id: 11, description: 'BUKU TEBAL A5', qty: '3', unit: 'PCS' },
     { item_id: 9, description: 'BUKU TULIS 58', qty: '2', unit: 'PCS' },
+  ])
+
+  // the row menu: a copy left out of the total, then a subsection whose title is asked for
+  menu(2, 'Duplicate')
+  expect(screen.getByText('Rp 18.000,00')).toBeInTheDocument()
+  menu(3, 'Set Optional')
+  expect(screen.queryByText('Rp 18.000,00')).toBeNull()
+  fireEvent.click(screen.getByLabelText(/Optional · In the total/))
+  expect(screen.getByText('Rp 18.000,00')).toBeInTheDocument()
+  menu(1, 'Hide Prices')
+  menu(1, 'Add a Subsection')
+  fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
+  expect(screen.getByLabelText('Subsection title')).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.change(screen.getByLabelText('Subsection title'), { target: { value: 'Buku tulis' } })
+  fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
+  expect(save.mock.calls[1][0].data.lines).toMatchObject([
+    { line_type: 'ITEM', item_id: 11, hide_prices: true }, { line_type: 'GROUP', description: 'Buku tulis' }, { item_id: 9, optional: false }, { item_id: 9, optional: true, selected: true },
   ])
 })

@@ -34,7 +34,7 @@ function CategoryForm({ level, category, preset, open, onClose }: { level: Categ
 
   const submit = () => {
     setErr(null)
-    if (!name.trim()) return invalidTo(setErr, 'The category name is required.')
+    if (!name.trim()) return invalidTo(setErr, 'The category name is required.', 'c-name')
     const code_prefix = level === 'induk' ? prefix.trim() || null : undefined
     if (category) {
       m.update.mutate({ id: category.id, name: name.trim(), ...(level === 'induk' ? { code_prefix } : {}) }, {

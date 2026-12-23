@@ -58,5 +58,12 @@ describe('ItemsPage', () => {
         params: expect.objectContaining({ search: 'BAN' }),
       })),
     )
+
+    // goods, services and liquids are one list: the type is a filter beside the category
+    await userEvent.selectOptions(screen.getByLabelText('Product type'), 'Services')
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/items', expect.objectContaining({ params: expect.objectContaining({ search: 'BAN', product_kind: 'JASA' }) })))
+    expect(screen.queryByText('All Warehouses')).toBeNull()
+    await userEvent.selectOptions(screen.getByLabelText('Product type'), 'All types')
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith('/api/items', expect.objectContaining({ params: expect.objectContaining({ product_kind: undefined }) })))
   })
 })

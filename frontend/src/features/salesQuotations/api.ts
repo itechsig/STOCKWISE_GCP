@@ -29,7 +29,7 @@ export const SQ_ACTIVITY: Record<string, string> = {
   CREATED: 'Created', UPDATED: 'Updated', SUBMITTED: 'Sent to the Director', APPROVED: 'Approved by the Director', REJECTED: 'Rejected by the Director',
   REVISION_REQUESTED: 'Director asked for a revision', REVISION_CREATED: 'Revision drafted', REVISED: 'Revised', SUPERSEDED: 'Superseded by a newer revision',
   LINK_CREATED: 'Quotation link made', LINK_RENEWED: 'Quotation link renewed', LINK_REVOKED: 'Quotation link revoked',
-  CUSTOMER_ACCEPTED: 'Customer accepted', CUSTOMER_CHANGES: 'Customer asked for changes', CUSTOMER_DECLINED: 'Customer declined',
+  OPTIONS_CHOSEN: 'Optional items chosen', CUSTOMER_ACCEPTED: 'Customer accepted', CUSTOMER_CHANGES: 'Customer asked for changes', CUSTOMER_DECLINED: 'Customer declined',
   PO_VERIFIED: "Customer's PO checked: matches", PO_MISMATCH: "Customer's PO differs", CONFIRMED: 'Confirmed: Sales Order made', REVISION_APPLIED: 'Revision applied to the Sales Order',
   EMAIL_SENT: 'Emailed to the customer', EMAIL_FAILED: 'Email to the customer failed', WHATSAPP_OPENED: 'WhatsApp opened for the customer',
   CANCELLED: 'Cancelled', FILES_ADDED: 'Documents uploaded', FILE_REMOVED: 'Document removed',
@@ -55,8 +55,9 @@ export interface Sq {
   order_number?: string | null
 }
 
-export interface SqLine {
-  id: number; line_type: 'ITEM' | 'FREE' | 'TEXT'; item_id: number | null; item_code: string | null; description: string | null; kind: string
+/** GROUP = a subsection, NOTE = a note: neither is counted; an optional item counts once selected */
+export interface SqLine extends Partial<import('@/lib/salesRows').RowFlags> {
+  id: number; line_type: 'ITEM' | 'FREE' | 'TEXT' | 'GROUP' | 'NOTE'; item_id: number | null; item_code: string | null; description: string | null; kind: string
   qty: number; unit: string | null; base_qty: number; base_unit: string | null; price: number; discount_pct: number; line_total: number; note: string | null
   section?: string | null
   po_qty: number | null; po_price: number | null
@@ -85,6 +86,8 @@ export interface SqDetail extends Sq {
   customer_response: { value: CustomerResponse; name: string | null; note: string | null; at: string | null } | null
   po: { number: string | null; date: string | null; status: 'VERIFIED' | 'MISMATCH' | null; checked: Step; differences: PoDifference[] }
   lines: SqLine[]
+  /** false until migration 2026_12_23_140000 has run: no subsections, notes or options */
+  line_actions?: boolean
   changes: { field: string; before: string | null; after: string | null }[]
   versions: { id: number; label: string; revision: number; status: SqStatus; total: number; approved_at: string | null; reason: string | null; in_order: boolean }[]
   order: { id: number; number: string; status: string; review_required: boolean; version_id: number; original_id: number } | null
@@ -106,10 +109,11 @@ export interface SqPayload {
   delivery_terms: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
   contact_person: string | null; billing_address: string | null; sender_name: string | null; terms_conditions: string | null; rfq_reference: string | null
   customer_email: string | null; customer_whatsapp: string | null
-  lines: { line_type: 'ITEM' | 'FREE' | 'TEXT'; item_id: number | null; description: string | null; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null; section: string | null }[]
+  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type: SqLine['line_type']; item_id: number | null; description: string | null; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null; section: string | null })[]
 }
 
 export interface SqFormOptions {
+  line_actions?: boolean
   form_ready: boolean; /** false until migration 2026_12_16_100000 has run: the billing address is not kept yet */ billing_ready?: boolean; contacts: string[]; last_terms: string | null
   contact_ready?: boolean; /** why approved quotations are not emailed from this server */ email_blocked?: string | null; send_to?: { email: string | null; whatsapp: string | null }
 }
@@ -137,6 +141,8 @@ export function useSaveSq() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, data }: { id?: number; data: SqPayload }) => (id ? await api.put<{ data: SqDetail }>(`/api/sales-quotations/${id}`, data) : await api.post<{ data: SqDetail }>('/api/sales-quotations', data)).data.data,
+    // the form says it itself
+    meta: { successMessage: false },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY] }),
   })
 }
@@ -149,7 +155,7 @@ export function useSqStep(id: number) {
     submit: useMutation({ mutationFn: (note: string | null) => post('submit', { note }), onSuccess }),
     decide: useMutation({ mutationFn: (d: { action: 'APPROVE' | 'REJECT' | 'REVISION'; note: string | null }) => post('decide', d), onSuccess }),
     revise: useMutation({ mutationFn: (reason: string) => post('revise', { reason }), onSuccess }),
-    respond: useMutation({ mutationFn: (d: { response: CustomerResponse; name: string; note: string | null }) => post('respond', d), onSuccess }),
+    respond: useMutation({ mutationFn: (d: { response: CustomerResponse; name: string; note: string | null; /** the optional items the customer takes */ options?: number[] }) => post('respond', d), onSuccess }),
     confirm: useMutation({ mutationFn: async (delivery_date: string | null) => (await api.post<{ data: { id: number; number: string } }>(`/api/sales-quotations/${id}/confirm`, { delivery_date })).data.data, onSuccess }),
     cancel: useMutation({ mutationFn: (reason: string | null) => post('cancel', { reason }), onSuccess }),
     send: useMutation({ mutationFn: async (d: { channel: 'email' | 'whatsapp'; to: string }) => (await api.post<{ data: SqDetail; whatsapp_url: string | null }>(`/api/sales-quotations/${id}/send`, d)).data, onSettled: onSuccess }),

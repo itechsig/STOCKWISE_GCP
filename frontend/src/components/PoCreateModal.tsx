@@ -1,3 +1,6 @@
+import type { PoHeadDraft } from '@/components/purchasing/PoHead'
+import { DraftRestored } from '@/components/FormDraftNote'
+import { useFormDraft, useKeepDraft, type FormDraft } from '@/lib/formDraft'
 import { rupiah, typed } from '@/lib/money'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -35,12 +38,23 @@ const num = (v: string) => {
   return /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t) ? Number(t.replace(/\./g, '').replace(',', '.')) : Number(t.replace(',', '.'))
 }
 
+/** a PO left before it was made; the items of both ways are kept */
+interface PoDraft { mode: Mode; head: PoHeadDraft; prs: string[]; dropped: number[]; prQty: Record<number, string>; itemQty: Record<number, string> }
+
 /** Create a PO: the head (supplier, ship to, dates), then its items from Purchase Request(s) or picked directly. */
-export function PoCreateModal({ mode: start, lineIds, onClose, onDone }: Props) {
-  const [mode, setMode] = useState<Mode>(start)
+export function PoCreateModal(props: Props) {
+  const [round, setRound] = useState(0)
+  return <PoCreate key={round} {...props} onRestart={() => setRound((r) => r + 1)} />
+}
+
+function PoCreate({ mode: start, lineIds, onClose, onDone, onRestart }: Props & { onRestart: () => void }) {
+  // items ticked in Orders start a PO of their own
+  const draft = useFormDraft<PoDraft>(lineIds ? null : 'po')
+  const kept = draft.saved?.data
+  const [mode, setMode] = useState<Mode>(kept?.mode ?? start)
   // ticked in Orders: their supplier (of the first, when they have several)
   const { data } = usePoDraftLines({})
-  const head = usePoHead((lineIds ?? []).map((id) => data?.data.find((l) => l.id === id)?.pi?.vendor_id).find(Boolean) ?? null)
+  const head = usePoHead((lineIds ?? []).map((id) => data?.data.find((l) => l.id === id)?.pi?.vendor_id).find(Boolean) ?? null, kept?.head)
   const tabs = (
     <div className="inline-flex rounded-lg border bg-muted/50 p-0.5" role="radiogroup" aria-label="Create PO from">
       {([['PR', 'From Purchase Request', FileText], ['ITEM', 'From items', Package]] as const).map(([k, label, Icon]) => (
@@ -51,12 +65,13 @@ export function PoCreateModal({ mode: start, lineIds, onClose, onDone }: Props) 
       ))}
     </div>
   )
-  return mode === 'PR' ? <FromPr tabs={tabs} head={head} lineIds={lineIds} onClose={onClose} onDone={onDone} /> : <FromItems tabs={tabs} head={head} onClose={onClose} onDone={onDone} />
+  const note = <DraftRestored draft={draft} onRestart={onRestart} />
+  return mode === 'PR' ? <FromPr draft={draft} note={note} tabs={tabs} head={head} lineIds={lineIds} onClose={onClose} onDone={onDone} /> : <FromItems draft={draft} note={note} tabs={tabs} head={head} onClose={onClose} onDone={onDone} />
 }
 
 /** The page: the head, then the items card (its tabs and picker on top), then the footer with the total. */
-function Layout({ head, tabs, picker, chips, count, total, pending, onSubmit, onClose, children }: {
-  head: PoHeadState; tabs: ReactNode; picker: ReactNode; chips?: ReactNode; count: number; total: number; pending: boolean
+function Layout({ note, head, tabs, picker, chips, count, total, pending, onSubmit, onClose, children }: {
+  note: ReactNode; head: PoHeadState; tabs: ReactNode; picker: ReactNode; chips?: ReactNode; count: number; total: number; pending: boolean
   onSubmit: () => void; onClose: () => void; children: ReactNode
 }) {
   return (
@@ -68,6 +83,7 @@ function Layout({ head, tabs, picker, chips, count, total, pending, onSubmit, on
       </>}>
       <div className="mx-auto max-w-[1400px] space-y-4">
         <p className="text-sm text-muted-foreground">One PO, one supplier. Prices come from the Purchase Information picked by the Director; the PO then goes to the Director.</p>
+        {note}
         <PoHeadFields head={head} />
         <section className="rounded-lg border bg-card" aria-label="Items">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5">
@@ -75,7 +91,7 @@ function Layout({ head, tabs, picker, chips, count, total, pending, onSubmit, on
             {tabs}
           </div>
           <div className="space-y-4 p-4">
-            <div className="space-y-2">
+            <div className="space-y-2" data-field="po-items">
               {picker}
               {chips}
             </div>
@@ -97,21 +113,22 @@ const prKey = (l: PoDraftLine) => l.ppb?.no_ppb ?? 'Non-PR'
  * Every item of the picked Purchase Request(s): the supplier's at the PI price are ordered; the others wait (another
  * supplier's PO, or a Purchase Information first). An item deleted here is not ordered: it stays in its Purchase Request.
  */
-function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & { tabs: ReactNode; head: PoHeadState }) {
+function FromPr({ draft, note, tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & { draft: FormDraft<PoDraft>; note: ReactNode; tabs: ReactNode; head: PoHeadState }) {
+  const left = draft.saved?.data
   const act = usePoDraftActions()
   const navigate = useNavigate()
   const { hasPermission } = useAuth()
   const { data, isLoading } = usePoDraftLines({})
   const waiting = useMemo(() => (data?.data ?? []).filter((l) => l.stage !== 'PO'), [data])
-  const [prs, setPrs] = useState<string[]>([])
-  const [dropped, setDropped] = useState<Set<number>>(new Set())
+  const [prs, setPrs] = useState<string[]>(left?.prs ?? [])
+  const [dropped, setDropped] = useState<Set<number>>(() => new Set(left?.dropped))
   const [picking, setPicking] = useState<string | null>(null)
   // while the popup is open: the Purchase Requests ticked in it, with the items chosen of each
   const [sel, setSel] = useState<Map<string, Set<number>>>(new Map())
   // the popup of one Purchase Request's items; `fresh` = just ticked, so closing it unticks the request
   const [itemsOf, setItemsOf] = useState<{ no: string; fresh: boolean } | null>(null)
   const [piFor, setPiFor] = useState<PoDraftLine[] | null>(null)
-  const [qty, setQty] = useState<Record<number, string>>({})
+  const [qty, setQty] = useState<Record<number, string>>(left?.prQty ?? {})
   const [err, setErr] = useState<string | null>(null)
 
   // ticked in Orders: their Purchase Requests, with the other items of them left out
@@ -217,16 +234,19 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
   const drop = (id: number) => setDropped((d) => new Set(d).add(id))
   const restore = (id: number) => setDropped((d) => { const n = new Set(d); n.delete(id); return n })
 
+  useKeepDraft<PoDraft>(draft, { mode: 'PR', head: head.state, prs, dropped: [...dropped], prQty: qty, itemQty: left?.itemQty ?? {} }, { title: [head.supplier?.name, lines.length && `${lines.length} items`].filter(Boolean).join(' · '), worth: head.state.picked != null || prs.length > 0 })
+
   const submit = () => {
     setErr(null)
     const missing = head.problem()
-    if (missing) return invalidTo(setErr, missing)
-    if (!prs.length) return invalidTo(setErr, 'Pick a Purchase Request number first.')
+    if (missing) return invalidTo(setErr, ...missing)
+    if (!prs.length) return invalidTo(setErr, 'Pick a Purchase Request number first.', 'po-items')
     if (!lines.length) return invalidTo(setErr, 'No item can be ordered from this supplier yet: a Purchase Information approved by the Director is needed first.')
     const bad = lines.find((l) => !(num(qtyOf(l)) > 0))
-    if (bad) return invalidTo(setErr, `Fill in qty (> 0) of ${bad.description}${bad.pi!.variable ? `, in ${bad.pi!.po_unit}` : ''}.`)
+    if (bad) return invalidTo(setErr, `Fill in qty (> 0) of ${bad.description}${bad.pi!.variable ? `, in ${bad.pi!.po_unit}` : ''}.`, `Qty ${bad.description}`)
     act.createPo.mutate({ ...head.payload(), line_ids: lines.map((l) => l.id), lines: lines.map((l) => ({ id: l.id, qty: num(qtyOf(l)) })) }, {
       onSuccess: (pos) => {
+        draft.clear()
         toast.success(`PO ${pos[0].number} created and submitted to the Director.`)
         onDone()
         navigate(`/purchase-orders/${pos[0].id}`)
@@ -264,7 +284,7 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
   )
 
   return (
-    <Layout head={head} tabs={tabs} picker={picker} chips={chips} count={lines.length} total={total} pending={act.createPo.isPending} onSubmit={submit} onClose={onClose}>
+    <Layout note={note} head={head} tabs={tabs} picker={picker} chips={chips} count={lines.length} total={total} pending={act.createPo.isPending} onSubmit={submit} onClose={onClose}>
       {!prs.length && <Empty>Pick one or more approved Purchase Requests above: all their items come in here.</Empty>}
       {prs.length > 0 && !head.vendorId && (
         <p className="rounded-lg border border-amber-300 bg-amber-50/60 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-200">
@@ -362,13 +382,14 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
 // ------------------------------------------------------------------ from items
 
 /** Items ordered directly, without a Purchase Request: those the Director picked the supplier for, at the Purchase Information price. */
-function FromItems({ tabs, head, onClose, onDone }: { tabs: ReactNode; head: PoHeadState; onClose: () => void; onDone: () => void }) {
+function FromItems({ draft, note, tabs, head, onClose, onDone }: { draft: FormDraft<PoDraft>; note: ReactNode; tabs: ReactNode; head: PoHeadState; onClose: () => void; onDone: () => void }) {
   const create = useCreatePo()
   const navigate = useNavigate()
   const { hasPermission } = useAuth()
   const { data: items, isLoading } = usePoSupplierItems(head.vendorId)
+  const kept = draft.saved?.data
   // what is typed is kept when the supplier is changed back
-  const [qty, setQty] = useState<Record<number, string>>({})
+  const [qty, setQty] = useState<Record<number, string>>(kept?.itemQty ?? {})
   const [picking, setPicking] = useState<string | null>(null)
   const [makingPi, setMakingPi] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -387,16 +408,19 @@ function FromItems({ tabs, head, onClose, onDone }: { tabs: ReactNode; head: PoH
     setPicking(null)
   }
 
+  useKeepDraft<PoDraft>(draft, { mode: 'ITEM', head: head.state, prs: kept?.prs ?? [], dropped: kept?.dropped ?? [], prQty: kept?.prQty ?? {}, itemQty: qty }, { title: [head.supplier?.name, rows.length && `${rows.length} items`].filter(Boolean).join(' · '), worth: head.state.picked != null || Object.keys(qty).length > 0 })
+
   const submit = () => {
     setErr(null)
     const missing = head.problem()
-    if (missing) return invalidTo(setErr, missing)
-    if (!rows.length) return invalidTo(setErr, 'Add the items to buy.')
+    if (missing) return invalidTo(setErr, ...missing)
+    if (!rows.length) return invalidTo(setErr, 'Add the items to buy.', 'po-items')
     const bad = rows.find((r) => !(num(qty[r.item_id]) > 0))
-    if (bad) return invalidTo(setErr, `Fill in qty (> 0) of ${bad.description}, in ${bad.unit}.`)
+    if (bad) return invalidTo(setErr, `Fill in qty (> 0) of ${bad.description}, in ${bad.unit}.`, `Qty ${bad.description}`)
     // never the same PO twice (two admins, one need): the server asks first
     saveOnce(create.mutate, { ...head.payload(), items: rows.map((r) => ({ item_id: r.item_id, qty: num(qty[r.item_id]) })) },
       (pos) => {
+        draft.clear()
         toast.success(`PO ${pos[0].number} created and submitted to the Director.`)
         onDone()
         navigate(`/purchase-orders/${pos[0].id}`)
@@ -420,7 +444,7 @@ function FromItems({ tabs, head, onClose, onDone }: { tabs: ReactNode; head: PoH
   )
 
   return (
-    <Layout head={head} tabs={tabs} picker={picker} count={rows.length} total={total} pending={create.isPending} onSubmit={submit} onClose={onClose}>
+    <Layout note={note} head={head} tabs={tabs} picker={picker} count={rows.length} total={total} pending={create.isPending} onSubmit={submit} onClose={onClose}>
       {!head.vendorId && <Empty>Pick the supplier in step 1: the items it sells (in the Purchase Information) can then be added.</Empty>}
       {head.vendorId && !isLoading && itemRows.length === 0 && <Empty>{head.supplier?.name ?? 'This supplier'} has no item in the Purchase Information yet: create a PI first, the Director picks and approves it.</Empty>}
       {head.vendorId && itemRows.length > 0 && rows.length === 0 && <Empty>Click the field above to add items of {head.supplier?.name ?? 'this supplier'}.</Empty>}

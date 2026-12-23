@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
@@ -29,7 +30,7 @@ export function LoginPage() {
     e.preventDefault()
     setError(null)
     if (!username.trim() || !password) {
-      setError('Fill in your username and password.')
+      invalidTo(setError, 'Fill in your username and password.', username.trim() ? 'password' : 'username')
       return
     }
     setSubmitting(true)

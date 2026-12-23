@@ -140,7 +140,7 @@ class SalesQuotationTest extends TestCase
         $named->assertJsonPath('data.lines.0.description', 'PULPEN');
         $this->postJson('/api/sales-quotations', $this->payload(['ppn_rate' => 5]))->assertStatus(422);
         $this->postJson('/api/sales-quotations', $this->payload(['valid_until' => now()->subDay()->toDateString()]))->assertStatus(422);
-        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1], ['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1]]]))->assertStatus(422);
+        $this->postJson('/api/sales-quotations', $this->payload(['lines' => [['item_id' => $this->pen->id, 'qty' => 1, 'price' => 1], ['item_id' => $this->pen->id, 'qty' => 1, 'price' => 2]]]))->assertStatus(422); // twice, but not at two prices
         // edited while a draft
         $this->putJson("/api/sales-quotations/{$q['id']}", $this->payload(['ppn_rate' => 0]))->assertOk()->assertJsonPath('data.total', 100000);
         $this->getJson('/api/sales-quotations?search=ongkos+pelanggan')->assertOk()->assertJsonPath('meta.total', 1);

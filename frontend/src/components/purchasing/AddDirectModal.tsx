@@ -28,11 +28,11 @@ export function AddDirectModal({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     setErr(null)
-    if (ready && !requester) return invalidTo(setErr, 'Pick the requester.')
-    if (ready && !divisi) return invalidTo(setErr, 'Pick the division.')
-    if (!rows.length) return invalidTo(setErr, 'Add the items to buy.')
+    if (ready && !requester) return invalidTo(setErr, 'Pick the requester.', 'np-requester')
+    if (ready && !divisi) return invalidTo(setErr, 'Pick the division.', 'np-divisi')
+    if (!rows.length) return invalidTo(setErr, 'Add the items to buy.', 'Search items')
     const bad = rows.find((r) => !(Number(r.qty.replace(',', '.')) > 0))
-    if (bad) return invalidTo(setErr, `Fill in the quantity of ${bad.description} (more than 0).`)
+    if (bad) return invalidTo(setErr, `Fill in the quantity of ${bad.description} (more than 0).`, `Qty ${bad.description}`)
     add.mutate({ needed_date: needed || null, notes: notes.trim() || null, ...(ready ? { requester, divisi } : {}), lines: rows.map((r) => ({ item_id: r.id, qty: Number(r.qty.replace(',', '.')) })) }, {
       onSuccess: (d) => { toast.success(`${d.lines} items added to Orders.`); onClose() },
       onError: (e) => setErr(apiErrorMessage(e)),

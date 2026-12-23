@@ -25,7 +25,7 @@ import {
 } from '@/features/customDashboards/api'
 import { canUse, SOURCES, sourceOf, TYPE_LABEL, WidgetBody, widgetTitle } from '@/features/customDashboards/widgets'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 
 /** the icons a dashboard may take (the server keeps the same names) */
@@ -96,7 +96,7 @@ function DashboardForm({ initial, onClose }: { initial?: CustomDashboard; onClos
   const [widgets, setWidgets] = useState<Widget[]>(initial?.widgets ?? [])
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
-    if (!name.trim()) { setErr('Fill in the dashboard name.'); return }
+    if (!name.trim()) { invalidTo(setErr, 'Fill in the dashboard name.', 'cd-name'); return }
     const body: DashboardInput = { name: name.trim(), description: description.trim() || null, icon, visibility, app_key: app || null, widgets }
     save.mutate({ ...body, id: initial?.id }, { onSuccess: (d) => { onClose(); if (!initial) navigate(`/dashboards/${d.id}`) }, onError: (e) => setErr(apiErrorMessage(e)) })
   }

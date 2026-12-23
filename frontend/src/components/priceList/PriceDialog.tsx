@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { History, Layers, Loader2, Power } from 'lucide-react'
@@ -116,10 +117,10 @@ export function PriceDialog({ target, onClose, onAddTier }: { target: PriceTarge
 
   const save = () => {
     setErr(null)
-    if (!item) return setErr('Choose an item from the Master Item.')
-    if (!form.vendor_id) return setErr('Choose a vendor.')
-    if (!form.unit_id) return setErr('Choose the purchase unit.')
-    if (!(Number(form.price) > 0)) return setErr('The price must be more than zero.')
+    if (!item) return invalidTo(setErr, 'Choose an item from the Master Item.', 'Item')
+    if (!form.vendor_id) return invalidTo(setErr, 'Choose a vendor.', 'pl-vendor')
+    if (!form.unit_id) return invalidTo(setErr, 'Choose the purchase unit.', 'pl-unit')
+    if (!(Number(form.price) > 0)) return invalidTo(setErr, 'The price must be more than zero.', 'pl-price')
     act.save.mutate({
       id: id ?? undefined, item_id: id ? undefined : item.id, vendor_id: Number(form.vendor_id), unit_id: Number(form.unit_id), price: Number(form.price),
       price_type: tax?.price_type ?? null, ppn_rate: tax ? (tax.price_type === 'NETT' ? null : tax.ppn_rate) : null, vendor_ref: form.vendor_ref.trim() || null,

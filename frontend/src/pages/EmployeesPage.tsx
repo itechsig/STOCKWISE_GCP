@@ -41,7 +41,7 @@ function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Em
   useEffect(() => { if (open) setAddingDiv(false) }, [open])
   const saveDiv = () => {
     setErr(null)
-    if (!newDiv.trim()) return invalidTo(setErr, 'Fill in the new division name.')
+    if (!newDiv.trim()) return invalidTo(setErr, 'Fill in the new division name.', 'e-div')
     addDept.mutate(newDiv.trim(), {
       onSuccess: (dep) => { setD((x) => ({ ...x, department_id: String(dep.id) })); setAddingDiv(false); toast.success(`Division ${dep.name} selected.`) },
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -50,7 +50,7 @@ function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Em
 
   const submit = () => {
     setErr(null)
-    if (!d.name.trim()) return invalidTo(setErr, 'The employee name is required.')
+    if (!d.name.trim()) return invalidTo(setErr, 'The employee name is required.', 'e-name')
     save.mutate({
       id: d.id, name: d.name.trim(), position: d.position.trim() || null, phone_wa: d.phone_wa.trim() || null, phone_office: d.phone_office.trim() || null,
       department_id: d.department_id ? Number(d.department_id) : null, user_id: d.user_id ? Number(d.user_id) : null,

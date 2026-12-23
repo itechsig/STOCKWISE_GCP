@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Copy, LayoutTemplate, Plus, Star, Trash2 } from 'lucide-react'
@@ -118,8 +119,8 @@ function NewDesignModal({ onClose, defaultType }: { onClose: () => void; default
 
   const submit = () => {
     setErr(null)
-    if (!form.name.trim()) return setErr('Fill in the design name.')
-    if (form.start === 'copy' && !form.copy_id) return setErr('Choose the design to copy.')
+    if (!form.name.trim()) return invalidTo(setErr, 'Fill in the design name.', 'Design name')
+    if (form.start === 'copy' && !form.copy_id) return invalidTo(setErr, 'Choose the design to copy.', 'Copy from')
     create.mutate(form, { onSuccess: (t) => navigate(`/settings/print-designs/${t.id}`), onError: (e) => setErr(apiErrorMessage(e)) })
   }
 

@@ -38,7 +38,7 @@ export function CreateStockCardModal({ project, open, onClose }: { project: { id
   }
 
   function save() {
-    if (!item) return invalidTo(setErr, 'Select an item first.')
+    if (!item) return invalidTo(setErr, 'Select an item first.', 'Item')
     const t = (v: string) => v.trim() || null
     create.mutate(
       { project_id: project.id, item_id: item.id, card_number: form.card_number.trim(), location_warehouse: t(form.location_warehouse),

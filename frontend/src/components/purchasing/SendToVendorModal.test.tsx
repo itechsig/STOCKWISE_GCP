@@ -35,7 +35,7 @@ describe('Send PO', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'Upload proof' }))
     expect(screen.getByText(/lama\.pdf/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Upload proof' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose the proof')
+    expect(document.querySelector('[data-field=stv-proof]')).toHaveAttribute('aria-invalid', 'true')
     expect(post).not.toHaveBeenCalled()
 
     const file = new File(['x'], 'nota.pdf', { type: 'application/pdf' })

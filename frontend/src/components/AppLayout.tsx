@@ -178,12 +178,8 @@ export function AppLayout() {
     : appForPath(apps, location.pathname, lastApp.current) ?? apps.find((a) => a.key === lastApp.current && !a.comingSoon)
   lastApp.current = home ? undefined : app?.key ?? lastApp.current
 
-  /** this page is the menu's path, or a page under it; `?kind=` tells Barang from Jasa */
-  const matches = (to: string) => {
-    const [p, q] = to.split('?')
-    if (q) return location.pathname === p && (location.search.includes(q) || (q === 'kind=BARANG' && !location.search.includes('kind=')))
-    return p === '/' ? location.pathname === '/' : location.pathname === p || location.pathname.startsWith(p + '/')
-  }
+  /** this page is the menu's path, or a page under it */
+  const matches = (p: string) => (p === '/' ? location.pathname === '/' : location.pathname === p || location.pathname.startsWith(p + '/'))
   const entries = app ? barEntries(app) : []
   const hasBar = entries.length > 0
   const flat = entries.flatMap((e) => ('children' in e && e.children?.length ? e.children.map((c) => c.to) : [e.to]))

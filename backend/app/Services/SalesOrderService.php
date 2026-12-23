@@ -17,6 +17,7 @@ use App\Services\Mrp\ApprovesOrders;
 use App\Services\Mrp\MrpQty;
 use App\Services\Notifications\NotificationDispatcher;
 use App\Services\Tracking\TrackingPhotoService;
+use App\Support\SalesRows;
 use App\Support\SchemaCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -141,7 +142,7 @@ class SalesOrderService
 
         return DB::transaction(function () use ($user, $head, $lines, $fromSi, $aliases) {
             $order = SalesOrder::create($head + ($fromSi ? ['price_from_si' => true] : []) + ['number' => $this->numbers->nextShort('SO'), 'status' => 'DRAFT', 'created_by' => $user->id, 'responsible_id' => $user->id]);
-            $order->lines()->createMany($lines);
+            $order->rows()->createMany($lines);
             $aliases($user->id, $order->number);
             $this->logStep($order, 'CREATED', $user, null, 'DRAFT', null);
 
@@ -158,10 +159,12 @@ class SalesOrderService
             $order = $this->locked($order, ['DRAFT'], 'Hanya SO draft yang bisa diubah.');
             $before = $order->total;
             $order->update($head);
-            $order->lines()->delete();
-            $order->lines()->createMany($lines);
+            $old = $order->rows()->get();
+            $order->rows()->delete();
+            $order->rows()->createMany($lines);
             $aliases($user->id, $order->number);
-            $this->logStep($order, 'UPDATED', $user, null, null, (float) $before !== (float) $order->total ? 'Total '.$this->rp($before).' → '.$this->rp($order->total) : null);
+            $said = array_filter([(float) $before !== (float) $order->total ? 'Total '.$this->rp($before).' → '.$this->rp($order->total) : null, SalesRows::changes($old, $order->rows()->get())]);
+            $this->logStep($order, 'UPDATED', $user, null, null, $this->text(implode(' · ', $said), 500));
 
             return $order->refresh();
         });
@@ -173,7 +176,7 @@ class SalesOrderService
         return DB::transaction(function () use ($order, $user, $note) {
             $order = $this->locked($order, ['DRAFT'], 'SO ini sudah diajukan.');
             if ($order->lines()->count() === 0) {
-                throw ValidationException::withMessages(['lines' => 'SO belum punya barang.']);
+                throw ValidationException::withMessages(['lines' => 'SO belum punya barang yang masuk total.']);
             }
             if ($order->price_from_si) {
                 $this->priceMissing($order);
@@ -190,7 +193,7 @@ class SalesOrderService
      */
     private function priceMissing(SalesOrder $order): void
     {
-        $open = $order->lines()->with('item')->whereNull('sales_information_id')->get();
+        $open = $order->rows()->with('item')->whereNull('sales_information_id')->get()->reject(fn ($l) => SalesRows::isText($l));
         if ($open->isEmpty()) {
             return;
         }
@@ -199,7 +202,7 @@ class SalesOrderService
         foreach ($open as $l) {
             if ($hit = $this->prices->price($prices, $l->item, $l->description, $l->unit)) {
                 $l->update($hit + ['line_total' => $this->lineTotal($l->qty, $hit['price'], $hit['discount_pct'])]);
-            } else {
+            } elseif (SalesRows::isCounted($l)) { // an optional item not selected may wait for its price
                 $none[] = $l->item_code ? "{$l->item_code} {$l->description}" : (string) $l->description;
             }
         }
@@ -247,8 +250,11 @@ class SalesOrderService
                 if (! $l->item_id) { // typed freely: admin gudang matches it to the master when verifying
                     $free[$l->id] = ['deskripsi_barang' => (string) $l->description, 'qty' => MrpQty::show($l->qty), 'satuan' => $l->unit, 'note' => $l->note];
                 } elseif ($l->item?->product_kind !== 'JASA') { // a service leaves no stock
-                    $lines[(int) $l->item_id] = MrpQty::max('0', MrpQty::sub($l->base_qty, $shipped[(int) $l->item_id] ?? '0', 2));
+                    $lines[(int) $l->item_id] = MrpQty::add($lines[(int) $l->item_id] ?? '0', $l->base_qty); // an item may be on several lines
                 }
+            }
+            foreach ($lines as $itemId => $need) {
+                $lines[$itemId] = MrpQty::max('0', MrpQty::sub($need, $shipped[$itemId] ?? '0', 2));
             }
             $how = self::deliveryMethodReady() ? self::deliveryText($order->delivery_method, $order->delivery_note) : null;
             $made = $this->gate->requestItems(self::OWNER, $order->id, $user, $order->responsible, $lines, "Sales Order {$order->number} · {$order->customer_name}".($order->customer_po ? " · PO {$order->customer_po}" : '').($how ? " · Pengiriman: {$how}" : ''),
@@ -370,7 +376,11 @@ class SalesOrderService
         $issued = $this->gate->issued(self::OWNER, $order->id);
         // a line typed freely and not matched yet is not shipped yet
         $goods = $order->lines()->with('item:id,product_kind')->get()->filter(fn ($l) => ! $l->non_stock && (! $l->item_id || $l->item?->product_kind !== 'JASA'));
-        $full = $goods->every(fn ($l) => $l->item_id && MrpQty::cmp($issued[(int) $l->item_id] ?? '0', $l->base_qty) >= 0);
+        $need = []; // per item: it may be on several lines
+        foreach ($goods as $l) {
+            $need[(int) $l->item_id] = MrpQty::add($need[(int) $l->item_id] ?? '0', $l->base_qty);
+        }
+        $full = $goods->every(fn ($l) => $l->item_id && MrpQty::cmp($issued[(int) $l->item_id] ?? '0', $need[(int) $l->item_id]) >= 0);
         $some = $goods->contains(fn ($l) => MrpQty::cmp($issued[(int) $l->item_id] ?? '0', '0') > 0);
 
         // everything shipped and received by the customer
@@ -410,7 +420,7 @@ class SalesOrderService
                 'submitted_at' => $q->submitted_at, 'submitted_by' => $q->submitted_by, 'approved_director_at' => $q->approved_at, 'approved_director_by' => $q->approved_by,
                 'confirmed_at' => now(), 'confirmed_by' => $user->id, 'sales_quotation_id' => $q->id,
             ]);
-            $order->lines()->createMany($this->linesFrom($q));
+            $order->rows()->createMany($this->linesFrom($q));
             $this->logStep($order, 'CREATED_FROM_SQ', $user, null, 'CONFIRMED', "{$q->label()} · PO {$q->po_number}");
             $this->askWarehouse($order, $user);
 
@@ -430,17 +440,20 @@ class SalesOrderService
                 throw ValidationException::withMessages(['status' => 'Gudang masih memproses '.implode(', ', array_column($running, 'number')).'. Selesaikan atau batalkan Item Request-nya dulu, lalu terapkan revisi.']);
             }
             $issued = $this->gate->issued(self::OWNER, $order->id);
-            $next = collect($this->linesFrom($q))->filter(fn ($l) => $l['item_id'])->keyBy('item_id');
+            $next = [];
+            foreach ($q->lines()->whereNotNull('item_id')->get() as $l) {
+                $next[(int) $l->item_id] = MrpQty::add($next[(int) $l->item_id] ?? '0', $l->base_qty);
+            }
             foreach ($issued as $itemId => $qty) {
-                if (MrpQty::cmp($qty, '0') > 0 && MrpQty::cmp($next->get($itemId)['base_qty'] ?? '0', $qty) < 0) {
+                if (MrpQty::cmp($qty, '0') > 0 && MrpQty::cmp($next[$itemId] ?? '0', $qty) < 0) {
                     $code = Item::whereKey($itemId)->value('code');
                     throw ValidationException::withMessages(['lines' => "{$code} sudah dikirim ".MrpQty::show($qty).'; revisi tidak boleh kurang dari yang sudah dikirim.']);
                 }
             }
             $was = SalesQuotation::find($order->quotation_version_id ?: $order->sales_quotation_id);
             $order->update($this->headFrom($q) + ['review_required' => false, 'review_note' => null]);
-            $order->lines()->delete();
-            $order->lines()->createMany($this->linesFrom($q));
+            $order->rows()->delete();
+            $order->rows()->createMany($this->linesFrom($q));
             $this->logStep($order, 'REVISION_APPLIED', $user, null, null, ($was ? $was->label().' → ' : '').$q->label());
             $this->askWarehouse($order, $user);
 
@@ -495,11 +508,12 @@ class SalesOrderService
     /** @return list<array<string, mixed>> */
     private function linesFrom(SalesQuotation $q): array
     {
-        return $q->lines()->get()->map(fn ($l) => [
+        return $q->rows()->get()->map(fn ($l) => [
             'item_id' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'qty' => $l->qty, 'unit' => $l->unit,
             'unit_ratio' => $l->unit_ratio, 'base_qty' => $l->base_qty, 'base_unit' => $l->base_unit, 'price' => $l->price, 'discount_pct' => $l->discount_pct,
-            'line_total' => $l->line_total, 'note' => $l->note, 'sort' => $l->sort, 'non_stock' => $l->line_type === 'TEXT', 'sales_quotation_line_id' => $l->id,
-        ])->all();
+            'line_total' => $l->line_total, 'note' => $l->note, 'sort' => $l->sort, 'non_stock' => $l->line_type === 'TEXT' || SalesRows::isText($l), 'sales_quotation_line_id' => $l->id,
+        ] + (SalesRows::ready() ? ['line_type' => SalesRows::isText($l) ? $l->line_type : 'ITEM', 'is_optional' => $l->is_optional, 'optional_selected' => $l->optional_selected,
+            'hide_prices' => $l->hide_prices, 'hide_composition' => $l->hide_composition] : []))->all();
     }
 
     // ------------------------------------------------------------------ internals
@@ -531,20 +545,29 @@ class SalesOrderService
         // in the order typed (validation rebuilds the array field by field: a line without an item may come after)
         $given = $data['lines'] ?? [];
         ksort($given);
+        $no = 0;
+        $seen = [];
         foreach (array_values($given) as $i => $l) {
+            if ($text = SalesRows::text($l, $i)) {
+                $lines[] = $text + ['non_stock' => true];
+
+                continue;
+            }
+            $no++;
             // the name comes from the Product Master (decided 2026-12-21): a line typed freely is refused; older orders
             // keep theirs (admin gudang still matches those when verifying)
             if (empty($l['item_id'])) {
                 $typed = $this->text($l['description'] ?? null, 400);
-                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Baris '.($i + 1).($typed ? " ({$typed})" : '').': pilih barang dari Master Produk.']);
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Baris '.$no.($typed ? " ({$typed})" : '').': pilih barang dari Master Produk.']);
             }
             $item = $items->get((int) ($l['item_id'] ?? 0));
             if (! $item || ! $item->is_active) {
-                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Barang baris '.($i + 1).' tidak ditemukan atau tidak aktif.']);
+                throw ValidationException::withMessages(["lines.{$i}.item_id" => 'Barang baris '.$no.' tidak ditemukan atau tidak aktif.']);
             }
-            if (isset($lines[$item->id])) {
+            if (isset($seen[$item->id]) && ! SalesRows::ready()) {
                 throw ValidationException::withMessages(["lines.{$i}.item_id" => "{$item->code} tercantum dua kali. Gabungkan jumlahnya di satu baris."]);
             }
+            $seen[$item->id] = true;
             $service = $item->product_kind === 'JASA'; // no unit in the master: the unit is a word, nothing is converted
             $base = $item->unit_id ? $units->firstWhere('id', $item->unit_id) : null;
             if (! $base && ! $service) {
@@ -577,12 +600,19 @@ class SalesOrderService
             }
             $price = UomConverter::roundDec($price, 2);
             $total = $this->lineTotal($qty, $price, $disc);
-            $subtotal = bcadd($subtotal, $total, 2);
-            $lines[$item->id] = ($hit ? ['sales_information_id' => $hit['sales_information_id']] : []) + [
+            $flags = SalesRows::flags($l);
+            if (! ($flags['is_optional'] ?? false) || $flags['optional_selected']) {
+                $subtotal = bcadd($subtotal, $total, 2);
+            }
+            $lines[] = $flags + ($hit ? ['sales_information_id' => $hit['sales_information_id']] : []) + [
                 'item_id' => $item->id, 'item_code' => $item->code, 'description' => mb_substr((string) $item->description, 0, 400),
                 'qty' => $qty, 'unit' => $unitText, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $service ? null : $base->code,
                 'price' => $price, 'discount_pct' => UomConverter::roundDec($disc, 2), 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i,
             ];
+        }
+
+        if ($no === 0) {
+            throw ValidationException::withMessages(['lines' => 'Tambahkan minimal satu barang.']);
         }
 
         return [[
@@ -594,7 +624,7 @@ class SalesOrderService
         ] : []) + (self::billingReady() ? [
             'billing_address' => $this->text($data['billing_address'] ?? null, 255), 'contact_person' => $this->text($data['contact_person'] ?? null, 150),
             'terms_conditions' => $this->text($data['terms_conditions'] ?? null, 5000),
-        ] : []), array_values($lines)];
+        ] : []), $lines];
     }
 
     private function locked(SalesOrder $order, array $allowed, string $message): SalesOrder

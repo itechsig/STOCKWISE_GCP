@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, FileText, Loader2, Mail, MessageCircle, TriangleAlert, Upload } from 'lucide-react'
 import { api, apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { useUploadPoProof } from '@/features/purchasing/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -76,10 +76,10 @@ export function SendToVendorModal({ poId, number, proofName, onClose }: {
   const submit = () => {
     setErr(null)
     if (channel === 'proof') {
-      if (!file) return setErr('Choose the proof: a photo or a PDF.')
+      if (!file) return invalidTo(setErr, 'Choose the proof: a photo or a PDF.', 'stv-proof')
       return upload.mutate(file, { onSuccess: onClose, onError: (e) => setErr(apiErrorMessage(e)) })
     }
-    if (!to.trim()) return setErr(channel === 'email' ? 'Fill in the vendor email.' : 'Fill in the vendor WhatsApp number.')
+    if (!to.trim()) return invalidTo(setErr, channel === 'email' ? 'Fill in the vendor email.' : 'Fill in the vendor WhatsApp number.', 'stv-to')
     // a window opened now (not after the answer) is not stopped by the browser's popup blocker
     const win = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null
     send.mutate(undefined, {
@@ -119,7 +119,7 @@ export function SendToVendorModal({ poId, number, proofName, onClose }: {
 
       {channel === 'proof' ? (
         <div className="space-y-3">
-          <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-8 text-center text-sm transition-colors focus-within:ring-2 focus-within:ring-primary/30 hover:bg-muted/40">
+          <label data-field="stv-proof" className="flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-8 text-center text-sm transition-colors focus-within:ring-2 focus-within:ring-primary/30 hover:bg-muted/40">
             {file ? <FileText className="size-6 text-primary" /> : <Upload className="size-6 text-muted-foreground" />}
             <span className="max-w-full break-words font-medium">{file ? file.name : 'Choose a photo or PDF'}</span>
             <span className="text-xs text-muted-foreground">{file ? 'Click to choose another file' : 'Purchase receipt / invoice, 15 MB at most'}</span>

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, PackageOpen, Plus, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { DSA_STATUS, useDsaBom, useDsaStock, useDsaUsers, useDsas, useSaveDsa, type Dsa, type DsaDetail, type DsaItem } from '@/features/disassembly/api'
 import { bomText, fmtDate, fmtQty } from '@/features/mrp/api'
 import { MaterialRows, SourceChoice, materialLines, type MaterialRow, type OrderSource } from '@/components/mrp/OrderParts'
@@ -71,12 +71,12 @@ export function DsaFormModal({ open, onClose, order }: { open: boolean; onClose:
 
   const submit = () => {
     setErr(null)
-    if (!product) return setErr('Select the product to take apart.')
-    if (!(n > 0)) return setErr('Quantity must be more than 0.')
-    if (!source) return setErr('Select the source warehouse.')
+    if (!product) return invalidTo(setErr, 'Select the product to take apart.', 'Search a product')
+    if (!(n > 0)) return invalidTo(setErr, 'Quantity must be more than 0.', 'Quantity to take apart')
+    if (!source) return invalidTo(setErr, 'Select the source warehouse.', 'Source warehouse')
     const { lines, error } = materialLines(materials)
     if (error) return setErr(error)
-    if (withoutBom && lines.length === 0) return setErr('Without a BoM, add at least one component.')
+    if (withoutBom && lines.length === 0) return invalidTo(setErr, 'Without a BoM, add at least one component.', 'Add a component')
     save.mutate({
       id: order?.id,
       data: {

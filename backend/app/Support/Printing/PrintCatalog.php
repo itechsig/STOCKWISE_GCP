@@ -14,6 +14,7 @@ use App\Models\StockOpname;
 use App\Models\StockTransfer;
 use App\Models\User;
 use App\Support\Prices;
+use App\Support\SalesRows;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -331,7 +332,7 @@ final class PrintCatalog
         if ($data === null) {
             return null;
         }
-        $data['lines'] = array_values(array_map(fn ($l, $i) => ['no' => $i + 1] + $l, $data['lines'], array_keys($data['lines'])));
+        $data['lines'] = array_values(array_map(fn ($l, $i) => $l + ['no' => $i + 1], $data['lines'], array_keys($data['lines'])));
 
         return self::related($type, $data);
     }
@@ -466,12 +467,11 @@ final class PrintCatalog
 
     private static function sq(int $id): ?array
     {
-        $q = SalesQuotation::with(['lines', 'responsible:id,name'])->find($id);
+        $q = SalesQuotation::with(['rows', 'responsible:id,name'])->find($id);
         if (! $q) {
             return null;
         }
-        $lines = $q->lines->sortBy([['sort', 'asc'], ['id', 'asc']])->map(fn ($l) => ['_item' => $l->item_id, 'section' => $l->section, 'kind' => $l->line_type, 'item_code' => $l->item_code,
-            'description' => $l->description, 'qty' => $l->qty, 'unit' => $l->unit, 'price' => $l->price, 'discount' => $l->discount_pct, 'amount' => $l->line_total, 'note' => $l->note])->values()->all();
+        $lines = SalesRows::forDocument($q->rows);
 
         return ['header' => ['number' => $q->number, 'revision' => $q->revision, 'date' => $q->quotation_date, 'valid_until' => $q->valid_until,
             'customer' => $q->customer_name, 'contact_person' => $q->contact_person, 'business_unit' => $q->business_unit, 'billing_address' => $q->billing_address,
@@ -484,12 +484,11 @@ final class PrintCatalog
 
     private static function so(int $id): ?array
     {
-        $o = SalesOrder::with(['lines', 'responsible:id,name'])->find($id);
+        $o = SalesOrder::with(['rows', 'responsible:id,name'])->find($id);
         if (! $o) {
             return null;
         }
-        $lines = $o->lines->sortBy([['sort', 'asc'], ['id', 'asc']])->map(fn ($l) => ['_item' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'qty' => $l->qty,
-            'unit' => $l->unit, 'price' => $l->price, 'discount' => $l->discount_pct, 'amount' => $l->line_total, 'note' => $l->note])->values()->all();
+        $lines = SalesRows::forDocument($o->rows);
 
         return ['header' => ['number' => $o->number, 'date' => $o->order_date, 'delivery_date' => $o->delivery_date, 'customer' => $o->customer_name,
             'customer_po' => $o->customer_po, 'contact_person' => $o->contact_person, 'billing_address' => $o->billing_address, 'ship_address' => $o->delivery_address, 'payment_terms' => $o->payment_terms,

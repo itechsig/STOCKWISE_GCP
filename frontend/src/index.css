@@ -207,3 +207,8 @@
 .sw-aurora-vivid > i:nth-child(4) { background: #a78bfa; }
 .sw-aurora-vivid > i:nth-child(5) { width: 34vmax; height: 34vmax; right: -8vmax; bottom: -14vmax; background: #fbbf24; animation: sw-drift-b 12s ease-in-out infinite alternate-reverse; }
 .sw-login .sw-cursor-trail { z-index: 10; }
+
+/* a field not filled in right (lib/fieldError): red until it is changed; a group of choices or a photo box gets a red frame */
+[data-field-error] { border-color: hsl(var(--destructive)) !important; background-color: hsl(var(--destructive) / .06) !important; }
+[data-field-error]:focus-visible { box-shadow: 0 0 0 2px hsl(var(--destructive) / .25) !important; }
+[data-field-error]:not(input, select, textarea, button) { outline: 1px solid hsl(var(--destructive)); outline-offset: 3px; border-radius: .375rem; }

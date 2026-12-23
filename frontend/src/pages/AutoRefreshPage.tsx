@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useState } from 'react'
 import { apiErrorMessage } from '@/lib/api'
 import { MAX_SECONDS, MIN_SECONDS, useAutoRefresh, useSaveAutoRefresh, type AutoRefresh } from '@/features/autoRefresh/api'
@@ -23,7 +24,7 @@ function AutoRefreshForm({ saved }: { saved: AutoRefresh }) {
   const submit = () => {
     setErr(null)
     if (!Number.isInteger(value) || value < MIN_SECONDS || value > MAX_SECONDS) {
-      setErr(`Fill in ${MIN_SECONDS} to ${MAX_SECONDS} seconds.`)
+      invalidTo(setErr, `Fill in ${MIN_SECONDS} to ${MAX_SECONDS} seconds.`, 'Seconds')
       return
     }
     save.mutate({ enabled, seconds: value }, { onError: (e) => setErr(apiErrorMessage(e)) })

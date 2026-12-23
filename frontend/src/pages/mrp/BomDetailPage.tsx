@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Archive, CheckCircle2, Copy, Loader2, Pencil, Plus, Save, Trash2, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { ACTIVITY_LABEL, fmtDate, fmtQty, useBom, useBomStep, useSaveBom, type BomDetail, type MrpItem } from '@/features/mrp/api'
 import { BomStatusBadge, MrpItemPicker, Warn } from '@/components/mrp/MrpParts'
@@ -44,17 +44,17 @@ function BomEditor({ bom, onDone }: { bom?: BomDetail; onDone: (id: number) => v
 
   const submit = () => {
     setErr(null)
-    if (!f.product) return setErr('Select the finished product.')
-    if (!(num(f.output) > 0)) return setErr('Fill in how many the BoM makes.')
-    if (f.lines.length === 0) return setErr('Add at least one component.')
+    if (!f.product) return invalidTo(setErr, 'Select the finished product.', 'Search the finish')
+    if (!(num(f.output) > 0)) return invalidTo(setErr, 'Fill in how many the BoM makes.', 'This BoM makes')
+    if (f.lines.length === 0) return invalidTo(setErr, 'Add at least one component.', 'Add a component')
     const bad = f.lines.find((l) => !(Number(l.qty.replace(',', '.')) > 0))
-    if (bad) return setErr(`Quantity of ${bad.code} must be more than 0.`)
+    if (bad) return invalidTo(setErr, `Quantity of ${bad.code} must be more than 0.`, `Qty ${bad.code}`)
     if (leftoversReady) {
       const unset = f.lines.find((l) => (l.left ?? '').trim() === '' || !(num(l.left!) >= 0))
       if (unset) return setErr(`Fill in the estimated leftover of ${unset.code} (0 when nothing is left over).`)
     }
     const badLeft = f.leftovers.find((l) => !(Number(l.qty.replace(',', '.')) > 0))
-    if (badLeft) return setErr(`Leftover of ${badLeft.code} must be more than 0.`)
+    if (badLeft) return invalidTo(setErr, `Leftover of ${badLeft.code} must be more than 0.`, `Leftover ${badLeft.code}`)
     save.mutate({
       id: bom?.id,
       data: {

@@ -306,7 +306,7 @@ export function PoTodoList() {
   const act = usePoDraftActions()
   const navigate = useNavigate()
   const go = () => {
-    if (!vendors.length) return invalidTo(() => {}, 'Pick at least one vendor.')
+    if (!vendors.length) return invalidTo(() => {}, 'Pick at least one vendor.', 'po-vendors')
     act.toDraftTable.mutate({ line_ids: c.live.map((l) => l.id), vendor_ids: vendors }, { onSuccess: () => { c.clear(); setVendors([]); navigate('/purchase-orders/draft') } })
   }
   return (
@@ -323,7 +323,7 @@ export function PoTodoList() {
         </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-2.5">
-        <VendorPicker picked={vendors} onChange={setVendors} />
+        <div data-field="po-vendors"><VendorPicker picked={vendors} onChange={setVendors} /></div>
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted-foreground">{c.live.length ? `${c.live.length} items · ${vendors.length} vendors` : ''}</span>
           <Button disabled={!c.live.length || act.toDraftTable.isPending} onClick={go}>{act.toDraftTable.isPending ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />} Add to Price Quotation</Button>
@@ -565,8 +565,8 @@ function QuoteModal({ l, onClose }: { l: PoDraftLine; onClose: () => void }) {
   const fill = (q?: PoQuote) => { setPrice(q ? typed(q.unit_price) : ''); setAvailability(q?.availability ?? ''); setEta(q?.eta ?? ''); setNote(q?.note ?? '') }
   const save = () => {
     setErr(null)
-    if (!vendorId) return invalidTo(setErr, 'Select a vendor.')
-    if (price.trim() === '' || !(num(price) >= 0)) return invalidTo(setErr, 'Fill in the unit price.')
+    if (!vendorId) return invalidTo(setErr, 'Select a vendor.', 'q-vendor')
+    if (price.trim() === '' || !(num(price) >= 0)) return invalidTo(setErr, 'Fill in the unit price.', 'q-price')
     act.quote.mutate({ id: l.id, vendor_id: Number(vendorId), unit_price: num(price), availability: availability.trim() || null, eta: eta || null, note: note.trim() || null }, {
       onSuccess: () => { setVendorId(''); fill() },
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -705,7 +705,7 @@ function ReasonModal({ ask, onClose }: { ask: Ask; onClose: () => void }) {
   const from = ask.line.quotes.find((q) => q.chosen)
   const save = () => {
     setErr(null)
-    if (reason.trim().length < 5) return invalidTo(setErr, 'Write a reason of at least 5 characters.')
+    if (reason.trim().length < 5) return invalidTo(setErr, 'Write a reason of at least 5 characters.', 'ask-reason')
     const opts = { onSuccess: onClose, onError: (e: unknown) => setErr(apiErrorMessage(e)) }
     if (ask.kind === 'change') act.changePick.mutate({ id: ask.line.id, quote_id: ask.quote.id, reason: reason.trim() }, opts)
     else act.returnQuotation.mutate({ id: ask.line.id, note: reason.trim() }, opts)
@@ -808,7 +808,7 @@ export function PoDraftPage() {
       return
     }
     const price = num(text)
-    if (!(price >= 0)) { toast.invalid('The price must be a number.'); forget(); return }
+    if (!(price >= 0)) { forget(); invalidTo(null, 'The price must be a number.', `price-${key}`); return }
     if (q && q.unit_price === price) { forget(); return }
     const keep = q ? { note: isPiNote(q.note) ? null : q.note, availability: q.availability, eta: q.eta } : {}
     act.setPrice.mutate({ id: l.id, vendor_id: vendor, unit_price: price, ...keep }, { onSuccess: forget, onError: fail })
@@ -838,7 +838,7 @@ export function PoDraftPage() {
       return (
         <td key={v.id} className={cn('border-l px-2 py-1.5 text-right align-top', isPick(l, q) && 'bg-emerald-50 dark:bg-emerald-950/40')} title={tip}>
           <div className="flex items-center justify-end gap-1">
-            <Input className="h-8 w-32 text-right tabular-nums" inputMode="decimal" placeholder="–" aria-label={`Price ${v.name} for ${l.description}`}
+            <Input className="h-8 w-32 text-right tabular-nums" inputMode="decimal" placeholder="–" data-field={`price-${key}`} aria-label={`Price ${v.name} for ${l.description}`}
               value={typed[key] ?? (q ? money(q.unit_price) : '')} onChange={(e) => setTyped((t) => ({ ...t, [key]: e.target.value }))} onBlur={() => save(l, v.id, key)} />
             <NoteIcon note={q?.note} label={`Note ${v.name} for ${l.description}`} onClick={() => setNoting({ line: l, vendor: v })} />
           </div>
@@ -1031,8 +1031,8 @@ function EditItemModal({ item, onClose }: { item: PoDraftLine; onClose: () => vo
   const [err, setErr] = useState<string | null>(null)
   const save = () => {
     setErr(null)
-    if (!description.trim()) return invalidTo(setErr, 'Fill in the item description.')
-    if (!qty.trim() || !(num(qty) > 0)) return invalidTo(setErr, 'Qty must be greater than 0.')
+    if (!description.trim()) return invalidTo(setErr, 'Fill in the item description.', 'Description')
+    if (!qty.trim() || !(num(qty) > 0)) return invalidTo(setErr, 'Qty must be greater than 0.', 'Qty')
     act.updateItem.mutate({ id: item.id, description: description.trim(), qty: num(qty) }, {
       onSuccess: () => onClose(),
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -1080,7 +1080,7 @@ function CreatePoModal({ vendorId, vendorName, lines, left, onClose, onDone }: {
   const submit = () => {
     setErr(null)
     const bad = lines.find((l) => !(num(qtyOf(l)) > 0) || priceOf(l).trim() === '' || !(num(priceOf(l)) >= 0))
-    if (bad) return invalidTo(setErr, `Fill in qty (> 0) and price of ${bad.description}.`)
+    if (bad) return invalidTo(setErr, `Fill in qty (> 0) and price of ${bad.description}.`, `${num(qtyOf(bad)) > 0 ? 'Price' : 'Qty'} ${bad.description}`)
     act.submit.mutate({
       line_ids: lines.map((l) => l.id), vendor_id: vendorId, expected_date: expected || null, notes: notes.trim() || null,
       lines: lines.map((l) => ({ id: l.id, qty: num(qtyOf(l)), unit_price: num(priceOf(l)), ...(unit[l.id] ? { unit_id: unit[l.id] } : {}) })),

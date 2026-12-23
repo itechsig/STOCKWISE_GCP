@@ -4,7 +4,7 @@ import { Copy, Loader2, Share2, UserRoundCheck, Users, X } from 'lucide-react'
 import type { ProxyPerson, RequestProxy } from '@/features/itemRequests/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { confirmDialog } from '@/components/ui/confirm'
 
 const until = (v: string) => new Date(v).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -36,7 +36,7 @@ export function ProxyPickup({ number, proxy, busy, onCreate, onCancel, searchPeo
 
   const save = async () => {
     setErr(null)
-    if (!name.trim()) return setErr('Select the representative name from Employee Data.')
+    if (!name.trim()) return invalidTo(setErr, 'Select the representative name from Employee Data.', 'proxy-name')
     try { await onCreate(name.trim()); setAsking(false); setName('') } catch (e) { setErr((e as { message?: string }).message ?? 'Failed to create the code.') }
   }
   const text = proxy?.code ? `Pick up requested items ${number} at STOCKWISE warehouse under the name ${proxy.name}. Show this QR or give the code ${proxy.code} to the warehouse admin.` : ''

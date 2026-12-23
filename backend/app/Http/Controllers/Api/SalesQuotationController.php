@@ -12,6 +12,7 @@ use App\Services\SalesOrderService;
 use App\Services\SalesQuotationSender;
 use App\Services\SalesQuotationService;
 use App\Support\LooseSearch;
+use App\Support\SalesRows;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -110,7 +111,8 @@ class SalesQuotationController extends Controller
             'customer_response' => $q->customer_response ? ['value' => $q->customer_response, 'name' => $q->customer_response_name, 'note' => $q->customer_response_note, 'at' => $this->iso($q->customer_responded_at)] : null,
             'po' => ['number' => $q->po_number, 'date' => $q->po_date?->toDateString(), 'status' => $q->po_status, 'checked' => $step('po_checked', 'po_checked_by'),
                 'differences' => $q->po_mismatch ? json_decode($q->po_mismatch, true) : []],
-            'lines' => $q->lines()->with('item:id,product_kind')->get()->map(fn ($l) => [
+            'line_actions' => SalesRows::ready(),
+            'lines' => $q->rows()->with('item:id,product_kind')->get()->map(fn ($l) => SalesRows::read($l) + [
                 'id' => $l->id, 'line_type' => $l->line_type, 'item_id' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'kind' => $l->item?->product_kind ?? ($l->line_type === 'ITEM' ? 'BARANG' : $l->line_type),
                 'qty' => MrpQty::num($l->qty), 'unit' => $l->unit, 'base_qty' => MrpQty::num($l->base_qty), 'base_unit' => $l->base_unit,
                 'price' => (float) $l->price, 'discount_pct' => (float) $l->discount_pct, 'line_total' => (float) $l->line_total, 'note' => $l->note, 'section' => $l->section,
@@ -158,7 +160,7 @@ class SalesQuotationController extends Controller
         $past = $ready ? SalesQuotation::query()->where('customer_id', $customer)->whereNotNull('contact_person') : null;
 
         return response()->json(['data' => [
-            'form_ready' => $ready,
+            'form_ready' => $ready, 'line_actions' => SalesRows::ready(),
             'business_units' => SalesQuotation::BUSINESS_UNITS,
             'billing_ready' => SalesQuotation::billingReady(),
             'contacts' => $customer && $past ? $past->orderByDesc('id')->pluck('contact_person')->prepend(Customer::find($customer)?->contact_person)->filter()->unique()->take(20)->values() : [],
@@ -202,10 +204,11 @@ class SalesQuotationController extends Controller
     /** The customer's answer, recorded by Sales (by phone, e-mail …). */
     public function respond(Request $request, SalesQuotation $quotation): JsonResponse
     {
-        $data = $request->validate(['response' => ['required', Rule::in(array_keys(SalesQuotationService::RESPONSES))], 'name' => ['required', 'string', 'max:150'], 'note' => ['nullable', 'string', 'max:1000']],
+        $data = $request->validate(['response' => ['required', Rule::in(array_keys(SalesQuotationService::RESPONSES))], 'name' => ['required', 'string', 'max:150'], 'note' => ['nullable', 'string', 'max:1000'],
+            'options' => ['nullable', 'array', 'max:200'], 'options.*' => ['integer']],
             ['name.required' => 'Isi nama orang di pelanggan yang menjawab.']);
 
-        return $this->show($request, $this->service->respond($quotation, $request->user(), $data['response'], $data['name'], $data['note'] ?? null));
+        return $this->show($request, $this->service->respond($quotation, $request->user(), $data['response'], $data['name'], $data['note'] ?? null, $data['options'] ?? null));
     }
 
     public function confirm(Request $request, SalesQuotation $quotation): JsonResponse
@@ -359,16 +362,15 @@ class SalesQuotationController extends Controller
             'rfq_reference' => ['nullable', 'string', 'max:100'],
             'lines.*.section' => ['nullable', 'string', 'max:100'],
             'lines' => ['required', 'array', 'min:1', 'max:200'],
-            'lines.*.line_type' => ['nullable', Rule::in(['ITEM', 'FREE', 'TEXT'])],
+            ...SalesRows::rules(),
             'lines.*.item_id' => ['nullable', 'integer'],
             'lines.*.description' => ['nullable', 'string', 'max:400'],
-            'lines.*.qty' => ['required'],
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
-            'lines.*.price' => ['required'],
+            'lines.*.price' => ['required_unless:lines.*.line_type,GROUP,NOTE'],
             'lines.*.discount_pct' => ['nullable'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
             'lines.*.alias' => ['nullable', 'string', 'max:400'], // optional: another name of the item, kept in its master
-        ], ['customer_id.required' => 'Pilih pelanggan.', 'valid_until.required' => 'Isi masa berlaku quotation.', 'lines.required' => 'Tambahkan minimal satu baris.', 'lines.*.price.required' => 'Isi harga tiap baris.']);
+        ], ['customer_id.required' => 'Pilih pelanggan.', 'valid_until.required' => 'Isi masa berlaku quotation.', 'lines.required' => 'Tambahkan minimal satu baris.', 'lines.*.qty.required_unless' => 'Isi jumlah tiap baris.', 'lines.*.price.required_unless' => 'Isi harga tiap baris.']);
     }
 
     private function summary(SalesQuotation $q): array

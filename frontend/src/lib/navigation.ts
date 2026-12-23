@@ -1,4 +1,4 @@
-import { Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, Wrench, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2 } from 'lucide-react'
+import { Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2 } from 'lucide-react'
 
 /** One menu entry: the sidebar, the breadcrumb and the menu search all read this. */
 export interface NavItem {
@@ -159,10 +159,8 @@ export const NAV: NavGroup[] = [
   {
     label: 'MASTER DATA', tone: 'bg-amber-100 text-amber-700',
     items: [
-      { to: '/items?kind=BARANG', label: 'Barang', icon: Package, keywords: 'items master barang stok produk', permissions: ['item.view'] },
-      { to: '/items?kind=JASA', label: 'Jasa', icon: Wrench, keywords: 'services master jasa servis layanan', permissions: ['item.view'] },
-      // shown in Inventory › Products beside Barang and Jasa; same icon as Barang (the user wants no Liquid icon of its own)
-      { to: '/items?kind=LIQUID', label: 'Liquid', icon: Package, keywords: 'liquid gas cair master produk', permissions: ['item.view'] },
+      // one list for goods, services and liquids; the type is a filter on the page
+      { to: '/items', label: 'Master Produk', icon: Package, keywords: 'items master barang stok produk goods jasa services servis layanan liquid gas cair', permissions: ['item.view'] },
       { to: '/warehouses', label: 'Warehouses', icon: WarehouseIcon, keywords: 'master gudang rak lokasi zona baris kolom bin warehouse rack location', permissions: ['master.warehouse.view'] },
       { to: '/customers', label: 'Customers', icon: Contact, keywords: 'master pelanggan customer', permissions: ['master.customer.view', 'master.customer.manage', 'po.view'] },
       { to: '/vendors', label: 'Vendor', icon: Store, keywords: 'master vendor supplier pemasok', permissions: ['master.vendor.view'] },

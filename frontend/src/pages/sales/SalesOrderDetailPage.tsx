@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Ban, CheckCircle2, Loader2, PackageCheck, PackagePlus, Pencil, Send } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { DELIVERY, SO_ACTIVITY, SO_STATUS, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
@@ -28,6 +28,9 @@ import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { confirmDialog } from '@/components/ui/confirm'
 import { usePrices } from '@/auth/prices'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
+import { isCounted, isText } from '@/lib/salesRows'
+import { RowMarks } from '@/components/sales/RowActions'
+import { TextLine } from './SalesQuotationDetailPage'
 
 /**
  * The items (the document and its approval): what is ordered, how far the warehouse is, then the money with the totals
@@ -39,6 +42,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   const sale = canSee && so.lines.some((l) => (l.price ?? 0) > 0 || l.price_source || l.price_missing)
   const discount = sale && so.lines.some((l) => l.discount_pct)
   const progress = delivery && (!['DRAFT', 'WAITING'].includes(so.status) || so.lines.some((l) => l.requested > 0 || l.issued > 0))
+  const no = new Map(so.lines.filter((l) => !isText(l)).map((l, i) => [l.id, i + 1]))
   const stockCols = delivery ? (progress ? 4 : 1) : 0
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
@@ -55,14 +59,16 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
           </tr></thead>
           <tbody className="divide-y">
             {so.lines.map((l, i) => {
-              const noStock = l.free ? 'Not matched yet' : l.non_stock ? 'Text line · no stock' : l.kind === 'JASA' ? 'Service' : null
+              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sale} span={3 + stockCols + (sale ? 1 : -1) + (discount ? 1 : 0)} />
+              const noStock = !isCounted(l) ? 'Not selected' : l.free ? 'Not matched yet' : l.non_stock ? 'Text line · no stock' : l.kind === 'JASA' ? 'Service' : null
               const short = l.available != null && l.available < l.base_qty - l.issued
               return (
                 <tr key={l.id} className="align-top">
-                  <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{i + 1}</td>
+                  <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{no.get(l.id)}</td>
                   <td className="px-4 py-3">
                     <div className="font-medium leading-snug">{l.description}</div>
                     <div className="mt-0.5 text-xs text-muted-foreground">{l.free ? <span className="text-amber-700">to be matched by the warehouse</span> : l.item_code}{l.note ? ` · ${l.note}` : ''}</div>
+                    <RowMarks row={l} />
                   </td>
                   <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}{unit(l.unit)}{l.unit !== l.base_unit && !l.free && l.base_unit && <div className="text-[11px] font-normal text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>
                   {delivery && (noStock ? <td colSpan={stockCols} className="px-4 py-3 text-right text-xs text-muted-foreground">{noStock}</td> : <>
@@ -75,7 +81,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                   </>)}
                   {sale && <td className={num}>{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{delivery && l.price_source && <div className="ml-auto max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>}
                   {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}
-                  {sale && <td className={cn(num, 'font-medium')}>{l.price_missing ? '—' : rupiah(l.line_total)}</td>}
+                  {sale && <td className={cn(num, isCounted(l) ? 'font-medium' : 'text-muted-foreground')}>{l.price_missing ? '—' : rupiah(l.line_total)}</td>}
                 </tr>
               )
             })}
@@ -122,8 +128,8 @@ function DeliveredModal({ so, shipment, onClose }: { so: SoDetail; shipment: SoS
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     setErr(null)
-    if (!to.trim()) return setErr('Fill in who received the goods.')
-    if (!photo) return setErr('Add the photo of the signed delivery note.')
+    if (!to.trim()) return invalidTo(setErr, 'Fill in who received the goods.', 'Received by')
+    if (!photo) return invalidTo(setErr, 'Add the photo of the signed delivery note.', 'Proof photo')
     step.delivered.mutate({ shipment: shipment.id, delivered_on: on, delivered_to: to.trim(), note: note.trim() || null, photo },
       { onSuccess: () => { toast.success(`${shipment.no} delivered.`); onClose() }, onError: (e) => setErr(apiErrorMessage(e)) })
   }
@@ -191,9 +197,9 @@ export function SalesOrderDetailPage() {
       {so.quotation && <div className="rounded-md border px-3 py-2 text-sm">From quotation <Link className="font-medium text-primary hover:underline" to={`/sales-quotations/${so.quotation.id}`}>{so.quotation.label}</Link>
         {so.quotation.current_id !== so.quotation.id && so.quotation.current_label && <> · now on <Link className="text-primary hover:underline" to={`/sales-quotations/${so.quotation.current_id}`}>{so.quotation.current_label}</Link></>}
         {so.quotation.approved_by && <span className="text-muted-foreground"> · prices approved by {so.quotation.approved_by} {fmtDate(so.quotation.approved_at)}</span>}</div>}
-      {so.status === 'DRAFT' && so.lines.some((l) => l.price_missing) && (
+      {so.status === 'DRAFT' && so.lines.some((l) => l.price_missing && isCounted(l)) && (
         <div className="flex flex-col items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between dark:bg-amber-950/30">
-          <span>{so.lines.filter((l) => l.price_missing).length} item(s) have no price in Sales Information for this customer. Make a quotation first; once the Direktur and the customer agree, send this order to approval and the price is filled in.</span>
+          <span>{so.lines.filter((l) => l.price_missing && isCounted(l)).length} item(s) have no price in Sales Information for this customer. Make a quotation first; once the Direktur and the customer agree, send this order to approval and the price is filled in.</span>
           {can('sq.create') && so.customer && <Button size="sm" className="shrink-0" onClick={() => navigate('/sales-quotations/new', { state: quotationFor(so) })}>Create Quotation</Button>}
         </div>
       )}
@@ -216,7 +222,7 @@ export function SalesOrderDetailPage() {
           ]} />
         </DocSection>
       </div>
-      <DocSection title="Items" count={so.lines.length} flush><SoLines so={so} /></DocSection>
+      <DocSection title="Items" count={so.lines.filter((l) => !isText(l)).length} flush><SoLines so={so} /></DocSection>
       {so.terms_conditions && <DocSection title="Terms & Condition"><p className="whitespace-pre-wrap">{so.terms_conditions}</p></DocSection>}
       {so.notes && <DocSection title="Notes"><p className="whitespace-pre-wrap">{so.notes}</p></DocSection>}
       {(approvedOnce || so.requests.length > 0) && (

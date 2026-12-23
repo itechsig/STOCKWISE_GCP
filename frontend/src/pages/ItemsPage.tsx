@@ -23,6 +23,8 @@ import { useInfiniteRows } from '@/components/InfiniteRows'
 import { confirmDialog } from '@/components/ui/confirm'
 import { FilterBar } from '@/components/FilterBar'
 
+const KINDS: Record<string, string> = { BARANG: 'Goods', JASA: 'Services', LIQUID: 'Liquid' }
+
 const HIDDEN_COLUMNS_STORAGE_KEY = 'stockwise:items-hidden-columns'
 
 function loadHiddenColumns(): Set<string> {
@@ -39,7 +41,7 @@ export function ItemsPage() {
   // ?search=<kode> — opened from a link elsewhere (e.g. Hasil Produk in Manufaktur)
   const [params] = useSearchParams()
   const urlSearch = params.get('search') ?? ''
-  // ?kind=BARANG|JASA — the sidebar's Master Produk › Barang / Jasa
+  // ?kind=BARANG|JASA|LIQUID — the type filter; kept in the address, so a link can open the list filtered
   const [, setParams] = useSearchParams()
   const kind = (params.get('kind') ?? '').toUpperCase()
   const setKind = (k: string) => setParams((p) => { const n = new URLSearchParams(p); if (k) n.set('kind', k); else n.delete('kind'); return n }, { replace: true })
@@ -198,7 +200,7 @@ export function ItemsPage() {
       key: 'kind',
       header: 'Type',
       className: 'whitespace-nowrap',
-      cell: (r) => <Badge variant={r.product_kind === 'JASA' ? 'warning' : r.product_kind === 'LIQUID' ? 'default' : 'neutral'}>{r.product_kind === 'JASA' ? 'Services' : r.product_kind === 'LIQUID' ? 'Liquid' : 'Item'}</Badge>,
+      cell: (r) => <Badge variant={r.product_kind === 'JASA' ? 'warning' : r.product_kind === 'LIQUID' ? 'default' : 'neutral'}>{KINDS[r.product_kind ?? 'BARANG'] ?? r.product_kind}</Badge>,
     },
     { key: 'induk', header: 'Main Category', className: 'whitespace-nowrap', cell: (r) => r.category_breakdown?.induk ?? '—' },
     { key: 'anak1', header: 'Sub Category 1', className: 'whitespace-nowrap', cell: (r) => r.category_breakdown?.anak_1 ?? '—' },
@@ -323,8 +325,8 @@ export function ItemsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={kind === 'JASA' ? 'Services' : kind === 'BARANG' ? 'Items' : kind === 'LIQUID' ? 'Liquid' : 'Items & Services'}
-        subtitle={`${data ? `${data.meta.total.toLocaleString('id-ID')} product` : 'Loading…'} — ${services ? 'services: no unit, no stock' : 'items (with stock) and services, with their categories'}`}
+        title="Master Produk"
+        subtitle={data ? `${data.meta.total.toLocaleString('id-ID')} products` : undefined}
         icon={<Package className="size-5" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -338,16 +340,6 @@ export function ItemsPage() {
           </div>
         }
       />
-
-      {/* Semua / Barang / Jasa */}
-      <div className="inline-flex rounded-lg border bg-card p-0.5" role="tablist" aria-label="Product type">
-        {([['', 'All'], ['BARANG', 'Item'], ['LIQUID', 'Liquid'], ['JASA', 'Services']] as const).map(([k, label]) => (
-          <button key={k || 'all'} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
-            className={kind === k ? 'rounded-md bg-primary/10 px-4 py-1.5 text-sm font-medium text-primary' : 'rounded-md px-4 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground'}>
-            {label}
-          </button>
-        ))}
-      </div>
 
       {/* the column picker stays in sight on a phone too (not folded behind "Filter") */}
       <FilterBar end={
@@ -389,6 +381,10 @@ export function ItemsPage() {
           <Sparkles className="size-4" />
           Smart Search
         </Button>
+        <select className="h-9 max-w-full rounded-md border border-input bg-card px-3 text-sm" aria-label="Product type" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">All types</option>
+          {Object.entries(KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
         <select
           className="h-9 max-w-full rounded-md border border-input bg-card px-3 text-sm"
           value={induk}

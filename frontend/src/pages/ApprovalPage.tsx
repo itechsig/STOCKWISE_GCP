@@ -40,7 +40,7 @@ import { Chatter } from '@/components/documents/Chatter'
 import { LastUpdate } from '@/components/purchasing/LastUpdate'
 import { LinePriceInfo, PoUnitNote } from '@/components/purchasing/LinePriceInfo'
 import { useFeed, type DocType } from '@/features/documents/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { LineImagesCell, RequestImages } from '@/components/itemRequests/RequestImages'
 
 const fmtQty = (n: number | string | null | undefined) => (n == null ? '' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 }))
@@ -707,7 +707,7 @@ function DecisionBar({ approveLabel, rejectLabel, busy, onApprove, onReject, onR
     const back = rejecting === 'return'
     // an empty note is a validation (😆), not a greyed-out button
     const submit = () => {
-      if (!note.trim()) return toast.invalid(back ? 'A note is required: write why it is revised.' : 'The rejection reason is required.')
+      if (!note.trim()) return invalidTo(null, back ? 'A note is required: write why it is revised.' : 'The rejection reason is required.', 'Notes')
       if (back) onReturn?.(note.trim())
       else onReject?.(note.trim())
     }

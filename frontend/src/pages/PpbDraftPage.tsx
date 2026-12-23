@@ -96,7 +96,7 @@ export function DraftLinesList() {
   const saveQty = (l: DraftLineRow) => {
     const v = Number((qty[l.id] ?? '').replace(',', '.'))
     if (qty[l.id] === undefined || v === l.qty) return
-    if (!(v > 0)) { setErr('Qty must be more than 0.'); setQty((q) => { const n = { ...q }; delete n[l.id]; return n }); return }
+    if (!(v > 0)) { setQty((q) => { const n = { ...q }; delete n[l.id]; return n }); invalidTo(setErr, 'Qty must be more than 0.', `Qty ${l.deskripsi_barang}`); return }
     act.update.mutate({ id: l.id, qty: v }, { onError: (e) => setErr(apiErrorMessage(e)) })
   }
   const submit = () => {
@@ -224,10 +224,10 @@ function SavedDraftsList() {
   const [editing, setEditing] = useState<SavedDraft | null>(null)
   const [qty, setQty] = useState<Record<number, string>>({})
   if (isLoading || !data?.length) return null
-  const saveQty = (id: number, was: number) => {
+  const saveQty = (id: number, was: number, name: string) => {
     const v = Number((qty[id] ?? '').replace(',', '.'))
     if (qty[id] === undefined || v === was) return
-    if (!(v > 0)) { toast.invalid('Qty must be more than 0.'); setQty((q) => { const n = { ...q }; delete n[id]; return n }); return }
+    if (!(v > 0)) { invalidTo(null, 'Qty must be more than 0.', `Qty ${name}`); setQty((q) => { const n = { ...q }; delete n[id]; return n }); return }
     lineAct.update.mutate({ id, qty: v }, { onError: (e) => toast.fromError(e, apiErrorMessage(e)) })
   }
   return (
@@ -256,7 +256,7 @@ function SavedDraftsList() {
                     <td className="px-4 py-2"><div className="font-medium">{l.deskripsi_barang}</div><div className="text-xs text-muted-foreground">{l.kode_barang ?? 'New item (outside the master)'}</div></td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{fmtQty(l.available)}</td>
                     <td className="px-3 py-1.5"><div className="flex items-center justify-end gap-1">
-                      <Input className="h-8 w-20 text-right tabular-nums" inputMode="decimal" aria-label={`Qty ${l.deskripsi_barang}`} value={qty[l.id] ?? String(l.qty)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l.id, l.qty)} />
+                      <Input className="h-8 w-20 text-right tabular-nums" inputMode="decimal" aria-label={`Qty ${l.deskripsi_barang}`} value={qty[l.id] ?? String(l.qty)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l.id, l.qty, l.deskripsi_barang)} />
                       <span className="w-10 text-xs text-muted-foreground">{l.satuan ?? ''}</span></div></td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right"><Button size="sm" variant="ghost" className="h-8" disabled={act.release.isPending} onClick={() => act.release.mutate({ id: d.id, line: l.id })}>Return to the list</Button></td>
                   </tr>
@@ -345,20 +345,20 @@ export function PpbDraftPage() {
     divisi: divisi.trim() || null, tgl_diperlukan: tglDiperlukan || null, peminta: peminta.trim() || null, keterangan: keterangan.trim() || null,
     lines: lines.map((l) => ({ id: l.id, item_id: l.item_id, kode_barang: l.kode_barang, deskripsi_barang: l.deskripsi_barang.trim(), qty: Number(l.qty), satuan: l.satuan, catatan: l.catatan?.trim() || null })),
   })
-  const check = () => {
-    if (lines.length === 0) return 'A draft must have at least one item.'
-    const bad = lines.find((l) => !l.deskripsi_barang.trim() || !(Number(l.qty) > 0))
-    return bad ? 'Each row needs an item name and qty above 0.' : null
+  const check = (): [string, string] | null => {
+    if (lines.length === 0) return ['A draft must have at least one item.', 'Search items']
+    const bad = lines.findIndex((l) => !l.deskripsi_barang.trim() || !(Number(l.qty) > 0))
+    return bad >= 0 ? ['Each row needs an item name and qty above 0.', `Row ${lines[bad].deskripsi_barang.trim() ? 'qty' : 'item name'} ${bad + 1}`] : null
   }
   const save = () => {
     setErr(null)
-    const e = check(); if (e) return invalidTo(setErr, e)
+    const e = check(); if (e) return invalidTo(setErr, ...e)
     act.save.mutate(payload(), { onSuccess: () => setDirty(false), onError: (x) => setErr(apiErrorMessage(x)) })
   }
   const submit = async () => {
     setErr(null)
-    const e = check(); if (e) return invalidTo(setErr, e)
-    if (!noPpb.trim()) return invalidTo(setErr, 'Fill in the Purchase Request No.')
+    const e = check(); if (e) return invalidTo(setErr, ...e)
+    if (!noPpb.trim()) return invalidTo(setErr, 'Fill in the Purchase Request No.', 'sb-no')
     try {
       await act.save.mutateAsync(payload())
       await act.submit.mutateAsync({ no_ppb: noPpb.trim(), tgl_ppb: tglPpb })

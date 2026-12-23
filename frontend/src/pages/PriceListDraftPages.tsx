@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { money } from '@/lib/money'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -313,7 +314,7 @@ export function PriceListDraftPage() {
     const raw = typed[key]
     if (raw === undefined) return
     const price = raw.trim() === '' ? null : Number(raw.replace(/\./g, '').replace(',', '.'))
-    if (price !== null && (!Number.isFinite(price) || price <= 0)) { toast.error('Price must be above zero.'); return }
+    if (price !== null && (!Number.isFinite(price) || price <= 0)) { invalidTo(null, 'Price must be above zero.', `price-${key}`); return }
     const ratio = pendingRatio(key)
     if (price === (d.cells[key] ?? null) && pickedUnit[key] == null && ratio === undefined) { setTyped(({ [key]: _, ...t }) => t); return }
     act.setCell.mutate({ item_id: itemId, vendor_id: vendorId, price, ...(pickedUnit[key] != null && price != null ? { unit_id: pickedUnit[key] } : {}), ...(ratio !== undefined && price != null ? { ratio } : {}) },
@@ -330,7 +331,7 @@ export function PriceListDraftPage() {
     const key = `${itemId}:${vendorId}`
     const ratio = pendingRatio(key)
     if (ratio === undefined) return
-    if (ratio !== null && (!Number.isFinite(ratio) || ratio <= 0)) { toast.error('The content must be above zero.'); return }
+    if (ratio !== null && (!Number.isFinite(ratio) || ratio <= 0)) { invalidTo(null, 'The content must be above zero.', `ratio-${key}`); return }
     const price = typed[key] !== undefined ? null : d.cells[key] ?? null
     // not priced yet: it goes with the price
     if (price == null) return
@@ -345,7 +346,7 @@ export function PriceListDraftPage() {
     if (step === 'submit') act.submit.mutate(note || null, { onSuccess: closeStep, onError: fail })
     if (step === 'approve') act.approve.mutate(note || null, { onSuccess: closeStep, onError: fail })
     if (step === 'return') {
-      if (!note) { toast.error('Write what needs to change.'); return }
+      if (!note) { invalidTo(null, 'Write what needs to change.', 'pl-done-note'); return }
       act.sendBack.mutate(note, { onSuccess: closeStep, onError: fail })
     }
   }
@@ -467,7 +468,7 @@ export function PriceListDraftPage() {
                             {editable ? (
                               <div className="relative">
                                 <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Rp</span>
-                                <Input className="h-9 w-full pl-8 text-right tabular-nums" inputMode="decimal" placeholder="–" aria-label={`Price ${v.name} for ${i.description}`}
+                                <Input className="h-9 w-full pl-8 text-right tabular-nums" inputMode="decimal" placeholder="–" data-field={`price-${key}`} aria-label={`Price ${v.name} for ${i.description}`}
                                   value={typed[key] ?? (price != null ? money(price) : '')} onFocus={() => price != null && typed[key] === undefined && setTyped((t) => ({ ...t, [key]: String(price) }))}
                                   onChange={(e) => setTyped((t) => ({ ...t, [key]: e.target.value }))} onBlur={() => save(i.id, v.id)}
                                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
@@ -500,7 +501,7 @@ export function PriceListDraftPage() {
                                   {stateable ? (
                                     <>
                                       <span aria-hidden className="px-0.5 text-muted-foreground">→</span>
-                                      <Input className={cn('h-8 w-16 px-1.5 text-right text-xs tabular-nums', u.ratio == null && typedRatio[key] === undefined && 'border-sky-300')} inputMode="decimal" placeholder="?"
+                                      <Input data-field={`ratio-${key}`} className={cn('h-8 w-16 px-1.5 text-right text-xs tabular-nums', u.ratio == null && typedRatio[key] === undefined && 'border-sky-300')} inputMode="decimal" placeholder="?"
                                         aria-label={`${u.stock_unit ?? ''} in 1 ${u.unit ?? ''}: ${v.name} for ${i.description}`} title="How many the vendor says one holds. Saved to the item's conversion (Master UOM) when the PO is made."
                                         value={typedRatio[key] ?? (d.cell_ratios?.[key] != null ? String(d.cell_ratios[key]) : '')} onClick={(e) => e.stopPropagation()}
                                         onChange={(e) => setTypedRatio((t) => ({ ...t, [key]: e.target.value }))} onBlur={() => saveRatio(i.id, v.id)}

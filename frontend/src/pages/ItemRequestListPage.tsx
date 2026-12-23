@@ -1,3 +1,5 @@
+import { UnfinishedDraft } from '@/components/FormDraftNote'
+import { useFormDraft, useKeepDraft } from '@/lib/formDraft'
 import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/PageHeader'
 import { useNavigate } from 'react-router-dom'
@@ -10,7 +12,7 @@ import {
 } from '@/features/itemRequests/api'
 import { OriginBadge } from '@/components/itemRequests/OriginBadge'
 import { FormExtraFields } from '@/components/itemRequests/FormExtraFields'
-import { RequestLinesEditor, emptyLine, filledLines, linesError, toPayloadLines, type DraftLine } from '@/components/itemRequests/RequestLinesEditor'
+import { RequestLinesEditor, emptyLine, filledLines, linesError, linesErrorField, toPayloadLines, type DraftLine } from '@/components/itemRequests/RequestLinesEditor'
 import { RequestLinksModal } from '@/components/itemRequests/RequestLinksModal'
 import { ColumnMenu, useHiddenColumns, visibleColumns } from '@/components/ColumnVisibility'
 import { DataTable, type Column } from '@/components/DataTable'
@@ -142,20 +144,24 @@ function RequestFor({ value, name, onPick, onName }: { value: RequesterOption | 
   )
 }
 
+interface IrDraft { forOther: boolean; person: RequesterOption | null; otherName: string; formType: FormType; detail: string; divisi: string; contact: string; neededDate: string; lines: DraftLine[] }
+
 function NewRequestModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const draft = useFormDraft<IrDraft>('item-request')
+  const kept = draft.saved?.data
   const navigate = useNavigate()
   const create = useCreateItemRequest()
   const { hasPermission } = useAuth()
   const canForOthers = hasPermission('item_request.process')
-  const [forOther, setForOther] = useState(false)
-  const [person, setPerson] = useState<RequesterOption | null>(null)
-  const [otherName, setOtherName] = useState('')
-  const [formType, setFormType] = useState<FormType>('ATK')
+  const [forOther, setForOther] = useState(kept?.forOther ?? false)
+  const [person, setPerson] = useState<RequesterOption | null>(kept?.person ?? null)
+  const [otherName, setOtherName] = useState(kept?.otherName ?? '')
+  const [formType, setFormType] = useState<FormType>(kept?.formType ?? 'ATK')
   const forms = useRequestForms()
-  const [detail, setDetail] = useState('')
+  const [detail, setDetail] = useState(kept?.detail ?? '')
   const form = forms.data?.find((f) => f.type === formType)
-  const [divisi, setDivisi] = useState('')
-  const [contact, setContact] = useState('')
+  const [divisi, setDivisi] = useState(kept?.divisi ?? '')
+  const [contact, setContact] = useState(kept?.contact ?? '')
   // like the form via link: who asks comes from their Data Pekerja (name, HP, divisi)
   const me = useMyRequestProfile(open)
   useEffect(() => {
@@ -169,22 +175,24 @@ function NewRequestModal({ open, onClose }: { open: boolean; onClose: () => void
     const defaults = (forms.data ?? []).map((f) => f.default_divisi).filter(Boolean)
     setDivisi((d) => (!d || defaults.includes(d) ? form?.default_divisi ?? '' : d))
   }, [form, forms.data, me.data])
-  const [neededDate, setNeededDate] = useState('')
-  const [lines, setLines] = useState<DraftLine[]>([emptyLine()])
+  const [neededDate, setNeededDate] = useState(kept?.neededDate ?? '')
+  const [lines, setLines] = useState<DraftLine[]>(() => kept?.lines.map((l) => ({ ...l, key: emptyLine().key })) ?? [emptyLine()])
   const [err, setErr] = useState<string | null>(null)
+
+  useKeepDraft<IrDraft>(draft, { forOther, person, otherName, formType, detail, divisi, contact, neededDate, lines }, { title: `${filledLines(lines).length} items`, worth: filledLines(lines).length > 0 })
 
   const submit = () => {
     setErr(null)
     const lineErr = linesError(lines)
-    if (lineErr) return invalidTo(setErr, lineErr)
-    if (forOther && !person && !otherName.trim()) return invalidTo(setErr, 'Choose who the request is for, or type the name.')
-    if (!neededDate) return invalidTo(setErr, 'Fill in when the items are needed (Needed by).')
+    if (lineErr) return invalidTo(setErr, lineErr, linesErrorField(lines))
+    if (forOther && !person && !otherName.trim()) return invalidTo(setErr, 'Choose who the request is for, or type the name.', '…or the requester')
+    if (!neededDate) return invalidTo(setErr, 'Fill in when the items are needed (Needed by).', 'new-date')
     create.mutate({
       on_behalf: forOther ? (person ? { employee_id: person.id } : { name: otherName.trim() }) : null,
       form_type: formType, form_detail: form?.detail_label ? detail.trim() || null : null,
       divisi: divisi.trim() || null, contact: contact.trim() || null, needed_date: neededDate || null, lines: toPayloadLines(lines),
     }, {
-      onSuccess: (r) => { onClose(); setLines([emptyLine()]); setDetail(''); navigate(`/item-requests/${r.id}`) },
+      onSuccess: (r) => { draft.clear(); onClose(); setLines([emptyLine()]); setDetail(''); navigate(`/item-requests/${r.id}`) },
       onError: (e) => setErr(apiErrorMessage(e)),
     })
   }
@@ -352,6 +360,7 @@ export function ItemRequestListPage() {
           {canProcess && <Button size="sm" variant="outline" onClick={() => setSharing(true)}><Link2 className="size-4" /> Form links</Button>}
           {hasPermission('item_request.create') && <Button size="sm" onClick={() => setCreating(true)}><Plus className="size-4" /> Create Request</Button>}
         </>} />
+      <UnfinishedDraft kind="item-request" onOpen={() => setCreating(true)} />
 
       <div className="overflow-hidden rounded-lg border bg-card shadow-sm">
         {/* flow: one tab per stage, with how many sit there */}

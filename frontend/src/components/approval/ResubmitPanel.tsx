@@ -35,8 +35,8 @@ export function ResubmitPanel({ reason, by, rows, canResubmit, busy, onResubmit 
   const anyChange = Object.keys(changed).length > 0
   const send = () => {
     setErr(null)
-    if (bad) return invalidTo(setErr, `Quantity ${bad.label} must be more than 0.`)
-    if (anyChange && !note.trim()) return invalidTo(setErr, 'Quantity changed: write the revision note.')
+    if (bad) return invalidTo(setErr, `Quantity ${bad.label} must be more than 0.`, `Quantity ${bad.label}`)
+    if (anyChange && !note.trim()) return invalidTo(setErr, 'Quantity changed: write the revision note.', 'Revision notes')
     onResubmit(changed, note.trim() || null)
   }
 

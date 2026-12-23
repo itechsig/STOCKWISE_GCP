@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useState } from 'react'
 import { DropdownMenu } from '@/components/ui/dropdown'
 import { KeyRound, Pencil, Power, Trash2, UserPlus, Users, MoreHorizontal } from 'lucide-react'
@@ -88,7 +89,7 @@ function UserFormModal({ user, onClose }: { user?: AdminUserRow; onClose: () => 
   function submit() {
     setErr(null)
     if (!isEdit && form.password !== form.passwordConfirm) {
-      setErr('The password confirmation does not match.')
+      invalidTo(setErr, 'The password confirmation does not match.', 'u-pass2')
       return
     }
     const body: UserPayload = {

@@ -3,6 +3,7 @@
 namespace App\Services\Integration;
 
 use App\Services\PpbApprovalService;
+use App\Support\SalesRows;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -238,7 +239,7 @@ class DataReader
         $this->document($q, $f, 'number', 'order_date', $since);
 
         return [$q, 'id', function (Collection $c) {
-            $lines = DB::table('sales_order_lines')->whereIn('sales_order_id', $c->pluck('id'))->orderBy('sort')->orderBy('id')->get()->groupBy('sales_order_id');
+            $lines = SalesRows::counted(DB::table('sales_order_lines'))->whereIn('sales_order_id', $c->pluck('id'))->orderBy('sort')->orderBy('id')->get()->groupBy('sales_order_id');
 
             return $c->map(fn ($r) => ['number' => $r->number, 'date' => self::date($r->order_date), 'status' => $r->status, 'customer' => $r->customer_name,
                 'customer_po' => $r->customer_po, 'delivery_date' => self::date($r->delivery_date), 'delivery_address' => $r->delivery_address,

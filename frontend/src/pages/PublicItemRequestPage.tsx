@@ -5,7 +5,7 @@ import { isAxiosError } from 'axios'
 import { apiErrorMessage } from '@/lib/api'
 import { trackedTokens, usePublicRequestForm, usePublicRequestLogin, useSubmitPublicRequest, type PublicRequester } from '@/features/itemRequests/api'
 import { FormExtraFields } from '@/components/itemRequests/FormExtraFields'
-import { RequestLinesEditor, emptyLine, filledLines, linesError, toPayloadLines, type DraftLine } from '@/components/itemRequests/RequestLinesEditor'
+import { RequestLinesEditor, emptyLine, filledLines, linesError, linesErrorField, toPayloadLines, type DraftLine } from '@/components/itemRequests/RequestLinesEditor'
 import { PublicSoForm } from '@/components/sales/PublicSoForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -69,7 +69,7 @@ function SignIn({ token, note, onSigned }: { token: string; note?: string | null
   const go = (e: React.FormEvent) => {
     e.preventDefault()
     setErr(null)
-    if (!username.trim() || !password) return invalidTo(setErr, 'Fill in the username and password.')
+    if (!username.trim() || !password) return invalidTo(setErr, 'Fill in the username and password.', username.trim() ? 'rq-pass' : 'rq-user')
     login.mutate({ username: username.trim(), password }, {
       onSuccess: (d) => onSigned({ ...d, at: Date.now() }),
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -180,8 +180,8 @@ export function PublicItemRequestPage() {
   const send = () => {
     setErr(null)
     const lineErr = linesError(lines)
-    if (lineErr) return invalidTo(setErr, lineErr)
-    if (!neededDate) return invalidTo(setErr, 'Fill in when the items are needed (Needed by).')
+    if (lineErr) return invalidTo(setErr, lineErr, linesErrorField(lines))
+    if (!neededDate) return invalidTo(setErr, 'Fill in when the items are needed (Needed by).', 'rq-date')
     submit.mutate({
       session: signed.session, requester_contact: contact.trim() || null, divisi: divisi.trim() || null,
       form_detail: f.detail_label ? detail.trim() || null : null,

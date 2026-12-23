@@ -51,6 +51,9 @@ function ActiveSwitch({ on, label, onChange }: { on: boolean; label: string; onC
   )
 }
 
+/** the first column of an address that is still empty */
+const gap = (p: Place) => (['country', 'province', 'city', 'street'] as const).find((k) => !p[k].trim()) ?? 'street'
+
 /** The address by column, then its contact (optional). */
 function PlaceFields({ id, prefix = '', value, required, ready, onChange }: { id: string; prefix?: string; value: Place; required: boolean; ready: boolean; onChange: (patch: Partial<Place>) => void }) {
   const star = required || hasColumns(value) ? ' *' : ''
@@ -92,13 +95,13 @@ export function CustomerForm({ customer, name, onClose, onSaved }: { customer?: 
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     setErr(null)
-    if (!d.name.trim()) return invalidTo(setErr, 'The customer name is required.')
+    if (!d.name.trim()) return invalidTo(setErr, 'The customer name is required.', 'cu-name')
     // a new customer needs its address; one saved before the columns may keep the text it has
-    if (ready && (!customer || hasColumns(main)) && !complete(main)) return invalidTo(setErr, 'Fill in the country, province, city and address of the invoicing address.')
+    if (ready && (!customer || hasColumns(main)) && !complete(main)) return invalidTo(setErr, 'Fill in the country, province, city and address of the invoicing address.', `cu-main-${gap(main)}`)
     // a row left wholly empty is not a location
     const filled = locations.filter((l) => hasColumns(l) || [l.name, l.address, l.contact_person, l.phone, l.email].some((v) => v.trim()))
     const bad = filled.find((l) => (ready && (hasColumns(l) || !l.address) ? !complete(l) : !l.address.trim()))
-    if (bad) return invalidTo(setErr, ready ? `Fill in the country, province, city and address of delivery ${filled.indexOf(bad) + 1}.` : 'Every delivery address needs its address.')
+    if (bad) return invalidTo(setErr, ready ? `Fill in the country, province, city and address of delivery ${filled.indexOf(bad) + 1}.` : 'Every delivery address needs its address.', `cu-l${bad.key}-${ready ? gap(bad) : 'address'}`)
     // one without a name is called after its city; two may not share a name
     const names = filled.map((l) => l.name.trim())
     names.forEach((n, i) => {

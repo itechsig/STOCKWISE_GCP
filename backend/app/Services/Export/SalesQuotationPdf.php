@@ -5,6 +5,7 @@ namespace App\Services\Export;
 use App\Models\SalesQuotation;
 use App\Services\Mrp\MrpQty;
 use App\Services\SalesOrderService;
+use App\Support\SalesRows;
 
 /** The quotation as the customer gets it by email: A4, as many pages as its lines and terms need. */
 class SalesQuotationPdf
@@ -52,16 +53,26 @@ class SalesQuotationPdf
 
         $this->y += 4;
         $this->head();
-        foreach ($q->lines as $i => $l) {
-            $name = $this->pdf->lines((string) $l->description, 70, 9, false);
-            $note = filled($l->note) ? $this->pdf->lines((string) $l->note, 70, 8, false) : [];
+        foreach (SalesRows::forDocument($q->rows()->get()) as $l) {
+            if ($l['_skip']) {
+                continue;
+            }
+            if ($l['_row']) {
+                $this->heading($l);
+
+                continue;
+            }
+            $show = fn (string $k) => in_array($k, $l['_hide'], true) ? null : $l[$k];
+            $name = $this->pdf->lines((string) $l['description'], 70, 9, false);
+            $note = filled($show('note')) ? $this->pdf->lines((string) $l['note'], 70, 8, false) : [];
             $height = count($name) * $this->step(9) + count($note) * $this->step(8) + 3;
             if ($this->y + $height > self::BOTTOM) {
                 $this->page();
                 $this->head();
             }
             $top = $this->y + 1.5;
-            $cells = [(string) ($i + 1), null, trim(MrpQty::show($l->qty).' '.$l->unit), $this->rp($l->price), (float) $l->discount_pct ? MrpQty::show($l->discount_pct).'%' : '', $this->rp($l->line_total)];
+            $cells = [(string) $l['no'], null, $show('qty') === null ? '' : trim(MrpQty::show($l['qty']).' '.$l['unit']), $show('price') === null ? '' : $this->rp($l['price']),
+                (float) $show('discount') ? MrpQty::show($l['discount']).'%' : '', $show('amount') === null ? '' : $this->rp($l['amount'])];
             foreach (self::COLUMNS as $c => [$x, $w, , $align]) {
                 if ($cells[$c] !== null) {
                     $this->pdf->text($x + 1, $top, $w - 2, null, $cells[$c], 9, false, $align);
@@ -97,6 +108,24 @@ class SalesQuotationPdf
         }
 
         return $this->pdf->output();
+    }
+
+    /** a subsection with its total, or a note */
+    private function heading(array $l): void
+    {
+        $group = $l['_row'] === SalesRows::GROUP;
+        $text = $this->pdf->lines((string) $l['description'], $group ? 140 : 170, 9, $group);
+        $height = count($text) * $this->step(9) + 3;
+        if ($this->y + $height + ($group ? 8 : 0) > self::BOTTOM) { // a title does not end a page
+            $this->page();
+            $this->head();
+        }
+        $this->pdf->text($group ? 16 : 24, $this->y + 1.5, $group ? 140 : 170, null, implode("\n", $text), 9, $group, 'left');
+        if ($group) {
+            $this->pdf->text(162, $this->y + 1.5, 32, null, $this->rp($l['group_amount']), 9, true, 'right');
+        }
+        $this->y += $height;
+        $this->pdf->rule(self::LEFT, $this->y, self::WIDTH, 0.3, 0.7);
     }
 
     private function head(): void

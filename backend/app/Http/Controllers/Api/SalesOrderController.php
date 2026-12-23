@@ -12,6 +12,7 @@ use App\Services\SalesPrices;
 use App\Services\WarehouseGate;
 use App\Support\LooseSearch;
 use App\Support\Prices;
+use App\Support\SalesRows;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -57,7 +58,20 @@ class SalesOrderController extends Controller
         // the Delivery Orders made from those Item Requests
         $dos = DB::table('item_request_fulfillments')->whereIn('item_request_id', array_column($requests, 'id'))->whereNotNull('no_npbg')->orderBy('id')->get(['no_npbg', 'status']);
         $doIds = DB::table('npbg')->whereIn('no_npbg', $dos->pluck('no_npbg'))->groupBy('no_npbg')->selectRaw('no_npbg, MIN(id) id')->pluck('id', 'no_npbg');
-        $lines = $o->lines()->with('item:id,product_kind')->get();
+        $lines = $o->rows()->with('item:id,product_kind')->get();
+        // asked and shipped are known per item: an item on several lines fills them one after the other
+        $left = ['requested' => $delivery['requested'], 'issued' => $delivery['issued']];
+        $last = $lines->filter(fn ($l) => $l->item_id && SalesRows::isCounted($l))->groupBy('item_id')->map(fn ($g) => $g->last()->id);
+        $share = function ($l, string $what) use (&$left, $last) {
+            $have = $left[$what][(int) $l->item_id] ?? '0';
+            if (! $l->item_id || ! SalesRows::isCounted($l)) {
+                return 0;
+            }
+            $part = $last[$l->item_id] === $l->id || MrpQty::cmp($have, $l->base_qty) < 0 ? $have : MrpQty::dec($l->base_qty);
+            $left[$what][(int) $l->item_id] = MrpQty::sub($have, $part);
+
+            return MrpQty::num($part);
+        };
         $sources = $o->price_from_si && $money ? SalesInformation::with('quotation')->whereIn('id', $lines->pluck('sales_information_id')->filter())->get()->keyBy('id') : collect();
         // what the warehouse has of each item (free = on hand − reserved): a guide, the stock leaves only at the handover
         $stock = DB::table('inventory')->whereIn('item_id', $lines->pluck('item_id')->filter())->groupBy('item_id')
@@ -84,8 +98,9 @@ class SalesOrderController extends Controller
             'close_reason' => $o->close_reason, 'cancel_reason' => $o->cancel_reason,
             'approval' => SalesOrderService::approvalInfo($o, request()->user()),
             'delivery' => $delivery['state'], 'can_request' => $o->status === 'CONFIRMED' && $delivery['open'] && ! $o->review_required,
-            'lines' => $lines->map(fn ($l) => [
-                'id' => $l->id, 'item_id' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'kind' => $l->non_stock ? 'TEXT' : ($l->item?->product_kind ?? 'BARANG'),
+            'line_actions' => SalesRows::ready(),
+            'lines' => $lines->map(fn ($l) => SalesRows::read($l) + [
+                'id' => $l->id, 'line_type' => SalesRows::isText($l) ? $l->line_type : 'ITEM', 'item_id' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'kind' => $l->non_stock ? 'TEXT' : ($l->item?->product_kind ?? 'BARANG'),
                 // typed freely, not matched to the master yet (by admin gudang, in the Item Request)
                 'free' => $l->item_id === null && ! $l->non_stock,
                 'non_stock' => (bool) $l->non_stock,
@@ -93,9 +108,9 @@ class SalesOrderController extends Controller
                 'qty' => MrpQty::num($l->qty), 'unit' => $l->unit, 'base_qty' => MrpQty::num($l->base_qty), 'base_unit' => $l->base_unit,
                 'price' => $money ? (float) $l->price : null, 'discount_pct' => $money ? (float) $l->discount_pct : null, 'line_total' => $money ? (float) $l->line_total : null, 'note' => $l->note,
                 // where its price comes from; none yet = it needs a quotation first
-                'price_missing' => $o->price_from_si && ! $l->sales_information_id,
+                'price_missing' => $o->price_from_si && ! $l->sales_information_id && ! SalesRows::isText($l),
                 'price_source' => $money && $l->sales_information_id ? ($sources->get($l->sales_information_id)?->sales_quotation_id ? $sources->get($l->sales_information_id)->quotation?->label() : $sources->get($l->sales_information_id)?->title) : null,
-                'requested' => MrpQty::num($delivery['requested'][(int) $l->item_id] ?? 0), 'issued' => MrpQty::num($delivery['issued'][(int) $l->item_id] ?? 0),
+                'requested' => $share($l, 'requested'), 'issued' => $share($l, 'issued'),
             ]),
             'requests' => $requests,
             // its documents (the customer's PO, a quotation …): they may carry prices, so only for who sees them
@@ -124,7 +139,7 @@ class SalesOrderController extends Controller
         $data = $request->validate(['customer_id' => ['required', 'integer']]);
 
         return response()->json(['data' => $prices->forCustomer((int) $data['customer_id'])->values()->map(fn ($p) => ['price' => (float) $p['price'], 'discount_pct' => (float) $p['discount_pct']] + $p),
-            'meta' => ['ready' => SalesOrderService::standalone(), 'billing_ready' => SalesOrderService::billingReady()]]);
+            'meta' => ['ready' => SalesOrderService::standalone(), 'billing_ready' => SalesOrderService::billingReady(), 'line_actions' => SalesRows::ready()]]);
     }
 
     public function update(Request $request, SalesOrder $order): JsonResponse
@@ -284,7 +299,7 @@ class SalesOrderController extends Controller
             // empty = typed freely, matched by admin gudang later
             'lines.*.item_id' => ['nullable', 'integer'],
             'lines.*.description' => ['nullable', 'string', 'max:400'],
-            'lines.*.qty' => ['required'],
+            ...SalesRows::rules(),
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
             'lines.*.price' => ['nullable'],
             'lines.*.discount_pct' => ['nullable'],

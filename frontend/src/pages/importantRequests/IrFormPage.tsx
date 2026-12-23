@@ -73,11 +73,11 @@ export function IrFormPage() {
 
   const save = async (send: boolean) => {
     setErr(null)
-    if (!title.trim()) return invalidTo(setErr, 'The title is required.')
-    if (!description.trim()) return invalidTo(setErr, 'Description / instructions are required.')
-    if (send && picked.length === 0) return invalidTo(setErr, 'Select at least one recipient.')
-    if (send && !deadline) return invalidTo(setErr, 'Fill in the deadline before sending.')
-    if (deadline && !sent && new Date(deadline).getTime() <= Date.now()) return invalidTo(setErr, 'The deadline must be later than now.')
+    if (!title.trim()) return invalidTo(setErr, 'The title is required.', 'ir-title')
+    if (!description.trim()) return invalidTo(setErr, 'Description / instructions are required.', 'ir-desc')
+    if (send && picked.length === 0) return invalidTo(setErr, 'Select at least one recipient.', 'Search name / division')
+    if (send && !deadline) return invalidTo(setErr, 'Fill in the deadline before sending.', 'ir-deadline')
+    if (deadline && !sent && new Date(deadline).getTime() <= Date.now()) return invalidTo(setErr, 'The deadline must be later than now.', 'ir-deadline')
     const tokens = readyTokens(files)
     if (tokens === null) return invalidTo(setErr, 'Wait for the file upload to finish (or delete failed ones).')
     if (send && !(await confirmDialog({

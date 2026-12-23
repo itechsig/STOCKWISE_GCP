@@ -42,7 +42,7 @@ describe('New Manufacturing Order', () => {
     await userEvent.click(await screen.findByText(/RAK BESI/))
     await userEvent.type(screen.getByLabelText(/Planned quantity/), '1')
     await userEvent.click(screen.getByRole('button', { name: 'Create' }))
-    expect(await screen.findByText('Without a BoM, add at least one material.')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/^Add a material/)).toHaveFocus()
     expect(post).not.toHaveBeenCalled()
 
     await userEvent.type(screen.getByPlaceholderText('Add a material…'), 'baut')

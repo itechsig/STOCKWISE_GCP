@@ -112,10 +112,10 @@ export function OpnameOrderPage() {
 
   async function submit() {
     setErr(null)
-    if (!f.scheduled_date) return invalidTo(setErr, 'Fill in the counting date.')
-    if (!f.warehouse_id) return invalidTo(setErr, 'Choose the warehouse to count in.')
-    if (selected && items.size === 0) return invalidTo(setErr, 'Add at least one item, or choose “All items”.')
-    if (cycle && (!f.cycle_days || !f.cycle_limit)) return invalidTo(setErr, 'Fill in the Cycle Count days and maximum items.')
+    if (!f.scheduled_date) return invalidTo(setErr, 'Fill in the counting date.', 'so-date')
+    if (!f.warehouse_id) return invalidTo(setErr, 'Choose the warehouse to count in.', 'so-wh')
+    if (selected && items.size === 0) return invalidTo(setErr, 'Add at least one item, or choose “All items”.', 'Search items')
+    if (cycle && (!f.cycle_days || !f.cycle_limit)) return invalidTo(setErr, 'Fill in the Cycle Count days and maximum items.', f.cycle_days ? 'so-limit' : 'so-days')
     try {
       const o = await create.mutateAsync({ ...f, notes: f.notes || null, item_ids: selected ? [...items.keys()] : undefined,
         cycle_days: cycle ? f.cycle_days : undefined, cycle_limit: cycle ? f.cycle_limit : undefined })

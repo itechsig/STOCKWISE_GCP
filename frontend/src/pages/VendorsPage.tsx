@@ -32,7 +32,7 @@ function VendorForm({ open, vendor, onClose }: { open: boolean; vendor: Vendor |
 
   const submit = () => {
     setErr(null)
-    if (!d.name.trim()) return invalidTo(setErr, 'The vendor / supplier name is required.')
+    if (!d.name.trim()) return invalidTo(setErr, 'The vendor / supplier name is required.', 'v-name')
     save.mutate({
       id: d.id, name: d.name.trim(), code: d.code.trim() || null, phone: d.phone.trim() || null, email: d.email.trim() || null,
       address: d.address.trim() || null, ...(d.id ? { is_active: d.is_active } : {}),

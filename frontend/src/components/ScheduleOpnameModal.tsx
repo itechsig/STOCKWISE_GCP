@@ -107,8 +107,8 @@ export function ScheduleOpnameModal({ open, onClose, onScheduled }: Props) {
   }
 
   function submit() {
-    if (!warehouseId) return invalidTo(setErr, 'Select a warehouse.')
-    if (selected.size === 0) return invalidTo(setErr, 'Select at least 1 item.')
+    if (!warehouseId) return invalidTo(setErr, 'Select a warehouse.', '1. Select warehouse')
+    if (selected.size === 0) return invalidTo(setErr, 'Select at least 1 item.', 'Find & add one item')
     setErr(null)
     create.mutate(
       { warehouse_id: Number(warehouseId), scheduled_date: TODAY, type: 'PARTIAL', item_ids: [...selected.keys()] },

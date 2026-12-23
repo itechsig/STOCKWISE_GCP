@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Ban, Check, Loader2, Pencil, Undo2, X } from 'lucide-react'
 import { CORRECTION_STATUS, correctionDone, useDecideRiCorrection, useRequestRiCorrection, useRiCorrections, type RiCorrection, type RiCorrectionLine } from '@/features/ri/corrections'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { DocSection } from '@/components/doc/DocLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -46,9 +46,9 @@ function RequestModal({ riId, lines, first, onClose }: { riId: number; lines: Ri
   const submit = () => {
     setErr(null)
     if (!line) return
-    if (!qtyOk(qty)) return setErr('Write the right quantity (0 = cancel the line), 2 decimals at most.')
-    if (line.counted && !cancelling && !qtyOk(stock)) return setErr(`This line was counted: write the new count in ${line.base_satuan ?? 'the stock unit'}.`)
-    if (!reason.trim()) return setErr('Write why it is corrected.')
+    if (!qtyOk(qty)) return invalidTo(setErr, 'Write the right quantity (0 = cancel the line), 2 decimals at most.', 'ric-qty')
+    if (line.counted && !cancelling && !qtyOk(stock)) return invalidTo(setErr, `This line was counted: write the new count in ${line.base_satuan ?? 'the stock unit'}.`, 'ric-stock')
+    if (!reason.trim()) return invalidTo(setErr, 'Write why it is corrected.', 'ric-why')
     const serialsAdd = add.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean)
     ask.mutate({ riId: line.id, body: { qty: qty.trim().replace(',', '.'), stock_qty: line.counted && !cancelling ? stock.trim().replace(',', '.') : null, serials_remove: cancelling ? line.serials : remove, serials_add: cancelling ? [] : serialsAdd, reason: reason.trim() } }, {
       onSuccess: () => { toast.success('Correction sent for approval. Nothing changes until it is approved.'); onClose() },
@@ -139,7 +139,7 @@ export function RiCorrections({ riId, canRequest }: { riId: number; canRequest: 
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Input className="h-9 min-w-[14rem] flex-1" autoFocus value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Rejection reason (required)" aria-label="Rejection reason" />
                   <Button size="sm" variant="ghost" onClick={() => setRejecting(null)}>Back</Button>
-                  <Button size="sm" className="bg-red-600 text-white hover:bg-red-700" disabled={decide.isPending} onClick={() => (note.trim() ? run(c.id, 'reject', note.trim()) : toast.invalid('The rejection reason is required.'))}><X className="size-4" /> Reject</Button>
+                  <Button size="sm" className="bg-red-600 text-white hover:bg-red-700" disabled={decide.isPending} onClick={() => (note.trim() ? run(c.id, 'reject', note.trim()) : invalidTo(null, 'The rejection reason is required.', 'Rejection reason'))}><X className="size-4" /> Reject</Button>
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2 pt-1">

@@ -1,3 +1,4 @@
+import { UnfinishedDraft } from '@/components/FormDraftNote'
 import { rupiah } from '@/lib/money'
 import { useNavigate } from 'react-router-dom'
 import { FileSignature, Plus, X } from 'lucide-react'
@@ -46,6 +47,7 @@ export function SalesQuotationListPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Sales Quotations" icon={<FileSignature className="size-5" />} actions={hasPermission('sq.create') && <Button size="sm" onClick={() => navigate('/sales-quotations/new')}><Plus className="size-4" /> New Quotation</Button>} />
+      <UnfinishedDraft kind="sq" onOpen={() => navigate('/sales-quotations/new')} />
       <Tabs<Scope> value={scope} onChange={(v) => { setScope(v); setStatus(''); setPage(1) }} tabs={[{ key: 'open', label: 'In progress' }, { key: 'done', label: 'Closed' }, { key: 'all', label: 'All' }]} />
       <FilterBar>
         <Input className="w-full sm:max-w-sm" placeholder="Search quotation, customer, item…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />

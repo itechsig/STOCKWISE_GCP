@@ -91,7 +91,7 @@ export function NoteEditor({ note, onClose }: { note: DashboardNote | null; onCl
   const save = () => {
     setErr(null)
     const list = [...items, ...(newItem.trim() ? [{ text: newItem.trim(), done: false }] : [])].filter((i) => i.text.trim())
-    if (!title.trim() && !body.trim() && list.length === 0) return invalidTo(setErr, 'Fill in a title, a note, or a checklist item.')
+    if (!title.trim() && !body.trim() && list.length === 0) return invalidTo(setErr, 'Fill in a title, a note, or a checklist item.', 'Title')
     const payload = { title: title.trim() || null, body: body.trim() || null, checklist: list, color, pinned, remind_at: remind ? new Date(remind).toISOString() : null }
     const opts = { onSuccess: onClose, onError: (e: unknown) => setErr(apiErrorMessage(e)) }
     if (note) act.update.mutate({ id: note.id, ...payload }, opts)

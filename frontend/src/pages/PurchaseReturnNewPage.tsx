@@ -69,9 +69,9 @@ export function PurchaseReturnNewPage() {
     setErr(null)
     if (picked.length === 0) return invalidTo(setErr, 'Tick the items to return.')
     const over = picked.find((l) => Number(qty[l.ri_id]) > l.returnable)
-    if (over) return invalidTo(setErr, `Quantity ${over.deskripsi_barang} maximum ${fmtQty(over.returnable)}.`)
-    if (!reason.trim()) return invalidTo(setErr, 'Select or write a return reason.')
-    if (!photo) return invalidTo(setErr, 'Upload a photo of the returned item.')
+    if (over) return invalidTo(setErr, `Quantity ${over.deskripsi_barang} maximum ${fmtQty(over.returnable)}.`, `Return quantity ${over.deskripsi_barang}`)
+    if (!reason.trim()) return invalidTo(setErr, 'Select or write a return reason.', 'or write another reason')
+    if (!photo) return invalidTo(setErr, 'Upload a photo of the returned item.', 'return-photo')
     create.mutate({
       no_ri: noRi!, reason: reason.trim(), photo,
       lines: picked.map((l) => ({ ri_id: l.ri_id, qty: Number(qty[l.ri_id]) })),
@@ -147,7 +147,7 @@ export function PurchaseReturnNewPage() {
                 <button type="button" onClick={() => setPhoto(null)} className="absolute right-1 top-1 rounded-full bg-card/90 p-1" aria-label="Delete photo"><X className="size-3.5" /></button>
               </div>
             ) : (
-              <Button type="button" variant="outline" size="sm" className="border-amber-400" onClick={() => file.current?.click()}><Camera className="size-4" /> Take / select photo</Button>
+              <Button type="button" data-field="return-photo" variant="outline" size="sm" className="border-amber-400" onClick={() => file.current?.click()}><Camera className="size-4" /> Take / select photo</Button>
             )}
           </section>
 

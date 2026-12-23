@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Ban, CheckCircle2, ClipboardCheck, FileCheck2, Loader2, Pencil, Play, Plus, RotateCcw, Send, ShoppingCart, Trash2, Undo2 } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import {
   ACTIVITY_LABEL, ENTRY_KIND, MOVEMENT_LABEL, bomText, fmtDate, fmtDateTime, fmtQty, newClientKey, useMo, useMoStep, useMrpUnits,
   type EntryKind, type MoComponent, type MoDetail, type MoEntry, type MoLeftover, type MoPurchase,
@@ -51,9 +51,9 @@ function EntryModal({ mo, kind, onClose }: { mo: MoDetail; kind: EntryKind; onCl
 
   const submit = () => {
     setErr(null)
-    if (!itemId) return setErr('Select the item.')
-    if (!(n > 0)) return setErr('Quantity must be more than 0.')
-    if (kind === 'SCRAP' && !reason.trim()) return setErr('Fill in the scrap reason.')
+    if (!itemId) return invalidTo(setErr, 'Select the item.', 'Item')
+    if (!(n > 0)) return invalidTo(setErr, 'Quantity must be more than 0.', 'Quantity')
+    if (kind === 'SCRAP' && !reason.trim()) return invalidTo(setErr, 'Fill in the scrap reason.', 'Reason')
     step.addEntry.mutate({ kind, item_id: itemId, qty: qty.replace(',', '.').trim(), unit: unit || null, entry_date: date, reason: reason.trim() || null, note: note.trim() || null, client_key: key }, {
       onSuccess: () => { toast.success(`${ENTRY_KIND[kind]} recorded.`); onClose() },
       onError: (e) => setErr(apiErrorMessage(e)),

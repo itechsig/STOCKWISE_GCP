@@ -184,11 +184,14 @@ final class TemplateRenderer
     /** the item lines the table prints: filtered, sorted, numbered again when either changed them */
     private static function rows(array $table, array $scope): array
     {
-        $rows = $scope['lines'] ?? [];
+        $rows = array_values(array_filter($scope['lines'] ?? [], fn ($l) => empty($l['_skip'])));
         $filter = trim((string) ($table['rowFilter'] ?? ''));
         $sort = trim((string) ($table['sortBy'] ?? ''));
+        if ($sort !== '') {
+            $rows = array_values(array_filter($rows, fn ($l) => empty($l['_row']))); // sorted, no item is under its subsection any more
+        }
         if ($filter !== '') {
-            $rows = array_values(array_filter($rows, fn ($l) => self::condition($filter, self::lineScope($l, $scope))));
+            $rows = array_values(array_filter($rows, fn ($l) => ! empty($l['_row']) || self::condition($filter, self::lineScope($l, $scope))));
         }
         if ($sort !== '') {
             $keyed = array_map(function ($l) use ($sort, $scope) {
@@ -208,8 +211,9 @@ final class TemplateRenderer
             $rows = array_column($keyed, 1);
         }
         if ($filter !== '' || $sort !== '') {
-            foreach ($rows as $i => &$r) {
-                $r['no'] = $i + 1;
+            $no = 0;
+            foreach ($rows as &$r) {
+                $r['no'] = empty($r['_row']) ? ++$no : null;
             }
             unset($r);
         }
@@ -341,7 +345,13 @@ final class TemplateRenderer
             $row = $rows[$r] ?? null;
             $zebra = ! empty($el['zebra']) && $r % 2 === 1 ? 'background:'.self::color($el['zebra']).';' : '';
             $html .= '<tr style="height:'.self::mm($el['rowHeight']).';'.$zebra.'">';
-            $ls = $row ? self::lineScope($row, $scope) : null;
+            if (! empty($row['_row'])) {
+                $html .= self::headingRow($row, $cols, $cell(false), $el['valign'] ?? 'middle').'</tr>';
+
+                continue;
+            }
+            // what the document leaves out of this line is blank, also inside a formula
+            $ls = $row ? self::lineScope(array_fill_keys($row['_hide'] ?? [], null) + $row, $scope) : null;
             foreach ($cols as $c) {
                 $v = '';
                 if ($ls) {
@@ -363,6 +373,22 @@ final class TemplateRenderer
         }
 
         return '<div class="el" style="'.self::box($el, 'overflow:hidden;').'">'.$html.'</tbody></table></div>';
+    }
+
+    /** a subsection (its title, and its total under the amount column) or a note, across the table */
+    private static function headingRow(array $row, array $cols, string $border, string $valign): string
+    {
+        $group = $row['_row'] === 'GROUP';
+        $at = $group && ($row['group_amount'] ?? null) !== null ? array_search('amount', array_column($cols, 'field'), true) : false;
+        $span = $at ?: count($cols);
+        $td = fn (int $n, string $css, string $text) => '<td class="wr" colspan="'.$n.'" style="'.$border.'vertical-align:'.$valign.';'.$css.'">'.self::e($text).'</td>';
+        $html = $td($span, $group ? 'font-weight:700' : 'font-style:italic', (string) $row['description']);
+        if ($at) {
+            $html .= $td(1, 'font-weight:700;text-align:'.($cols[$at]['align'] ?? 'right'), self::money((float) $row['group_amount']));
+            $html .= $at < count($cols) - 1 ? $td(count($cols) - 1 - $at, '', '') : '';
+        }
+
+        return $html;
     }
 
     /** a row typed by the designer: cells spanning columns, text with {{ }} */

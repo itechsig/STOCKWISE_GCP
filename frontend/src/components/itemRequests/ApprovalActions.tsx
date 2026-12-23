@@ -137,7 +137,7 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
 
   const send = (action: 'APPROVE' | 'REJECT' | 'RETURN') => {
     setErr(null)
-    if (action !== 'APPROVE' && !reason.trim()) return invalidTo(setErr, action === 'REJECT' ? 'The rejection reason is required.' : 'A note is required: write why it is revised.')
+    if (action !== 'APPROVE' && !reason.trim()) return invalidTo(setErr, action === 'REJECT' ? 'The rejection reason is required.' : 'A note is required: write why it is revised.', 'Notes')
     decide.mutate({ action, note: action === 'APPROVE' ? (approveNote.trim() || null) : reason.trim() }, {
       onSuccess: () => { setMode(null); setReason(''); setApproveNote(''); onDone?.() },
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -263,10 +263,10 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
     setErr(null)
     const short = snLines.find((l) => (serials[l.id] ?? []).length !== qtyOf[l.id])
     if (short) return invalidTo(setErr, `Select ${qtyOf[short.id]} serial number(s) for ${short.deskripsi ?? short.kode_barang}.`)
-    if (!photo) return invalidTo(setErr, sale ? 'Take the photo of the goods first.' : 'Take the handover proof photo first.')
-    if (byProxy && digits.length !== 6) return invalidTo(setErr, 'Scan the representative QR or type the code (6 digits).')
-    if (!byProxy && !receiver.trim()) return invalidTo(setErr, sale ? 'Fill in who takes the goods.' : 'Fill in the recipient name.')
-    if (!signature) return invalidTo(setErr, sale ? 'Ask who takes the goods to sign.' : 'Ask the recipient to sign.')
+    if (!photo) return invalidTo(setErr, sale ? 'Take the photo of the goods first.' : 'Take the handover proof photo first.', 'handover-photo')
+    if (byProxy && digits.length !== 6) return invalidTo(setErr, 'Scan the representative QR or type the code (6 digits).', 'Representative code')
+    if (!byProxy && !receiver.trim()) return invalidTo(setErr, sale ? 'Fill in who takes the goods.' : 'Fill in the recipient name.', sale ? 'Taken by' : 'Recipient name')
+    if (!signature) return invalidTo(setErr, sale ? 'Ask who takes the goods to sign.' : 'Ask the recipient to sign.', 'handover-sign')
     handover.mutate({ photo, signature, received_by: byProxy ? (req.proxy?.name ?? 'Wakil') : receiver.trim(), note: sale && vehicle.trim() ? `Vehicle / tracking no.: ${vehicle.trim()}` : undefined, proxy_code: byProxy ? digits : undefined,
       handed: fulfillment ? qtyOf : undefined, drop: drop?.length ? drop : undefined, reasons: reasons && Object.keys(reasons).length ? reasons : undefined,
       serials: snLines.length ? Object.fromEntries(snLines.map((l) => [l.id, serials[l.id] ?? []])) : undefined }, {
@@ -336,7 +336,7 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
               <Button type="button" size="sm" variant="outline" className="absolute right-2 top-2 bg-card/90" onClick={() => file.current?.click()}><RefreshCw className="size-4" /> Change</Button>
             </div>
           ) : (
-            <button type="button" onClick={() => file.current?.click()} disabled={reading}
+            <button type="button" data-field="handover-photo" onClick={() => file.current?.click()} disabled={reading}
               className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-8 text-sm text-muted-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary">
               {reading ? <Loader2 className="size-7 animate-spin" /> : <Camera className="size-7" />}
               <span className="font-medium">{reading ? 'Processing…' : 'Take photo'}</span>
@@ -354,7 +354,7 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
 
         <section className="space-y-2">
           <StepTitle n={++n} done={!!signature}>{sale ? 'Signature of who takes the goods' : 'Recipient signature'}</StepTitle>
-          {open && <SignaturePad onChange={setSignature} />}
+          <div data-field="handover-sign">{open && <SignaturePad onChange={setSignature} />}</div>
           {sale ? null : byProxy ? (
             <p className="text-center text-xs text-muted-foreground">Recipient: <span className="font-medium text-foreground">{req.proxy?.name}</span> (representative {req.requester_name})</p>
           ) : editingReceiver ? (

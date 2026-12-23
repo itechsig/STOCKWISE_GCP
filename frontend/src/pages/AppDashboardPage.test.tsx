@@ -48,7 +48,7 @@ describe('AppOverview (on the one Dashboard)', () => {
     // its bars: what waits, its late part beside it
     expect(within(card).getByRole('img', { name: 'All: 4, Late: 2' })).toBeInTheDocument()
     // masters and reports have no card: the Overview is the documents worked on
-    expect(screen.queryByRole('article', { name: 'Barang' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Master Produk' })).not.toBeInTheDocument()
   })
 
   it('sticks draggable notes on a card: an open one floats on the board, the card button sticks a new one', async () => {

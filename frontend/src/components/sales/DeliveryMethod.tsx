@@ -19,7 +19,7 @@ export const deliveryText = (m?: string | null, note?: string | null) =>
 export function DeliveryMethodField({ value, note, onChange, onNote }: { value: DeliveryMethod | ''; note: string; onChange: (m: DeliveryMethod) => void; onNote: (n: string) => void }) {
   return (
     <div className="space-y-2">
-      <div role="radiogroup" aria-label="Delivery method" className="grid gap-2 sm:grid-cols-3">
+      <div role="radiogroup" data-field="delivery-method" aria-label="Delivery method" className="grid gap-2 sm:grid-cols-3">
         {(Object.keys(DELIVERY_METHOD) as DeliveryMethod[]).map((k) => {
           const { label, hint, Icon } = DELIVERY_METHOD[k]
           return (

@@ -1,3 +1,4 @@
+import { UnfinishedDraft } from '@/components/FormDraftNote'
 import { rupiah } from '@/lib/money'
 import { useNavigate } from 'react-router-dom'
 import { Plus, TrendingUp, X } from 'lucide-react'
@@ -48,6 +49,7 @@ export function SalesOrderListPage() {
     <div className="space-y-4">
       <PageHeader title="Sales Orders" icon={<TrendingUp className="size-5" />} actions={<>{hasPermission('sq.create') && <Button size="sm" variant="outline" onClick={() => navigate('/sales-quotations/new')}><Plus className="size-4" /> New Quotation</Button>}
         {hasPermission('so.create') && <Button size="sm" onClick={() => navigate('/sales-orders/new')}><Plus className="size-4" /> New Sales Order</Button>}</>} />
+      <UnfinishedDraft kind="so" onOpen={() => navigate('/sales-orders/new')} />
       <Tabs<Scope> value={scope} onChange={(v) => { setScope(v); setStatus(''); setPage(1) }} tabs={[{ key: 'open', label: 'Not yet' }, { key: 'done', label: 'Done' }, { key: 'all', label: 'All' }]} />
       <FilterBar>
         <Input className="w-full sm:max-w-sm" placeholder="Search SO, customer, PO no., item…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />

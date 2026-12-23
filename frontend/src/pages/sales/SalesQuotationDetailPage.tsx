@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlertTriangle, Ban, CheckCircle2, GitBranch, Loader2, Mail, MessageCircle, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import {
   RESPONSE, SQ_ACTIVITY, SQ_STATUS, deleteSqFile, downloadSqFile, uploadSqFiles, useSq, useSqStep,
@@ -26,7 +26,27 @@ import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { confirmDialog } from '@/components/ui/confirm'
 import { rupiah, typed } from '@/lib/money'
+import { isCounted, isText } from '@/lib/salesRows'
+import { RowMarks } from '@/components/sales/RowActions'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
+
+/** A subsection with its total, or a note, between the items of an SQ or SO. */
+export function TextLine({ lines, at, span, after = 0, money = true }: {
+  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: string; description: string | null; line_total: number | null })[]; at: number
+  /** columns before the subtotal, and after it */ span: number; after?: number; money?: boolean
+}) {
+  const l = lines[at]
+  if (l.line_type === 'NOTE') return <tr><td /><td colSpan={span + after} className="px-4 py-2.5 italic text-muted-foreground">{l.description}</td></tr>
+  const next = lines.findIndex((x, i) => i > at && x.line_type === 'GROUP')
+  const total = lines.slice(at + 1, next < 0 ? undefined : next).filter(isCounted).reduce((s, x) => s + (x.line_total ?? 0), 0)
+  return (
+    <tr className="bg-muted/50 align-top">
+      <td colSpan={money ? span : span + 1 + after} className="px-4 py-2 font-semibold">{l.description}<RowMarks row={l} /></td>
+      {money && <td className="whitespace-nowrap px-4 py-2 text-right font-semibold tabular-nums">{rupiah(total)}</td>}
+      {money && after > 0 && <td colSpan={after} />}
+    </tr>
+  )
+}
 
 /** The lines with their prices, and what the customer's PO said once it was checked. */
 export function SqLines({ sq }: { sq: SqDetail }) {
@@ -34,6 +54,7 @@ export function SqLines({ sq }: { sq: SqDetail }) {
   const discount = sq.lines.some((l) => l.discount_pct)
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
+  const no = new Map(sq.lines.filter((l) => !isText(l)).map((l, i) => [l.id, i + 1]))
   return (
     <>
       <div className="overflow-x-auto">
@@ -45,6 +66,7 @@ export function SqLines({ sq }: { sq: SqDetail }) {
           </tr></thead>
           <tbody className="divide-y">
             {sq.lines.map((l, i) => {
+              if (isText(l)) return <TextLine key={l.id} lines={sq.lines} at={i} span={4 + (discount ? 1 : 0)} after={po ? 2 : 0} />
               const qtyOff = po && l.po_qty !== null && l.po_qty !== l.qty
               const priceOff = po && l.po_price !== null && l.po_price !== l.price
               // a section header where the section changes (lines are saved section by section)
@@ -53,12 +75,12 @@ export function SqLines({ sq }: { sq: SqDetail }) {
                 <Fragment key={l.id}>
                   {head && <tr className="bg-muted/30"><td colSpan={5 + (discount ? 1 : 0) + (po ? 2 : 0)} className="px-4 py-1.5 text-xs font-semibold">{l.section}</td></tr>}
                   <tr className="align-top">
-                    <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{i + 1}</td>
-                    <td className="px-4 py-3"><div className="font-medium leading-snug">{l.description}</div><div className="mt-0.5 text-xs text-muted-foreground">{l.line_type === 'TEXT' ? 'Text line · no stock' : l.line_type === 'FREE' ? 'Free name · matched by the warehouse' : `${l.item_code}${l.kind === 'LIQUID' ? ' · Liquid' : l.kind === 'JASA' ? ' · Jasa' : ''}`}{l.note ? ` · ${l.note}` : ''}</div></td>
+                    <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{no.get(l.id)}</td>
+                    <td className="px-4 py-3"><div className="font-medium leading-snug">{l.description}</div><div className="mt-0.5 text-xs text-muted-foreground">{l.line_type === 'TEXT' ? 'Text line · no stock' : l.line_type === 'FREE' ? 'Free name · matched by the warehouse' : `${l.item_code}${l.kind === 'LIQUID' ? ' · Liquid' : l.kind === 'JASA' ? ' · Jasa' : ''}`}{l.note ? ` · ${l.note}` : ''}</div><RowMarks row={l} /></td>
                     <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}<span className="text-xs font-normal text-muted-foreground"> {l.unit}</span></td>
                     <td className={num}>{rupiah(l.price)}</td>
                     {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}
-                    <td className={cn(num, 'font-medium')}>{rupiah(l.line_total)}</td>
+                    <td className={cn(num, isCounted(l) ? 'font-medium' : 'text-muted-foreground')}>{rupiah(l.line_total)}</td>
                     {po && <>
                       <td className={cn(num, qtyOff && 'font-semibold text-red-700')}>{l.po_qty === null ? '-' : `${fmtQty(l.po_qty)} ${l.unit ?? ''}`}</td>
                       <td className={cn(num, priceOff && 'font-semibold text-red-700')}>{l.po_price === null ? '-' : rupiah(l.po_price)}</td>
@@ -107,7 +129,7 @@ export function SqDecision({ sq, onDone }: { sq: SqDetail; onDone?: () => void }
   const [note, setNote] = useState('')
   if (!sq.can.decide) return null
   const run = (action: 'APPROVE' | 'REJECT' | 'REVISION') => {
-    if (action !== 'APPROVE' && !note.trim()) return toast.invalid(action === 'REJECT' ? 'Write why it is rejected.' : 'Write what Sales must revise.')
+    if (action !== 'APPROVE' && !note.trim()) return invalidTo(null, action === 'REJECT' ? 'Write why it is rejected.' : 'Write what Sales must revise.', 'Decision note')
     step.decide.mutate({ action, note: note.trim() || null }, {
       onSuccess: () => { toast.success(action === 'APPROVE' ? 'Quotation approved.' : action === 'REJECT' ? 'Quotation rejected.' : 'Sent back for revision.'); setMode(null); setNote(''); onDone?.() },
       onError: (e) => toast.fromError(e, apiErrorMessage(e)),
@@ -159,7 +181,7 @@ function FlowSteps({ sq }: { sq: SqDetail }) {
 /** A new Sales Order started with what this quotation says; its prices come from Sales Information. */
 const orderFrom = (sq: SqDetail): SalesPrefill => ({
   customer: sq.customer!, billing_address: sq.billing_address, contact_person: sq.contact_person, delivery_address: sq.delivery_address, delivery_method: sq.delivery_method, delivery_note: sq.delivery_note, customer_po: sq.po.number, payment_terms: sq.payment_terms,
-  lines: sq.lines.map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: typed(l.qty), note: l.note })),
+  lines: sq.lines.filter(isCounted).map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: typed(l.qty), note: l.note })),
 })
 
 /** The customer's answer, recorded by Sales (phone, e-mail …). */
@@ -168,11 +190,14 @@ function RespondModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
   const [response, setResponse] = useState<CustomerResponse>('ACCEPTED')
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
+  // the optional items: which of them the customer takes
+  const options = sq.lines.filter((l) => !isText(l) && l.optional)
+  const [taken, setTaken] = useState<number[]>(() => options.filter((l) => l.selected).map((l) => l.id))
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     setErr(null)
-    if (!name.trim()) return setErr('Fill in who answered at the customer.')
-    step.respond.mutate({ response, name: name.trim(), note: note.trim() || null }, { onSuccess: () => { toast.success('Answer recorded.'); onClose() }, onError: (e) => setErr(apiErrorMessage(e)) })
+    if (!name.trim()) return invalidTo(setErr, 'Fill in who answered at the customer.', 'Answered by')
+    step.respond.mutate({ response, name: name.trim(), note: note.trim() || null, ...(response === 'ACCEPTED' && options.length ? { options: taken } : {}) }, { onSuccess: () => { toast.success('Answer recorded.'); onClose() }, onError: (e) => setErr(apiErrorMessage(e)) })
   }
   return (
     <Modal open onClose={onClose} form title={`Customer answer · ${sq.label}`}
@@ -181,6 +206,18 @@ function RespondModal({ sq, onClose }: { sq: SqDetail; onClose: () => void }) {
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Answer</span><Select value={response} onChange={(e) => setResponse(e.target.value as CustomerResponse)}>
           {(Object.keys(RESPONSE) as CustomerResponse[]).map((k) => <option key={k} value={k}>{RESPONSE[k].label}</option>)}</Select></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Answered by *</span><Input value={name} maxLength={150} onChange={(e) => setName(e.target.value)} placeholder="Name at the customer" /></label>
+        {response === 'ACCEPTED' && options.length > 0 && (
+          <fieldset className="space-y-1 sm:col-span-2"><legend className="text-xs text-muted-foreground">Optional items the customer takes</legend>
+            <div className="divide-y rounded-md border">
+              {options.map((l) => (
+                <label key={l.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/50">
+                  <input type="checkbox" className="size-4 accent-primary" checked={taken.includes(l.id)} onChange={(e) => setTaken((t) => (e.target.checked ? [...t, l.id] : t.filter((x) => x !== l.id)))} />
+                  <span className="min-w-0 flex-1">{l.description}</span><span className="shrink-0 tabular-nums">{rupiah(l.line_total)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <label className="space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">Note</span><Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       {err && <p className="mt-3 text-sm text-destructive">{err}</p>}
@@ -213,7 +250,7 @@ function SendToCustomer({ sq }: { sq: SqDetail }) {
   if (!s || !sq.can.send) return null
   const send = (channel: 'email' | 'whatsapp') => {
     const to = (channel === 'email' ? email : wa).trim()
-    if (!to) return toast.invalid(channel === 'email' ? 'Fill in the customer email.' : 'Fill in the customer WhatsApp number.')
+    if (!to) return invalidTo(null, channel === 'email' ? 'Fill in the customer email.' : 'Fill in the customer WhatsApp number.', channel === 'email' ? 'Customer email' : 'Customer WhatsApp number')
     // a window opened now (not after the answer) is not stopped by the browser's popup blocker
     const win = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null
     step.send.mutate({ channel, to }, {
@@ -377,7 +414,7 @@ export function SalesQuotationDetailPage() {
           ]} />
         </DocSection>
       </div>
-      <DocSection title="Items" count={sq.lines.length} flush><SqLines sq={sq} /></DocSection>
+      <DocSection title="Items" count={sq.lines.filter((l) => !isText(l)).length} flush><SqLines sq={sq} /></DocSection>
       <SqChanges sq={sq} />
       {(sq.terms_conditions || sq.notes) && (
         <DocSection title="Terms and notes">

@@ -8,35 +8,38 @@ import { Textarea } from '@/components/ui/textarea'
 
 const OTHER = 'other'
 
+/** the head as it was left */
+export interface PoHeadDraft { picked: number | null | undefined; address: string | null; keep: boolean; placeKey: string | null; otherName: string; shipAddress: string | null; date: string; expected: string; notes: string }
+
 /** The head of a new PO: the supplier first (its address comes along), then where the goods are sent to and the dates. */
 // oxlint-disable-next-line react/only-export-components
-export function usePoHead(firstVendor: number | null = null) {
+export function usePoHead(firstVendor: number | null = null, kept?: PoHeadDraft) {
   const { data, isLoading } = usePoSuppliers()
   const suppliers = data?.data ?? []
   const places = data?.meta.places ?? []
   const ready = !!data?.meta.ship_to_ready
-  const [picked, setPicked] = useState<number | null | undefined>(undefined)
+  const [picked, setPicked] = useState<number | null | undefined>(kept?.picked)
   const vendorId = picked === undefined ? (suppliers.some((s) => s.id === firstVendor) ? firstVendor : null) : picked
   const supplier = suppliers.find((s) => s.id === vendorId) ?? null
   // null = as the master has it
-  const [address, setAddress] = useState<string | null>(null)
-  const [keep, setKeep] = useState(false)
-  const [placeKey, setPlaceKey] = useState<string | null>(null)
+  const [address, setAddress] = useState<string | null>(kept?.address ?? null)
+  const [keep, setKeep] = useState(kept?.keep ?? false)
+  const [placeKey, setPlaceKey] = useState<string | null>(kept?.placeKey ?? null)
   const place = places.find((p) => p.key === (placeKey ?? places[0]?.key)) ?? null
-  const [otherName, setOtherName] = useState('')
-  const [shipAddress, setShipAddress] = useState<string | null>(null)
-  const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'))
-  const [expected, setExpected] = useState('')
-  const [notes, setNotes] = useState('')
+  const [otherName, setOtherName] = useState(kept?.otherName ?? '')
+  const [shipAddress, setShipAddress] = useState<string | null>(kept?.shipAddress ?? null)
+  const [date, setDate] = useState(() => kept?.date || new Date().toLocaleDateString('en-CA'))
+  const [expected, setExpected] = useState(kept?.expected ?? '')
+  const [notes, setNotes] = useState(kept?.notes ?? '')
 
   const supplierAddress = address ?? supplier?.address ?? ''
   const shipTo = place?.name ?? otherName.trim()
   const pickSupplier = (id: number | null) => { setPicked(id); setAddress(null); setKeep(false) }
-  /** what is missing in the head, or null */
-  const problem = () => {
-    if (!vendorId) return 'Pick the supplier first.'
-    if (!date) return 'PO date is required.'
-    if (ready && !shipTo) return 'Fill in where the goods are sent to (Ship to).'
+  /** what is missing in the head and its field, or null */
+  const problem = (): [string, string] | null => {
+    if (!vendorId) return ['Pick the supplier first.', 'po-supplier']
+    if (!date) return ['PO date is required.', 'po-date']
+    if (ready && !shipTo) return ['Fill in where the goods are sent to (Ship to).', 'Ship to name']
     return null
   }
   const payload = (): PoHeadPayload => ({
@@ -46,8 +49,9 @@ export function usePoHead(firstVendor: number | null = null) {
       ...(keep && supplierAddress.trim() !== (supplier?.address ?? '') ? { save_supplier_address: true } : {}),
     } : {}),
   })
+  const state: PoHeadDraft = { picked, address, keep, placeKey, otherName, shipAddress, date, expected, notes }
   return {
-    isLoading, suppliers, places, ready, vendorId, supplier, pickSupplier, problem, payload,
+    state, isLoading, suppliers, places, ready, vendorId, supplier, pickSupplier, problem, payload,
     f: { supplierAddress, setAddress, keep, setKeep, placeKey: placeKey ?? places[0]?.key ?? '', setPlace: (k: string) => { setPlaceKey(k); setShipAddress(null) }, place, otherName, setOtherName, shipAddress: shipAddress ?? place?.address ?? '', setShipAddress, date, setDate, expected, setExpected, notes, setNotes },
   }
 }

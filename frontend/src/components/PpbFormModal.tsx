@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Printer } from 'lucide-react'
 import { useCreatePpb, type Ppb, type PpbCreatePayload } from '@/features/ppb/api'
@@ -85,7 +86,7 @@ export function PpbFormModal({ open, onClose }: Props) {
   function submit() {
     setErr(null)
     if (!noPpb.trim() || !tglPpb || !deskripsiBarang.trim() || !kuantitas) {
-      setErr('Purchase Request No, Purchase Request Date, Item Description, and Quantity are required.')
+      invalidTo(setErr, 'Purchase Request No, Purchase Request Date, Item Description, and Quantity are required.', !noPpb.trim() ? 'Purchase Request No' : !tglPpb ? 'Purchase Request Date' : !deskripsiBarang.trim() ? 'Item Description' : 'Quantity')
       return
     }
     const payload: PpbCreatePayload = {

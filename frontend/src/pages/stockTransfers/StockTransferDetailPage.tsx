@@ -4,7 +4,7 @@ import { Loader2, RotateCcw } from 'lucide-react'
 import { fmtQty, useReverseTransfer, useTransfer } from '@/features/stockTransfers/api'
 import { Route, TransferStatusBadge, fmtDate } from '@/pages/stockTransfers/StockTransferListPage'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
 import { DocPage, DocSection, FieldGrid } from '@/components/doc/DocLayout'
@@ -28,7 +28,7 @@ export function StockTransferDetailPage() {
   if (isLoading || !d) return <div className="space-y-4"><BackLink to="/stock-transfers" label="Stock Transfer" /><DetailFallback loading={isLoading} /></div>
 
   const confirm = () => {
-    if (!reason.trim()) { toast.invalid('Write the reason.'); return }
+    if (!reason.trim()) { invalidTo(null, 'Write the reason.', 'trf-why'); return }
     reverse.mutate({ id, reason: reason.trim() }, {
       onSuccess: () => { toast.success('Transfer cancelled: the goods are back in ' + (d.from?.code ?? 'the source') + '.'); setAsking(false); setReason('') },
       onError: (e) => toast.fromError(e, apiErrorMessage(e)),

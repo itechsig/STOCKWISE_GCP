@@ -155,7 +155,7 @@ export function ItemFormModal({ open, onClose, item, initial, onCreated }: Props
     setBad(wrong)
     const first = Object.values(wrong)[0]
     if (first) {
-      invalidTo(setErr, first)
+      invalidTo(setErr, first, wrong.code ? 'it-code' : wrong.description ? 'it-name' : 'Alternative unit ratio')
       return
     }
     const finishCreate = (made: Item) => {
@@ -221,7 +221,7 @@ export function ItemFormModal({ open, onClose, item, initial, onCreated }: Props
         <div className="space-y-4">
           <Group title="Product">
             <div className="flex gap-1 rounded-lg border bg-muted/40 p-1 sm:max-w-md" role="radiogroup" aria-label="Product type">
-              {([['BARANG', 'Item', 'has stock', Package], ['LIQUID', 'Liquid', 'has stock', Package], ['JASA', 'Service', 'no stock', Wrench]] as const).map(([k, label, hint, Icon]) => (
+              {([['BARANG', 'Goods', 'has stock', Package], ['LIQUID', 'Liquid', 'has stock', Package], ['JASA', 'Services', 'no stock', Wrench]] as const).map(([k, label, hint, Icon]) => (
                 <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
                   className={cn('flex min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors', kind === k ? 'bg-card font-semibold text-primary shadow-sm ring-1 ring-border' : 'text-muted-foreground hover:text-foreground')}>
                   <Icon className="size-4" />{label} <span className="text-xs font-normal text-muted-foreground">{hint}</span>

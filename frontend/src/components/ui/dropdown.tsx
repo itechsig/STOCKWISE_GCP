@@ -37,6 +37,7 @@ export function DropdownMenu({ label, icon: Icon, items, align = 'end', size = '
 
   useEffect(() => {
     if (!open) return
+    const close = () => setOpen(false)
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
@@ -47,14 +48,21 @@ export function DropdownMenu({ label, icon: Icon, items, align = 'end', size = '
         btns[(at + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length]?.focus()
       }
     }
-    const onScroll = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    // the end of a scroll that began before the click leaves the button where it is: the list stays
+    const from = ref.current?.getBoundingClientRect()
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return
+      const now = ref.current?.getBoundingClientRect()
+      if (from && now && Math.abs(now.top - from.top) < 2 && Math.abs(now.left - from.left) < 2) return
+      setOpen(false)
+    }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onScroll)
+    window.addEventListener('resize', close)
     return () => {
       document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey)
-      window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onScroll)
+      window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', close)
     }
   }, [open])
 

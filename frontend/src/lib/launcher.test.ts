@@ -12,7 +12,7 @@ describe('the menu bar of an app, in the order of the work', () => {
   it('Inventory: Operations, Products, Reporting', () => {
     expect(bar(['item_request.view', 'npbg.view', 'ppb.view', 'ppb.create', 'ri.view', 'opname.view', 'adjustment.view', 'item.view', 'master.category.view', 'master.unit.view'], 'inventory')).toEqual([
       ['Operations', ['Item Request', 'Delivery Order', 'Draft Purchase Request', 'Purchase Request', 'Receipt', 'Physical Inventory', 'Stock Adjustment']],
-      ['Products', ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'UOM']],
+      ['Products', ['Master Produk', 'Kategori Barang', 'UOM']],
       ['Reporting', ['Kartu Stok', 'Data Quality']],
     ])
   })

@@ -23,7 +23,7 @@ export function WarehouseForm({ warehouse, onClose, onSaved }: { warehouse?: War
   const set = (k: 'code' | 'name' | 'address' | 'notes') => (e: React.ChangeEvent<HTMLInputElement>) => setD((x) => ({ ...x, [k]: e.target.value }))
   const submit = () => {
     setErr(null)
-    if (!d.code.trim() || !d.name.trim()) return invalidTo(setErr, 'The code and the name are required.')
+    if (!d.code.trim() || !d.name.trim()) return invalidTo(setErr, 'The code and the name are required.', d.code.trim() ? 'wh-name' : 'wh-code')
     save.mutate({ id: warehouse?.id, code: d.code.trim(), name: d.name.trim(), address: d.address.trim() || null, notes: d.notes.trim() || null, ...(warehouse ? { is_active: d.is_active } : {}) }, {
       onSuccess: (w) => { toast.success(warehouse ? 'Warehouse saved.' : 'Warehouse added.'); onClose(); onSaved?.(w) },
       onError: (e) => setErr(apiErrorMessage(e)),

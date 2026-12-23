@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\SalesRows;
 use App\Support\SchemaCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -48,7 +49,14 @@ class SalesOrder extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /** the items that count (SalesRows) */
     public function lines(): HasMany
+    {
+        return SalesRows::counted($this->hasMany(SalesOrderLine::class))->orderBy('sort')->orderBy('id');
+    }
+
+    /** everything on it in its order: also subsections, notes and optional items not selected */
+    public function rows(): HasMany
     {
         return $this->hasMany(SalesOrderLine::class)->orderBy('sort')->orderBy('id');
     }

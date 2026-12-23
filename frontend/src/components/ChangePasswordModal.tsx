@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useState } from 'react'
 import { useChangeOwnPassword } from '@/features/admin/api'
 import { apiErrorMessage } from '@/lib/api'
@@ -16,7 +17,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   function submit() {
     setErr(null)
     if (password !== confirm) {
-      setErr('The new password confirmation does not match.')
+      invalidTo(setErr, 'The new password confirmation does not match.', 'cp-confirm')
       return
     }
     change.mutate(

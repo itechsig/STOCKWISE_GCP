@@ -31,7 +31,7 @@ describe('AutoRefreshPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Custom' }))
     fireEvent.change(screen.getByLabelText('Seconds'), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText('Fill in 3 to 600 seconds.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Seconds')).toHaveAttribute('aria-invalid', 'true')
     expect(put).not.toHaveBeenCalled()
 
     fireEvent.change(screen.getByLabelText('Seconds'), { target: { value: '45' } })

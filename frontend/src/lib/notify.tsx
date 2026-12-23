@@ -2,6 +2,7 @@ import { toast as sonner, type ExternalToast } from 'sonner'
 import { X } from 'lucide-react'
 import { AxiosError } from 'axios'
 import { cn } from '@/lib/utils'
+import { showFieldError, type FieldTarget } from '@/lib/fieldError'
 
 /**
  * The app's popups: one card with an emoticon that says how it went, the reason under it.
@@ -80,8 +81,15 @@ export const toast = Object.assign((message: Msg, opts?: Opts) => show('info', m
   dismiss: sonner.dismiss,
 })
 
-/** A form rule not met: the reason under the form and as a popup (😆). */
-export function invalidTo(set: (message: string | null) => void, message: string) {
-  set(message)
-  toast.invalid(message)
+/**
+ * A form rule not met: its field turns red and gets the cursor, without a popup.
+ * `field` = the field's id, data-field, aria-label, label or placeholder. Without a field on the screen the reason
+ * goes under the form (`set`), and only a form without such a place still gets the popup.
+ */
+export function invalidTo(set: ((message: string | null) => void) | null, message: string, field?: FieldTarget) {
+  const tell = () => { if (set) set(message); else toast.invalid(message) }
+  if (!field) return tell()
+  if (showFieldError(field, message)) return
+  // it may only now be opening (a row that unfolds)
+  setTimeout(() => { if (!showFieldError(field, message)) tell() }, 80)
 }

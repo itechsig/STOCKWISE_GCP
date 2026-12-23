@@ -1,6 +1,6 @@
 import {
   BarChart3, Building2, Calculator, BookOpen, ClipboardPen, Factory, FileText, FolderKanban, Handshake,
-  type LucideIcon, Plug, Settings, ShieldCheck, ShoppingCart, TrendingUp, Warehouse,
+  type LucideIcon, Settings, ShieldCheck, ShoppingCart, TrendingUp, Warehouse,
 } from 'lucide-react'
 import { type NavChild, type NavGroup, type NavItem } from '@/lib/navigation'
 
@@ -62,32 +62,32 @@ const LAUNCHER: LauncherDef[] = [
   {
     key: 'purchase', category: 'ops', label: 'Purchase', icon: ShoppingCart, color: 'from-fuchsia-500 to-pink-600', description: 'Purchase Order, Purchase Information, Return, Vendor',
     targets: ['Purchase Order', 'Purchase Information', 'Return', 'Vendor'],
-    shared: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses', 'Customers'],
+    shared: ['Master Produk', 'Kategori Barang', 'Warehouses', 'Customers'],
     menus: [
       { label: 'Orders', pages: ['Orders', 'Price Quotation', { page: 'List PO', as: 'Purchase Order' }, 'Return'] },
       { label: 'Purchase Information', pages: ['Draft Purchase Information', 'Purchase Information'] },
       // the masters of Inventory too (2026-12-21), without UOM
-      { label: 'Products', pages: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang'] },
+      { label: 'Products', pages: ['Master Produk', 'Kategori Barang'] },
       { label: 'Master Data', pages: ['Vendor', 'Warehouses', 'Customers'] },
     ],
   },
   {
     key: 'sales', category: 'ops', label: 'Sales', icon: TrendingUp, color: 'from-orange-500 to-amber-600', description: 'Quotation, Sales Order, Sales Information dan pelanggan',
     targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers'],
-    shared: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'Warehouses'],
+    shared: ['Master Produk', 'Kategori Barang', 'Warehouses'],
     menus: [
       { label: 'Orders', pages: ['Quotations', 'Sales Orders'] },
       // the masters of Inventory too (2026-12-21), without UOM
-      { label: 'Products', pages: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang'] },
+      { label: 'Products', pages: ['Master Produk', 'Kategori Barang'] },
       { label: 'Master Data', pages: ['Sales Information', 'Customers', 'Warehouses'] },
     ],
   },
   {
     key: 'inventory', category: 'ops', label: 'Inventory', icon: Warehouse, color: 'from-teal-500 to-emerald-700', description: 'Permintaan barang, Delivery Order, Purchase Request, Receipt, kartu stok, stock opname, safety stock',
-    targets: ['Item Request', 'Purchase Request', 'Receipt', 'Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'UOM', 'Warehouses', 'Customers', 'Kartu Stok', 'Physical Inventory', 'Stock Adjustment', 'Stock Transfer', 'Analisis Safety Stock', 'Data Quality'],
+    targets: ['Item Request', 'Purchase Request', 'Receipt', 'Master Produk', 'Kategori Barang', 'UOM', 'Warehouses', 'Customers', 'Kartu Stok', 'Physical Inventory', 'Stock Adjustment', 'Stock Transfer', 'Analisis Safety Stock', 'Data Quality'],
     menus: [
       { label: 'Operations', pages: [{ page: 'List Request', as: 'Item Request' }, 'Delivery Order', 'Draft Purchase Request', { page: 'List Purchase Request', as: 'Purchase Request' }, 'Receipt', 'Physical Inventory', 'Stock Adjustment', 'Stock Transfer'] },
-      { label: 'Products', pages: ['Barang', 'Jasa', 'Liquid', 'Kategori Barang', 'UOM'] },
+      { label: 'Products', pages: ['Master Produk', 'Kategori Barang', 'UOM'] },
       { label: 'Master Data', pages: ['Warehouses', 'Customers'] },
       { label: 'Reporting', pages: ['Kartu Stok', 'Analisis Safety Stock', 'Data Quality'] },
     ],
@@ -123,22 +123,14 @@ const LAUNCHER: LauncherDef[] = [
   },
   { key: 'helpdesk', category: 'admin', label: 'Guide', icon: BookOpen, color: 'from-cyan-500 to-teal-600', description: 'Panduan: arti status, istilah dan alur kerja', targets: ['Panduan'] },
   {
-    key: 'settings', category: 'admin', label: 'Settings', icon: Settings, color: 'from-gray-500 to-gray-700', description: 'Pengguna, role & hak akses, data pekerja, log aktivitas',
-    targets: ['Pengaturan', 'Pekerja', 'Log Aktivitas'],
+    key: 'settings', category: 'admin', label: 'Settings', icon: Settings, color: 'from-gray-500 to-gray-700', description: 'Pengguna, role & hak akses, data pekerja, log aktivitas, API & integration',
+    targets: ['Pengaturan', 'Pekerja', 'Log Aktivitas', 'Integration Dashboard', 'Integrations', 'Published API', 'Webhooks', 'Synchronization', 'API Logs', 'API Documentation'],
     menus: [
       { label: 'Users & Access', pages: ['Users', 'Roles & Permissions', 'Pekerja'] },
       { label: 'Logs', pages: ['User Log'] },
       { label: 'System', pages: ['Update Alert', 'Auto Refresh', 'Print Designs'] },
-    ],
-  },
-  {
-    key: 'integration', category: 'admin', label: 'API & Integration', icon: Plug, color: 'from-fuchsia-500 to-purple-700', description: 'Koneksi ke sistem lain: API, webhook, sinkronisasi dan log',
-    targets: ['Integration Dashboard', 'Integrations', 'Published API', 'Webhooks', 'Synchronization', 'API Logs', 'API Documentation'],
-    menus: [
-      { label: 'Integrations', pages: ['Integration Dashboard', 'Integrations'] },
-      { label: 'Data Exchange', pages: ['Synchronization', 'Webhooks'] },
-      { label: 'Published API', pages: ['Published API', 'API Documentation'] },
-      { label: 'Logs', pages: ['API Logs'] },
+      // API & Integration has no tile of its own (2026-12-23)
+      { label: 'API & Integration', pages: ['Integration Dashboard', 'Integrations', 'Synchronization', 'Webhooks', 'Published API', 'API Logs', 'API Documentation'] },
     ],
   },
   { key: 'assets', category: 'soon', label: 'Assets', icon: Building2, color: 'from-stone-500 to-stone-700', description: 'Daftar aset, penyusutan dan penempatan', comingSoon: true },

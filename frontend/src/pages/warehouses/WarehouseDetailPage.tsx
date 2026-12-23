@@ -4,7 +4,7 @@ import { Grid3x3, Layers, Loader2, Package, Pencil, Plus, Trash2, X } from 'luci
 import { useAuth } from '@/auth/AuthContext'
 import { useLocationItems, useWarehouseDetail, useWarehouseLocationsActions, type LocationRow, type WarehouseDetail } from '@/features/warehouses/api'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { matchesWords } from '@/lib/search'
 import { WarehouseForm } from './WarehousesPage'
@@ -74,7 +74,7 @@ function LocationModal({ w, location, canManage, onClose }: { w: WarehouseDetail
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     setErr(null)
-    if (!d.code.trim()) return setErr('The code is required.')
+    if (!d.code.trim()) return invalidTo(setErr, 'The code is required.', 'loc-code')
     const cap = d.capacity.trim().replace(',', '.')
     act.save.mutate({ locationId: location?.id, code: d.code.trim(), description: d.description.trim() || null, capacity: cap === '' ? null : Number(cap), capacity_unit: d.capacity_unit.trim() || null, ...(location ? { is_active: d.is_active } : {}) }, {
       onSuccess: () => { toast.success('Location saved.'); onClose() }, onError: (e) => setErr(apiErrorMessage(e)),

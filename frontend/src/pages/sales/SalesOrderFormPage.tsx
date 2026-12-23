@@ -1,9 +1,13 @@
+import type { FieldTarget } from '@/lib/fieldError'
+import { DraftRestored } from '@/components/FormDraftNote'
+import { useFormDraft, useKeepDraft } from '@/lib/formDraft'
+import { rowField } from '@/lib/fieldError'
 import { useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus, Save, Trash2, X } from 'lucide-react'
+import { Loader2, Plus, Save, X } from 'lucide-react'
 import { api, apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { matchesWords } from '@/lib/search'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/auth/AuthContext'
@@ -20,13 +24,15 @@ import { DetailFallback } from '@/components/DetailFallback'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { ActionBar, Cell, Field, FormSection } from '@/components/sales/FormParts'
+import { RowMarks, RowMenu, TextRow } from '@/components/sales/RowActions'
+import { NO_FLAGS, flagsOf, groupItems, isCounted, rowNumbers, type RowType, type SalesRow } from '@/lib/salesRows'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
-interface Line { key: string; item_id: number | null; code: string | null; description: string; unit: string; baseUnit: string | null; qty: string; note: string; price: string; discount: string }
+interface Line extends SalesRow { item_id: number | null; code: string | null; description: string; unit: string; baseUnit: string | null; qty: string; note: string; price: string; discount: string }
 let seq = 0
-const emptyLine = (): Line => ({ key: `n${++seq}`, item_id: null, code: null, description: '', unit: '', baseUnit: null, qty: '', note: '', price: '', discount: '' })
+const emptyLine = (row: RowType = 'ITEM'): Line => ({ ...NO_FLAGS, row, key: `n${++seq}`, item_id: null, code: null, description: '', unit: '', baseUnit: null, qty: '', note: '', price: '', discount: '' })
 /** "1.250,5" and "1250.5" both read as the number */
 const num = (v: string) => {
   const t = v.trim().replace(/\s/g, '')
@@ -123,20 +129,25 @@ const plain = (v: string | null) => (v ?? '').trim().replace(/\s+/g, ' ').toLowe
 /** the price a line gets: by its item, or by the name it was quoted under (the server decides the same way) */
 const priceOf = (prices: SiPrice[], l: Line) => prices.find((p) => (l.item_id ? p.item_id === l.item_id : !p.item_id && plain(p.description) === plain(l.description)))
 
-function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
+/** what of the form is kept when it is left */
+interface SoDraft { customer: Customer | null; h: Record<string, string>; terms: string | null; lines: Line[]; method: DeliveryMethod | ''; methodNote: string }
+
+function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | null; onRestart: () => void }) {
   const navigate = useNavigate()
+  const draft = useFormDraft<SoDraft>(from ? null : so ? `so-${so.id}` : 'so', so?.lines.map((l) => l.id).join() ?? '')
+  const kept = draft.saved?.data
   // an order of before keeps the prices it has
   const si = !so || !!so.price_from_si
   const { hasPermission } = useAuth()
   const save = useSaveSo()
-  const [customer, setCustomer] = useState<Customer | null>(so?.customer ?? from?.customer ?? null)
+  const [customer, setCustomer] = useState<Customer | null>(kept ? kept.customer : so?.customer ?? from?.customer ?? null)
   const priceList = useSiPrices(si ? customer?.id ?? null : null)
   const prices = priceList.data?.prices ?? []
-  const [h, setH] = useState({ customer_po: so?.customer_po ?? from?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? from?.delivery_address ?? '', billing_address: so?.billing_address ?? from?.billing_address ?? (so ? '' : from?.customer.address ?? ''), contact_person: so?.contact_person ?? from?.contact_person ?? (so ? '' : from?.customer.contact_person ?? ''), payment_terms: so?.payment_terms ?? from?.payment_terms ?? '', notes: so?.notes ?? '' })
+  const [h, setH] = useState(() => ({ customer_po: so?.customer_po ?? from?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? from?.delivery_address ?? '', billing_address: so?.billing_address ?? from?.billing_address ?? (so ? '' : from?.customer.address ?? ''), contact_person: so?.contact_person ?? from?.contact_person ?? (so ? '' : from?.customer.contact_person ?? ''), payment_terms: so?.payment_terms ?? from?.payment_terms ?? '', notes: so?.notes ?? '', ...kept?.h }))
   const master = useMasterCustomer(customer)
   const addresses = customerAddresses(master)
   // the customer's default Terms & Condition, until the user types: null = not typed
-  const [typedTerms, setTypedTerms] = useState<string | null>(so ? so.terms_conditions ?? '' : null)
+  const [typedTerms, setTypedTerms] = useState<string | null>(kept ? kept.terms : so ? so.terms_conditions ?? '' : null)
   const terms = typedTerms ?? from?.terms_conditions ?? master?.terms_conditions ?? ''
   const billing = so ? so.billing_ready !== false : priceList.data?.billingReady !== false
   const pics = [...new Set([master?.contact_person, ...(master?.locations ?? []).map((l) => l.contact_person)].filter((p): p is string => !!p))]
@@ -149,11 +160,11 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
     setH((x) => ({ ...x, billing_address: defaultInvoicing(c), contact_person: c?.contact_person ?? '', delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? defaultDelivery(c) : x.delivery_address }))
   }
   // a price already on an older order is kept as it is
-  const [lines, setLines] = useState<Line[]>(() => [...(so?.lines ?? []).map((l) => ({ key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: typed(l.qty), note: l.note ?? '', price: l.price ? typed(l.price) : '', discount: l.discount_pct ? typed(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), ...(so?.lines.length ? [] : [emptyLine()])])
+  const [lines, setLines] = useState<Line[]>(() => kept ? kept.lines.map((l) => ({ ...l, key: emptyLine().key })) : [...(so?.lines ?? []).map((l) => ({ ...flagsOf(l), row: l.line_type ?? 'ITEM', key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: l.qty ? typed(l.qty) : '', note: l.note ?? '', price: l.price ? typed(l.price) : '', discount: l.discount_pct ? typed(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), ...(so?.lines.length ? [] : [emptyLine()])])
   const [err, setErr] = useState<string | null>(null)
   // how the goods reach the customer: always asked
-  const [method, setMethod] = useState<DeliveryMethod | ''>(so?.delivery_method ?? from?.delivery_method ?? '')
-  const [methodNote, setMethodNote] = useState(so?.delivery_note ?? from?.delivery_note ?? '')
+  const [method, setMethod] = useState<DeliveryMethod | ''>(kept?.method ?? so?.delivery_method ?? from?.delivery_method ?? '')
+  const [methodNote, setMethodNote] = useState(kept?.methodNote ?? so?.delivery_note ?? from?.delivery_note ?? '')
   // documents: on a new order picked here and uploaded with it; on a draft uploaded at once
   const qc = useQueryClient()
   const [pending, setPending] = useState<File[]>([])
@@ -169,13 +180,16 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
   const root = useRef<HTMLDivElement>(null)
   const set = (k: keyof typeof h) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setH((x) => ({ ...x, [k]: e.target.value }))
   const change = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
-  const remove = (key: string) => setLines((ls) => (ls.length > 1 ? ls.filter((l) => l.key !== key) : [emptyLine()]))
-  const filled = lines.filter((l) => l.description.trim() || l.qty.trim())
+  /** the form always has an item row to type in */
+  const setRows = (next: (rows: Line[]) => Line[]) => setLines((ls) => { const rows = next(ls); return rows.some((l) => l.row === 'ITEM') ? rows : [...rows, emptyLine()] })
+  const filled = lines.filter((l) => l.row === 'ITEM' && (l.description.trim() || l.qty.trim()))
+  const numbers = rowNumbers(lines)
+  const lineActions = (so ? so.line_actions : priceList.data?.lineActions) === true
   const add = () => { setLines((ls) => [...ls, emptyLine()]); setTimeout(() => { const all = root.current?.querySelectorAll<HTMLInputElement>('[data-name]'); all?.[all.length - 1]?.focus() }, 0) }
 
-  const unpriced = si && customer && priceList.data ? filled.filter((l) => l.description.trim() && !priceOf(prices, l)).length : 0
+  const unpriced = si && customer && priceList.data ? filled.filter((l) => isCounted(l) && l.description.trim() && !priceOf(prices, l)).length : 0
   // shown while typing; an item ordered in another unit than its price is converted by the server when saved
-  const known = filled.map((l) => ({ l, p: priceOf(prices, l) })).filter((x) => x.p)
+  const known = filled.filter(isCounted).map((l) => ({ l, p: priceOf(prices, l) })).filter((x) => x.p)
   const sameUnits = known.every(({ l, p }) => !p!.unit || !l.unit.trim() || l.unit.trim().toUpperCase() === p!.unit)
   const worth = (l: Line, p: SiPrice) => Math.round(num(l.qty) * p.price * (100 - p.discount_pct)) / 100
   const subtotal = known.reduce((sum, { l, p }) => sum + worth(l, p!), 0)
@@ -186,25 +200,44 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
   }
 
   /** saves the draft; with `quote`, then starts the quotation for its items without a price */
-  const submit = (quote = false) => {
-    setErr(null)
-    if (!customer) return setErr('Select the customer.')
-    if (filled.length === 0) return setErr('Fill in at least one item.')
-    if (!method) return setErr('Choose how the goods reach the customer (delivered by us, picked up, or parcel).')
-    if (si && method !== 'PICKUP' && !h.delivery_address.trim()) return setErr('Choose the delivery address of the customer.')
+  const problem = (): [string, FieldTarget] | null => {
+    if (!customer) return ['Select the customer.', 'Customer']
+    if (filled.length === 0) return ['Fill in at least one item.', root.current?.querySelector<HTMLElement>('[data-name]')]
+    if (!method) return ['Choose how the goods reach the customer (delivered by us, picked up, or parcel).', 'delivery-method']
+    if (si && method !== 'PICKUP' && !h.delivery_address.trim()) return ['Choose the delivery address of the customer.', 'so-addr']
+    const untitled = lines.find((l) => l.row !== 'ITEM' && !l.description.trim())
+    if (untitled) return [untitled.row === 'GROUP' ? 'Fill in the subsection title, or delete the row.' : 'Fill in the note, or delete the row.', rowField(untitled.key)]
     const loose = filled.findIndex((l) => !l.item_id)
-    if (loose >= 0) return setErr(`Item ${loose + 1}${filled[loose].description.trim() ? ` (${filled[loose].description.trim()})` : ''}: pick it from the Product Master.`)
+    if (loose >= 0) return [`Item ${loose + 1}${filled[loose].description.trim() ? ` (${filled[loose].description.trim()})` : ''}: pick it from the Product Master.`, rowField(filled[loose].key)]
     const bad = filled.findIndex((l) => !(num(l.qty) > 0))
-    if (bad >= 0) return setErr(`Item ${bad + 1}: fill in the quantity (more than 0).`)
-    save.mutate({
+    if (bad >= 0) return [`Item ${bad + 1}: fill in the quantity (more than 0).`, rowField(filled[bad].key, 'Quantity')]
+    return null
+  }
+  const payload = () => ({
       id: so?.id,
       data: {
-        customer_id: customer.id, customer_po: h.customer_po.trim() || null, order_date: h.order_date, delivery_date: h.delivery_date || null, delivery_address: h.delivery_address.trim() || null, billing_address: h.billing_address.trim() || null, contact_person: h.contact_person.trim() || null, terms_conditions: terms.trim() || null,
+        customer_id: customer!.id, customer_po: h.customer_po.trim() || null, order_date: h.order_date, delivery_date: h.delivery_date || null, delivery_address: h.delivery_address.trim() || null, billing_address: h.billing_address.trim() || null, contact_person: h.contact_person.trim() || null, terms_conditions: terms.trim() || null,
         payment_terms: h.payment_terms.trim() || null, ppn_rate: so?.ppn_rate ?? 11, notes: h.notes.trim() || null,
-        delivery_method: method, delivery_note: methodNote.trim() || null,
-        lines: filled.map((l) => ({ item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null })),
+        delivery_method: method as DeliveryMethod, delivery_note: methodNote.trim() || null,
+        lines: lines.filter((l) => l.row !== 'ITEM' || filled.includes(l)).map((l) => ({ ...flagsOf(l), line_type: l.row, item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null })),
       },
-    }, {
+  })
+  useKeepDraft<SoDraft>(draft, { customer, h, terms: typedTerms, lines, method, methodNote }, {
+    title: [customer?.name, filled.length && `${filled.length} items`].filter(Boolean).join(' · '),
+    worth: !!customer || filled.length > 0,
+    // complete enough: a real draft in the list, like Odoo; else it stays here to be finished
+    onLeave: !save.isPending && !problem() ? async () => {
+      const d = await save.mutateAsync(payload())
+      if (!so && pending.length) await uploadSoFiles(d.id, pending).catch((e) => toast.error(`Documents not uploaded: ${apiErrorMessage(e)}`))
+      toast.success(`${d.number} saved as draft.`)
+    } : undefined,
+  })
+  const submit = (quote = false) => {
+    setErr(null)
+    const wrong = problem()
+    if (wrong) return invalidTo(setErr, ...wrong)
+    draft.clear()
+    save.mutate(payload(), {
       onSuccess: async (d) => {
         toast.success(so ? 'Sales Order saved.' : `${d.number} created.`)
         // the documents picked go up with the new order; a failure is said, the order stays
@@ -215,7 +248,7 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
         const ask = quote ? quotationFor(d) : null
         if (ask?.lines.length) navigate('/sales-quotations/new', { state: ask })
       },
-      onError: (e) => setErr(apiErrorMessage(e)),
+      onError: (e) => { draft.resume(); setErr(apiErrorMessage(e)) },
     })
   }
 
@@ -224,34 +257,29 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
       <BackLink to={so ? `/sales-orders/${so.id}` : '/sales-orders'} label={so ? so.number : 'Sales Orders'} />
       <PageHeader title={so ? `Edit ${so.number}` : 'New Sales Order'} />
       {si && priceList.data?.ready === false && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">Sales Orders cannot be made here until the database migration has run.</p>}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <FormSection title="Customer">
+      <DraftRestored draft={draft} onRestart={onRestart} />
+      <section className="grid min-w-0 gap-x-4 gap-y-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Customer *" wide><CustomerPicker value={customer} onChange={pickCustomer} /></Field>
           <Field label="PIC (requested by)" htmlFor="so-pic">
             <Input id="so-pic" list="so-pics" maxLength={150} disabled={!customer || !billing} placeholder={customer ? 'Who asked for it at the customer' : 'Select the customer first'} value={h.contact_person} onChange={set('contact_person')} />
             <datalist id="so-pics">{pics.map((p) => <option key={p} value={p} />)}</datalist></Field>
           <Field label="Customer PO no." htmlFor="so-po"><Input id="so-po" maxLength={60} value={h.customer_po} onChange={set('customer_po')} /></Field>
-        </FormSection>
-        <FormSection title="Order">
           <Field label="Order date *" htmlFor="so-date"><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></Field>
           <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
           <Field label="Payment terms" htmlFor="so-terms" wide><Input id="so-terms" maxLength={100} placeholder="e.g. Net 30" value={h.payment_terms} onChange={set('payment_terms')} /></Field>
-        </FormSection>
-      </div>
-      <FormSection title="Addresses & delivery">
-        <Field label="Invoicing address" htmlFor="so-bill">
+        <Field wide label="Invoicing address" htmlFor="so-bill">
           {customer && billing
             ? <AddressField key={customer.id} id="so-bill" addresses={addresses} value={h.billing_address} onChange={(a) => setH((x) => ({ ...x, billing_address: a }))} text={addressText('invoicing')} />
             : <Input id="so-bill" disabled placeholder={customer ? 'Available after the database migration' : 'Select the customer first'} />}
         </Field>
-        <Field label={`Delivery address${si && method !== 'PICKUP' ? ' *' : ''}`} htmlFor="so-addr">
+        <Field wide label={`Delivery address${si && method !== 'PICKUP' ? ' *' : ''}`} htmlFor="so-addr">
           {customer
             ? <AddressField key={customer.id} id="so-addr" addresses={addresses} value={h.delivery_address} onChange={(a) => setH((x) => ({ ...x, delivery_address: a }))} text={addressText('delivery')} />
             : <Input id="so-addr" disabled placeholder="Select the customer first" />}
         </Field>
-        {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground sm:col-span-2">This customer has no address in the master yet: type it here, or add it in Master Data › Customers.</p>}
-        <Field label="Delivery method *" wide><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field>
-      </FormSection>
+        {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">This customer has no address in the master yet: type it here, or add it in Master Data › Customers.</p>}
+        <div className="sm:col-span-2 lg:col-span-4"><Field label="Delivery method *"><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field></div>
+      </section>
 
       <div ref={root}>
         <FormSection title="Items" hint={`${filled.length} items · prices come from Sales Information`} flush>
@@ -260,35 +288,38 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
             <span>#</span><span>Item *</span><span className="text-right">Quantity *</span><span>Unit</span><span className="text-right">{si ? 'Subtotal' : ''}</span><span />
           </div>
           <ul className="divide-y">
-            {lines.map((l, i) => (
-              <li key={l.key} className="relative grid grid-cols-2 gap-2 px-4 py-3 lg:grid-cols-[1.5rem_minmax(0,1fr)_6.5rem_7.5rem_8.5rem_2.25rem] lg:items-start">
-                <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground lg:block">{i + 1}</span>
+            {lines.map((l, i) => {
+              const menu = <RowMenu rows={lines} row={l} no={numbers[i]} name={l.description.trim()} onRows={setRows} blank={emptyLine} ready={lineActions} />
+              return l.row !== 'ITEM' ? (
+              <TextRow key={l.key} row={l} value={l.description} onChange={(description) => change(l.key, { description })} menu={menu}
+                total={l.row === 'GROUP' && si ? groupItems(lines, l.key).filter(isCounted).reduce((sum, x) => sum + (amount(x) ?? 0), 0) : null} />
+            ) : (
+              <li key={l.key} data-row={l.key} className="relative grid grid-cols-2 gap-2 px-4 py-3 lg:grid-cols-[1.5rem_minmax(0,1fr)_6.5rem_7.5rem_8.5rem_2.25rem] lg:items-start">
+                <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground lg:block">{numbers[i]}</span>
                 <div className="col-span-2 min-w-0 pr-10 lg:col-span-1 lg:pr-0">
                   <NameInput line={l} prices={prices} onType={(v) => change(l.key, { description: v, ...(l.item_id ? { item_id: null, code: null, baseUnit: null } : {}) })}
                     onPick={(it) => change(l.key, { item_id: it.id, code: it.code, description: it.description, unit: prices.find((p) => p.item_id === it.id)?.unit ?? it.unit ?? l.unit, baseUnit: it.unit })}
                     onPrice={(p) => change(l.key, { item_id: p.item_id, code: p.item_code, description: p.description ?? '', unit: p.unit ?? l.unit, baseUnit: p.unit })} />
                   {si && customer && priceList.data && l.description.trim() && <PriceNote line={l} price={priceOf(prices, l)} />}
+                  <RowMarks row={l} onSelect={(selected) => change(l.key, { selected })} />
                 </div>
-                <Cell label="Quantity"><Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${i + 1}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
+                <Cell label="Quantity"><Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${numbers[i]}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
                 <Cell label="Unit">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
-                  : <Input list="so-units" aria-label={`Unit ${i + 1}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>
-                <div className={cn('col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right', !si && 'hidden lg:invisible')}><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className="font-medium">{amount(l) == null ? '—' : rupiah(amount(l))}</span></div>
-                <Button type="button" variant="ghost" size="sm" className="absolute right-2 top-2 lg:static" aria-label={`Remove item ${i + 1}`} onClick={() => remove(l.key)}><Trash2 className="size-4" /></Button>
+                  : <Input list="so-units" aria-label={`Unit ${numbers[i]}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>
+                <div className={cn('col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right', !si && 'hidden lg:invisible')}><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className={cn('font-medium', !isCounted(l) && 'font-normal text-muted-foreground')}>{amount(l) == null ? '—' : rupiah(amount(l))}</span></div>
+                <div className="absolute right-2 top-2 lg:static">{menu}</div>
                 <div className="col-span-2 lg:col-span-4 lg:col-start-2">
-                  <Input className="h-8 text-xs sm:text-xs" aria-label={`Notes ${i + 1}`} placeholder="Line note (optional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />
+                  <Input className="h-8 text-xs sm:text-xs" aria-label={`Notes ${numbers[i]}`} placeholder="Line note (optional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />
                 </div>
               </li>
-            ))}
+            )})}
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm">
             <Button type="button" variant="outline" size="sm" onClick={add}><Plus className="size-4" /> Add item</Button>
             {si && customer && unpriced > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-amber-700 dark:text-amber-400">{unpriced} item(s) without a price in Sales Information: a quotation is needed first.</span>
               {hasPermission('sq.create') && <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={() => submit(true)}>Save draft &amp; create quotation</Button>}</div>}
           </div>
-        </FormSection>
-      </div>
-
-      <FormSection title="Terms, notes & documents">
+          <div className="grid gap-x-4 gap-y-3 border-t p-4 sm:grid-cols-2">
         {billing && <Field label="Terms & Condition" htmlFor="so-tc" wide><Textarea id="so-tc" rows={4} maxLength={5000} placeholder="Filled in from the customer's default; can be changed here" value={terms} onChange={(e) => setTypedTerms(e.target.value)} /></Field>}
         <Field label="Notes" htmlFor="so-notes" wide={!filesReady}><Textarea id="so-notes" rows={3} maxLength={2000} value={h.notes} onChange={set('notes')} /></Field>
         {filesReady && (
@@ -300,7 +331,9 @@ function SoForm({ so, from }: { so?: SoDetail; from?: SalesPrefill | null }) {
             <p className="text-xs text-muted-foreground">PDF, image, Word or Excel, up to 10 MB each.</p>
           </Field>
         )}
-      </FormSection>
+          </div>
+        </FormSection>
+      </div>
 
       <ActionBar error={err} summary={known.length === 0 ? <span className="text-muted-foreground">{filled.length} items</span>
         : sameUnits ? <><span className="text-muted-foreground">Total before PPN </span><span className="font-semibold tabular-nums">{rupiah(subtotal)}</span></>
@@ -327,12 +360,14 @@ function PriceNote({ line, price }: { line: Line; price?: SiPrice }) {
 export function SalesOrderFormPage() {
   const { id } = useParams()
   const from = useLocation().state as SalesPrefill | null
-  return id ? <EditForm id={Number(id)} /> : <SoForm from={from?.customer ? from : null} />
+  const [round, setRound] = useState(0)
+  const restart = () => setRound((r) => r + 1)
+  return id ? <EditForm key={round} id={Number(id)} onRestart={restart} /> : <SoForm key={round} from={from?.customer ? from : null} onRestart={restart} />
 }
 
-function EditForm({ id }: { id: number }) {
+function EditForm({ id, onRestart }: { id: number; onRestart: () => void }) {
   const { data, isLoading } = useSo(id)
   if (isLoading || !data) return <DetailFallback loading={isLoading} />
   if (data.status !== 'DRAFT') return <p className="mt-10 text-center text-sm text-muted-foreground">{data.number} is no longer a draft.</p>
-  return <SoForm key={data.id} so={data} />
+  return <SoForm key={data.id} so={data} onRestart={onRestart} />
 }

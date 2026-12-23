@@ -1,3 +1,4 @@
+import { UnfinishedDraft } from '@/components/FormDraftNote'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Plus, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
@@ -55,6 +56,7 @@ export function StockTransferListPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Stock Transfer" actions={canCreate && <Button size="sm" onClick={() => navigate('/stock-transfers/new')}><Plus className="size-4" /> New Transfer</Button>} />
+      <UnfinishedDraft kind="stock-transfer" onOpen={() => navigate('/stock-transfers/new')} />
 
       <FilterBar>
         <Input className="w-full sm:max-w-sm" placeholder="Search number, item, notes…" value={search} onChange={set(setSearch)} />

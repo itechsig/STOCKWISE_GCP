@@ -38,8 +38,8 @@ function ReasonDialog({ open, title, label, withDate, dateLabel, required = true
   const [date, setDate] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
-    if (required && !reason.trim()) return invalidTo(setErr, `${label} is required.`)
-    if (withDate && !date) return invalidTo(setErr, `${dateLabel ?? 'Date'} is required.`)
+    if (required && !reason.trim()) return invalidTo(setErr, `${label} is required.`, 'rd-reason')
+    if (withDate && !date) return invalidTo(setErr, `${dateLabel ?? 'Date'} is required.`, 'rd-date')
     onSubmit(reason.trim(), date ? new Date(date).toISOString() : '')
   }
   return (
@@ -120,7 +120,7 @@ function MyWork({ r }: { r: IrDetail }) {
   const submit = async () => {
     const tokens = readyTokens(files)
     if (tokens === null) return toast.invalid('Wait for the file upload to finish.')
-    if (!note.trim() && tokens.length === 0) return toast.invalid('Add a result file or write a work note.')
+    if (!note.trim() && tokens.length === 0) return invalidTo(null, 'Add a result file or write a work note.', 'Notes for the task giver')
     if (!(await confirmDialog({ title: 'Submit the task?', message: `Result sent to ${r.creator ?? 'request creator'} for review.${lateNow ? ' The deadline has passed: recorded as submitted late.' : ''} Until it is reviewed, you can still withdraw it.`, confirmLabel: 'Submit' }))) return
     run(act, { action: 'submit', note: note.trim() || null, attachments: tokens }, lateNow ? 'Task submitted (late).' : 'Task submitted.', () => { setNote(''); setFiles([]) })
   }

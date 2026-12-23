@@ -80,11 +80,11 @@ function AlertForm({ alert, open, onClose }: { alert: UpdateAlert | null; open: 
 
   const submit = () => {
     setErr(null)
-    if (!title.trim()) return invalidTo(setErr, 'The title is required.')
-    if (!message.trim()) return invalidTo(setErr, 'The message is required.')
+    if (!title.trim()) return invalidTo(setErr, 'The title is required.', 'ua-title')
+    if (!message.trim()) return invalidTo(setErr, 'The message is required.', 'ua-message')
     const count = Number(every)
-    if (mode === 'interval' && (!Number.isInteger(count) || count < 1)) return invalidTo(setErr, 'Fill in how often the alert repeats, 1 or more.')
-    if (starts && ends && new Date(ends) <= new Date(starts)) return invalidTo(setErr, 'The end must be after the start.')
+    if (mode === 'interval' && (!Number.isInteger(count) || count < 1)) return invalidTo(setErr, 'Fill in how often the alert repeats, 1 or more.', 'ua-every')
+    if (starts && ends && new Date(ends) <= new Date(starts)) return invalidTo(setErr, 'The end must be after the start.', 'ua-ends')
     const body = {
       title: title.trim(), message: message.trim(), type, display_mode: mode,
       interval_minutes: mode === 'interval' ? count * unit : null,

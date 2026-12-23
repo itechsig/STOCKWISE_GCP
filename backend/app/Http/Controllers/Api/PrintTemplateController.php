@@ -273,7 +273,7 @@ class PrintTemplateController extends Controller
             'company' => ['name' => $c['name'] ?? '', 'address' => $c['address'] ?? '', 'phone' => $c['phone'] ?? '', 'email' => $c['email'] ?? '',
                 'website' => $c['website'] ?? '', 'logo' => TemplateRenderer::logoUri()],
             'company_name' => $c['name'] ?? '', 'company_address' => $c['address'] ?? '', 'company_phone' => $c['phone'] ?? '', 'company_email' => $c['email'] ?? '',
-            'doc_title' => $t['title'], 'printed_at' => now(), 'printed_by' => $user->name, 'line_count' => count($doc['lines']),
+            'doc_title' => $t['title'], 'printed_at' => now(), 'printed_by' => $user->name, 'line_count' => count(array_filter($doc['lines'], fn ($l) => empty($l['_row']))),
         ];
         $scope['lines'] = $doc['lines'];
         // no prices for who may not see them: gone before any formula can read them
@@ -283,7 +283,7 @@ class PrintTemplateController extends Controller
                 $scope[$k] = null;
             }
             foreach ($scope['lines'] as &$l) {
-                foreach ($money['lines'] as $k) {
+                foreach ([...$money['lines'], 'group_amount'] as $k) {
                     $l[$k] = null;
                 }
             }

@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Printer } from 'lucide-react'
 import { useCreateNpbg, useNpbgKlasifikasi, useNpbgSerials, type Npbg, type NpbgCreatePayload } from '@/features/npbg/api'
@@ -99,11 +100,11 @@ export function NpbgFormModal({ open, onClose }: Props) {
   function submit() {
     setErr(null)
     if (!pelanggan.trim() || !deskripsiBarang.trim() || !kuantitas) {
-      setErr('Customer, Item Description, and Quantity are required.')
+      invalidTo(setErr, 'Customer, Item Description, and Quantity are required.', !pelanggan.trim() ? 'Customer' : !deskripsiBarang.trim() ? 'Item Description' : 'Quantity')
       return
     }
     if (usesSn && !Number.isInteger(Number(kuantitas))) {
-      setErr(`${kodeBarang} uses serial numbers: the quantity must be a whole number.`)
+      invalidTo(setErr, `${kodeBarang} uses serial numbers: the quantity must be a whole number.`, 'Quantity')
       return
     }
     if (usesSn && picked.length !== Number(kuantitas)) {

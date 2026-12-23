@@ -20,7 +20,7 @@ it('a Sales Order link: the customer, the items picked from the Product Master, 
   // typed, not picked: not sent
   fireEvent.click(screen.getByRole('radio', { name: /Parcel \/ courier/ }))
   fireEvent.click(screen.getByRole('button', { name: /Send Sales Order/ }))
-  expect(await screen.findByText(/pick it from the Product Master/)).toBeInTheDocument()
+  expect(document.activeElement).toHaveAttribute('aria-invalid', 'true')
   fireEvent.focus(screen.getByPlaceholderText(/Search the Product Master/))
   fireEvent.click(await screen.findByText('PULPEN BIRU'))
   fireEvent.change(screen.getByLabelText('Alias 1'), { target: { value: 'pena biru' } })

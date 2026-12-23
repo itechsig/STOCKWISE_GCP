@@ -53,7 +53,9 @@ export interface So {
   delivery: Delivery | null
 }
 
-export interface SoLine {
+export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {
+  /** GROUP = a subsection, NOTE = a note: neither is counted; an optional item counts once selected */
+  line_type?: 'ITEM' | 'GROUP' | 'NOTE'
   id: number; item_id: number | null; item_code: string | null; description: string | null; kind: 'BARANG' | 'JASA' | 'LIQUID' | 'TEXT'
   /** a text line of the quotation (service, description): never asked from the warehouse */
   non_stock?: boolean
@@ -108,6 +110,8 @@ export interface SoDetail extends So {
   /** something is still to be asked from the warehouse */
   can_request: boolean
   lines: SoLine[]
+  /** false until migration 2026_12_23_140000 has run: no subsections, notes or options */
+  line_actions?: boolean
   requests: { id: number; number: string; status: string }[]
   delivery_orders: { no: string; id: number; status: string }[]
   /** what left the warehouse, and what the customer received */
@@ -147,7 +151,7 @@ export interface SoPayload {
   customer_id: number; customer_po: string | null; order_date: string; delivery_date: string | null; delivery_address: string | null; billing_address: string | null; contact_person: string | null; terms_conditions: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
   delivery_method: import('@/components/sales/DeliveryMethod').DeliveryMethod; delivery_note: string | null
   /** item_id null = typed freely: the warehouse matches it to the Product Master when verifying the Item Request */
-  lines: { item_id: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null }[]
+  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: 'ITEM' | 'GROUP' | 'NOTE'; item_id: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null })[]
 }
 
 const KEY = 'sales-orders'
@@ -169,7 +173,7 @@ export interface SiPrice {
 export function useSiPrices(customerId: number | null) {
   return useQuery({
     queryKey: [KEY, 'prices', customerId], enabled: customerId != null,
-    queryFn: async () => { const r = (await api.get<{ data: SiPrice[]; meta: { ready: boolean; billing_ready?: boolean } }>('/api/sales-orders/prices', { params: { customer_id: customerId } })).data; return { prices: r.data, ready: r.meta.ready, billingReady: r.meta.billing_ready !== false } },
+    queryFn: async () => { const r = (await api.get<{ data: SiPrice[]; meta: { ready: boolean; billing_ready?: boolean; line_actions?: boolean } }>('/api/sales-orders/prices', { params: { customer_id: customerId } })).data; return { prices: r.data, ready: r.meta.ready, billingReady: r.meta.billing_ready !== false, lineActions: r.meta.line_actions === true } },
   })
 }
 
@@ -190,6 +194,8 @@ export function useSaveSo() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, data }: { id?: number; data: SoPayload }) => (id ? await api.put<{ data: SoDetail }>(`/api/sales-orders/${id}`, data) : await api.post<{ data: SoDetail }>('/api/sales-orders', data)).data.data,
+    // the form says it itself
+    meta: { successMessage: false },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY] }),
   })
 }

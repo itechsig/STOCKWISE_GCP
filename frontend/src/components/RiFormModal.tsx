@@ -293,7 +293,7 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
   async function exportManualSerials() {
     setErr(null)
     const qty = manualSnQty
-    if (!Number.isInteger(qty) || qty <= 0) return invalidTo(setErr, 'Fill in a whole quantity first.')
+    if (!Number.isInteger(qty) || qty <= 0) return invalidTo(setErr, 'Fill in a whole quantity first.', 'Quantity')
     await downloadRiSerialTemplate(noSuratJalan.trim() || 'RI', [{ key: MANUAL_KEY, kode: kodeBarang.trim() || null, deskripsi: deskripsiBarang.trim() || null, satuan: (source === 'MANUAL' && typed.data?.stock_unit) || (satuan.trim() || null), qty, serials: filledSerials(noSeri) }])
       .catch((e) => setErr(apiErrorMessage(e)))
   }
@@ -317,7 +317,7 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
   const snQty = (l: RiPoOrder['lines'][number]) => stockUnits(l.mode, countOf(l), typedQty(l.id), l.unit_ratio)
 
   function submitFromPo() {
-    if (!poOrder) return invalidTo(setErr, 'Find and select the PO first, or change the source to Manual.')
+    if (!poOrder) return invalidTo(setErr, 'Find and select the PO first, or change the source to Manual.', 'Search PO')
     const lines = poOrder.lines.flatMap((l) => {
       const n = typedQty(l.id)
       return poQty[l.id] && n > 0 ? [{ purchase_order_item_id: l.id, qty: n, ...countPayload(l.mode, countOf(l), n), serials: hasSn(l) ? filledSerials(poSeri[l.id]) : [], photos: poPhotos[l.id] ?? [] }] : []
@@ -326,8 +326,8 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
       const problem = typedQty(l.id) > 0 ? countProblem(l.mode, countOf(l), typedQty(l.id), l.satuan, l.stock_unit ?? l.base_unit) : null
       if (problem) return invalidTo(setErr, `${l.deskripsi}: ${problem}.`)
     }
-    if (Object.values(poQty).some((v) => v.trim() !== '' && !(Number(v.replace(',', '.')) >= 0))) return invalidTo(setErr, 'The received quantity must be a number.')
-    if (lines.length === 0) return invalidTo(setErr, 'Fill in the received quantity for at least one item.')
+    if (Object.values(poQty).some((v) => v.trim() !== '' && !(Number(v.replace(',', '.')) >= 0))) return invalidTo(setErr, 'The received quantity must be a number.', `Received ${poOrder.lines.find((l) => (poQty[l.id] ?? '').trim() !== '' && !(Number(poQty[l.id].replace(',', '.')) >= 0))?.deskripsi}`)
+    if (lines.length === 0) return invalidTo(setErr, 'Fill in the received quantity for at least one item.', poOrder.lines[0] ? `Received ${poOrder.lines[0].deskripsi}` : null)
     for (const l of poOrder.lines) {
       const problem = typedQty(l.id) > 0 && hasSn(l) ? serialProblem(poSeri[l.id], snQty(l), true) : null
       if (problem) { setSerialsOpen(l.id); return invalidTo(setErr, `${l.deskripsi}: ${problem}.`) }
@@ -347,26 +347,26 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
     setErr(null)
     if (source === 'PO') return submitFromPo()
     if (source === 'BEKAS' && !usedLine) {
-      invalidTo(setErr, 'Select the used item returned.')
+      invalidTo(setErr, 'Select the used item returned.', 'Search used item')
       return
     }
     if (source === 'MO' && !moLine) {
-      invalidTo(setErr, 'Select the leftover material of an MO.')
+      invalidTo(setErr, 'Select the leftover material of an MO.', 'Search MO leftover')
       return
     }
     if (!deskripsiBarang.trim() || !kuantitas) {
-      invalidTo(setErr, 'Item Description and Quantity are required.')
+      invalidTo(setErr, 'Item Description and Quantity are required.', !deskripsiBarang.trim() ? 'Type to search the Product Master' : 'Quantity')
       return
     }
     const countIssue = source === 'MANUAL' ? countProblem(typed.data?.mode, manualCount, Number(kuantitas), satuan, typed.data?.stock_unit ?? null) : null
-    if (countIssue) return invalidTo(setErr, `${deskripsiBarang}: ${countIssue}.`)
+    if (countIssue) return invalidTo(setErr, `${deskripsiBarang}: ${countIssue}.`, 'Quantity')
     const serialIssue = manualHasSn ? serialProblem(noSeri, manualSnQty, true) : null
     if (serialIssue) {
-      invalidTo(setErr, `Serial numbers: ${serialIssue}.`)
+      invalidTo(setErr, `Serial numbers: ${serialIssue}.`, 'Serial number')
       return
     }
     if (photos.length === 0) {
-      invalidTo(setErr, 'Upload at least 1 goods receipt proof photo.')
+      invalidTo(setErr, 'Upload at least 1 goods receipt proof photo.', 'ri-photos')
       return
     }
     const payload: RiCreatePayload = {
@@ -835,7 +835,7 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
           <Section n={proofNo} title="Proof photo *" hint={`At least 1, up to ${MAX_PHOTOS}.`}>
             <input ref={photoInput} type="file" accept="image/*" capture="environment" multiple className="hidden"
               onChange={(e) => { void addPhotos(e.target.files); e.target.value = '' }} />
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            <div data-field="ri-photos" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
               {photos.map((p, i) => (
                 <div key={i} className="relative overflow-hidden rounded-lg border bg-muted">
                   <img src={p} alt={`Proof photo ${i + 1}`} className="aspect-square w-full object-cover" />

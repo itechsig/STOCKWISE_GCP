@@ -35,12 +35,10 @@ class FeatureStatsController extends Controller
                 ['Open', $n(DB::table('ppb_drafts')->where('status', 'DRAFT')->count())],
                 ['Submitted', $n(DB::table('ppb_drafts')->where('status', 'DIAJUKAN')->count())],
             ]],
-            '/items?kind=BARANG' => [['item.view'], fn () => [
-                ['Active items', $n(DB::table('items')->whereNull('deleted_at')->where('is_active', true)->where('product_kind', 'BARANG')->count())],
-                ['No unit', $n(DB::table('items')->whereNull('deleted_at')->where('is_active', true)->where('product_kind', 'BARANG')->whereNull('unit_id')->count()), 'warn'],
-            ]],
-            '/items?kind=JASA' => [['item.view'], fn () => [
-                ['Active services', $n(DB::table('items')->whereNull('deleted_at')->where('is_active', true)->where('product_kind', 'JASA')->count())],
+            '/items' => [['item.view'], fn () => [
+                ['Active products', $n(DB::table('items')->whereNull('deleted_at')->where('is_active', true)->count())],
+                // a service has none
+                ['No unit', $n(DB::table('items')->whereNull('deleted_at')->where('is_active', true)->where('product_kind', '!=', 'JASA')->whereNull('unit_id')->count()), 'warn'],
             ]],
             '/item-categories' => [['master.category.view', 'item.view'], fn () => [
                 ['Categories', $n(DB::table('categories')->where('is_active', true)->count())],

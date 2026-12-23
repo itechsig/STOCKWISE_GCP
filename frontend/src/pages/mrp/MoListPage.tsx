@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Factory, Loader2, Plus, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { MO_STATUS, bomText, fmtDate, fmtQty, useMos, useMrpUsers, useSaveMo, type Mo, type MoDetail, type MrpItem } from '@/features/mrp/api'
 import { BomPicker, MoStatusBadge, MrpItemPicker, Tabs } from '@/components/mrp/MrpParts'
 import { MaterialRows, SourceChoice, leftoverLines, materialLines, type MaterialRow, type OrderSource } from '@/components/mrp/OrderParts'
@@ -60,11 +60,11 @@ export function MoFormModal({ open, onClose, mo }: { open: boolean; onClose: () 
 
   const submit = () => {
     setErr(null)
-    if (!product) return setErr(mo || withoutBom ? 'Select the finished product.' : 'Select the BoM.')
-    if (!(Number(qty.replace(',', '.')) > 0)) return setErr('Planned quantity must be more than 0.')
+    if (!product) return invalidTo(setErr, mo || withoutBom ? 'Select the finished product.' : 'Select the BoM.', 'mo-product')
+    if (!(Number(qty.replace(',', '.')) > 0)) return invalidTo(setErr, 'Planned quantity must be more than 0.', 'Planned quantity')
     const { lines, error } = materialLines(materials)
     if (error) return setErr(error)
-    if (withoutBom && lines.length === 0) return setErr('Without a BoM, add at least one material.')
+    if (withoutBom && lines.length === 0) return invalidTo(setErr, 'Without a BoM, add at least one material.', 'Add a material')
     // without a BoM the estimated leftover of each material is asked (0 when none)
     const left = withoutBom ? leftoverLines(materials) : { lines: [], error: null }
     if (left.error) return setErr(left.error)
@@ -86,7 +86,7 @@ export function MoFormModal({ open, onClose, mo }: { open: boolean; onClose: () 
       footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" disabled={save.isPending} onClick={submit}>{save.isPending && <Loader2 className="size-4 animate-spin" />} {mo ? 'Save' : 'Create'}</Button></>}>
       {!mo && <SourceChoice value={from} onChange={(v) => { if (v !== from) { setFrom(v); clear(); setErr(null) } }} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1 sm:col-span-2">
+        <div data-field="mo-product" className="space-y-1 sm:col-span-2">
           <span className="text-xs text-muted-foreground">{mo || withoutBom ? 'Finished product' : 'BoM'}</span>
           {product ? (
             <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">

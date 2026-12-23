@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { BookOpenText, Loader2, Plus, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { SI_KIND, useSaveSi, useSi, useSis, type SiKind, type SiPayload, type SiRow } from '@/features/salesQuotations/api'
 import { useCustomers, type Customer } from '@/features/salesOrders/api'
 import { useItemLookup } from '@/features/inventory/api'
@@ -72,7 +72,7 @@ function SiForm({ row, onClose }: { row: SiRow | null; onClose: () => void }) {
   const text = (k: 'title' | 'content' | 'unit' | 'payment_terms' | 'delivery_terms' | 'valid_from' | 'valid_until') => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(k, e.target.value || null as never)
   const submit = () => {
     setErr(null)
-    if (!f.title?.trim()) return setErr('Fill in the title.')
+    if (!f.title?.trim()) return invalidTo(setErr, 'Fill in the title.', 'Title')
     save.mutate({ id: row?.id, data: f }, { onSuccess: () => { toast.success('Sales Information saved.'); onClose() }, onError: (e) => setErr(apiErrorMessage(e)) })
   }
   return (

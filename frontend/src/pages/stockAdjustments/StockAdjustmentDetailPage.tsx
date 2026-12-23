@@ -4,7 +4,7 @@ import { Ban, Check, Loader2, Pencil, RotateCcw, Send, TriangleAlert, Undo2, X }
 import { ADJ_STATUS, adjDone, diffTone, fmtQty, signed, useAdjAction, useAdjustment, type AdjAction, type AdjEvent, type AdjustmentDetail } from '@/features/stockAdjustments/api'
 import { AdjStatusBadge, DiffTotals } from '@/pages/stockAdjustments/StockAdjustmentListPage'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
 import { Chatter } from '@/components/documents/Chatter'
@@ -133,7 +133,7 @@ export function StockAdjustmentDetailPage() {
   const confirmAsk = () => {
     if (!ask) return
     const t = text.trim()
-    if (ASK[ask]!.required && !t) { toast.invalid('Write the reason.'); return }
+    if (ASK[ask]!.required && !t) { invalidTo(null, 'Write the reason.', 'adj-why'); return }
     run(ask, ask === 'approve' ? { note: t || null } : { reason: t })
   }
   const snLines = lostLines(d.items, (l) => ({ id: l.id, code: l.code, label: l.description, diff: l.difference, sn: l.manage_sn }))

@@ -1,3 +1,4 @@
+import { rowField } from '@/lib/fieldError'
 import { useRef, useState } from 'react'
 import { DeliveryMethodField, type DeliveryMethod } from '@/components/sales/DeliveryMethod'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -81,13 +82,13 @@ export function PublicSoForm({ token, session, me, onSignOut, onExpired }: { tok
 
   const submit = () => {
     setErr(null)
-    if (!customer) return invalidTo(setErr, 'Select the customer.')
-    if (filled.length === 0) return invalidTo(setErr, 'Fill in at least one item.')
-    if (!method) return invalidTo(setErr, 'Choose how the goods reach the customer (delivered by us, picked up, or parcel).')
+    if (!customer) return invalidTo(setErr, 'Select the customer.', 'Customer')
+    if (filled.length === 0) return invalidTo(setErr, 'Fill in at least one item.', root.current?.querySelector<HTMLElement>('[data-name]'))
+    if (!method) return invalidTo(setErr, 'Choose how the goods reach the customer (delivered by us, picked up, or parcel).', 'delivery-method')
     const loose = filled.findIndex((l) => !l.item_id)
-    if (loose >= 0) return invalidTo(setErr, `Item ${loose + 1}${filled[loose].description.trim() ? ` (${filled[loose].description.trim()})` : ''}: pick it from the Product Master.`)
+    if (loose >= 0) return invalidTo(setErr, `Item ${loose + 1}${filled[loose].description.trim() ? ` (${filled[loose].description.trim()})` : ''}: pick it from the Product Master.`, rowField(filled[loose].key))
     const bad = filled.findIndex((l) => !(num(l.qty) > 0))
-    if (bad >= 0) return invalidTo(setErr, `Item ${bad + 1}: fill in the quantity (more than 0).`)
+    if (bad >= 0) return invalidTo(setErr, `Item ${bad + 1}: fill in the quantity (more than 0).`, rowField(filled[bad].key, 'Quantity'))
     send.mutate({
       session, website, customer_id: customer.id, customer_po: h.customer_po.trim() || null, delivery_date: h.delivery_date || null,
       delivery_address: h.delivery_address.trim() || null, notes: h.notes.trim() || null, delivery_method: method, delivery_note: methodNote.trim() || null,
@@ -156,7 +157,7 @@ export function PublicSoForm({ token, session, me, onSignOut, onExpired }: { tok
         <datalist id="pso-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
         <ul className="divide-y">
           {lines.map((l, i) => (
-            <li key={l.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 px-3 py-2.5 sm:grid-cols-[2rem_minmax(0,1.6fr)_6rem_7rem_minmax(0,1fr)_2.25rem] sm:items-start">
+            <li key={l.key} data-row={l.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 px-3 py-2.5 sm:grid-cols-[2rem_minmax(0,1.6fr)_6rem_7rem_minmax(0,1fr)_2.25rem] sm:items-start">
               <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground sm:block">{i + 1}</span>
               <div className="col-span-3 sm:col-span-1">
                 <NameInput token={token} session={session} line={l} onType={(v) => change(l.key, { description: v, ...(l.item_id ? { item_id: null, code: null } : {}) })}

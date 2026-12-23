@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useState, type ReactNode } from 'react'
 import { BadgeCheck, Loader2, Trash2, Undo2 } from 'lucide-react'
 import { fmtDateTime, fmtQty, type OrderApproval } from '@/features/mrp/api'
@@ -95,8 +96,8 @@ export function MaterialModal({ title, item, qty: startQty, picker, exclude, pen
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     setErr(null)
-    if (!picked) return setErr('Select the item.')
-    if (!(toNumber(qty) > 0)) return setErr('Quantity must be more than 0.')
+    if (!picked) return invalidTo(setErr, 'Select the item.', 'Search')
+    if (!(toNumber(qty) > 0)) return invalidTo(setErr, 'Quantity must be more than 0.', 'Total for this order')
     onSubmit({ item_id: picked.id, qty: qty.replace(',', '.').trim(), note: note.trim() || null }, setErr)
   }
   return (

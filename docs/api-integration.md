@@ -1,6 +1,6 @@
 # API & Integration: memasang dan memakai
 
-Menu ini hanya untuk Super Admin. Rancangan lengkapnya ada di [api-integration-plan.md](api-integration-plan.md).
+Menunya ada di aplikasi **Settings → API & Integration**, hanya untuk Super Admin. Rancangan lengkapnya ada di [api-integration-plan.md](api-integration-plan.md).
 
 ## Memasang di sebuah server
 

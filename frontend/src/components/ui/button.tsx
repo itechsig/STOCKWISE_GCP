@@ -35,7 +35,7 @@ export interface ButtonProps
 /** A button with words needs no icon beside them; a spinner (busy) and icon-only buttons stay. */
 function textOnly(children: React.ReactNode) {
   const kids = React.Children.toArray(children)
-  if (!kids.some((k) => typeof k === 'string' || typeof k === 'number')) return children
+  if (!kids.some((k) => (typeof k === 'string' && k.trim() !== '') || typeof k === 'number')) return children
   return kids.filter((k) => {
     if (!React.isValidElement(k)) return true
     const cls = String((k.props as { className?: string }).className ?? '')

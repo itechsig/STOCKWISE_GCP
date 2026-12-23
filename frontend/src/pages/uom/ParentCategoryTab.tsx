@@ -64,7 +64,7 @@ function Editor({ category, units, canManage }: { category: CategoryRule; units:
     setErr(null)
     if (rows.length > 0 && rows.filter((r) => r.is_default).length !== 1) return invalidTo(setErr, 'Choose one default unit (the main unit of a new item).')
     const bad = rows.find((r) => r.suggested_ratio !== '' && !(num(r.suggested_ratio) > 0))
-    if (bad) return invalidTo(setErr, `The suggested ratio of ${info(bad.unit_id).code} must be more than 0.`)
+    if (bad) return invalidTo(setErr, `The suggested ratio of ${info(bad.unit_id).code} must be more than 0.`, `Suggested ratio ${info(bad.unit_id).code}`)
     save.mutate({ categoryId: category.id, units: rows.map((r) => ({ unit_id: r.unit_id, is_default: r.is_default, suggested_ratio: r.suggested_ratio === '' ? null : num(r.suggested_ratio) })) },
       { onError: (e) => setErr(apiErrorMessage(e)) })
   }

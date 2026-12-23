@@ -155,7 +155,7 @@ export function RequestStatusPage() {
 
   const find = () => {
     setErr(null)
-    if (name.trim().length < 3) return invalidTo(setErr, 'Write your name (at least 3 letters).')
+    if (name.trim().length < 3) return invalidTo(setErr, 'Write your name (at least 3 letters).', 'Your name')
     lookup.mutate(name.trim(), {
       onSuccess: (found) => { setTokens(trackedTokens()); setOpenId(found[0] ?? null); setName('') },
       onError: (e) => setErr(apiErrorMessage(e)),

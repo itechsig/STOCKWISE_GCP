@@ -631,7 +631,7 @@ function FulfillPanel({ req, panelRef }: { req: ItemRequestDetail; panelRef: Rea
   }
   const doClose = () => {
     setErr(null)
-    if (!reason.trim()) return invalidTo(setErr, 'Write the reason for closing the remaining need.')
+    if (!reason.trim()) return invalidTo(setErr, 'Write the reason for closing the remaining need.', 'close-reason')
     close.mutate({ reason: reason.trim() }, { onSuccess: () => { setClosing(false); setReason('') }, onError: (e) => setErr(apiErrorMessage(e)) })
   }
 
@@ -927,7 +927,7 @@ export function ItemRequestDetailPage() {
     setErr(null)
     const unmatched = open.find((l) => choices[l.id]?.items.length === 0)
     if (unmatched) return invalidTo(setErr, `"${unmatched.deskripsi_peminta ?? unmatched.deskripsi_barang}" is not selected from the Product Master yet; if it is not there, add it first.`)
-    if (!pelanggan.trim()) return invalidTo(setErr, 'Fill in the Customer for the Delivery Order.')
+    if (!pelanggan.trim()) return invalidTo(setErr, 'Fill in the Customer for the Delivery Order.', 'pr-pelanggan')
     
     // the picked items together: exactly what was asked (the stock decides NPBG / Draft PPB after the approval)
     const empty = open.find((l) => choices[l.id]?.items.some((it) => qtyOf(choices[l.id].qtys[it.id]) <= 0))
@@ -935,7 +935,7 @@ export function ItemRequestDetailPage() {
     const over = open.find((l) => split(choices[l.id]).total > Number(l.qty) || split(choices[l.id]).total <= 0)
     if (over) return invalidTo(setErr, `Quantity of "${over.deskripsi_peminta ?? over.deskripsi_barang}" 1–${fmtQty(over.qty)} ${over.satuan ?? ''} (requested). Short stock is fine: the rest is bought through Draft Purchase Request.`)
     const noReason = open.find((l) => split(choices[l.id]).total < Number(l.qty) && !(choices[l.id].reason ?? '').trim())
-    if (noReason) { setSelectedLineId(noReason.id); return invalidTo(setErr, `"${noReason.deskripsi_peminta ?? noReason.deskripsi_barang}" is given less than requested: fill in the reason.`) }
+    if (noReason) { setSelectedLineId(noReason.id); return invalidTo(setErr, `"${noReason.deskripsi_peminta ?? noReason.deskripsi_barang}" is given less than requested: fill in the reason.`, `reason-${noReason.id}`) }
 
     // items with serial numbers: one serial per unit given from stock, picked here
     const snShort = open.find((l) => choices[l.id].items.some((it) => { const n = choices[l.id].snNeed?.[it.id]; return n != null && (choices[l.id].serials?.[it.id] ?? []).length !== n }))

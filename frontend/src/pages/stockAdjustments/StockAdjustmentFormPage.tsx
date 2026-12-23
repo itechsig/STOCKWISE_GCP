@@ -1,9 +1,11 @@
+import { DraftRestored } from '@/components/FormDraftNote'
+import { useFormDraft, useKeepDraft } from '@/lib/formDraft'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Loader2, Save, Search, Send, Trash2 } from 'lucide-react'
 import { adjDone, diffTone, fetchAdjItems, fmtQty, signed, useAdjAction, useAdjItems, useAdjOptions, useAdjustment, useSaveAdjustment, type AdjItem, type AdjustmentDetail } from '@/features/stockAdjustments/api'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { BackLink } from '@/components/BackLink'
 import { PageHeader } from '@/components/PageHeader'
 import { DetailFallback } from '@/components/DetailFallback'
@@ -62,23 +64,28 @@ function ItemAdd({ warehouseId, taken, onAdd }: { warehouseId: number | null; ta
 export function StockAdjustmentFormPage() {
   const id = Number(useParams().id) || 0
   const { data, isLoading, isError, error } = useAdjustment(id)
-  if (!id) return <AdjForm />
+  const [round, setRound] = useState(0)
+  if (!id) return <AdjForm key={`new${round}`} onRestart={() => setRound((r) => r + 1)} />
   if (isError) return <div className="space-y-4"><BackLink to="/stock-adjustments" label="Stock Adjustment" /><p role="alert" className="text-sm text-destructive">{apiErrorMessage(error)}</p></div>
   if (isLoading || !data) return <div className="space-y-4"><BackLink to="/stock-adjustments" label="Stock Adjustment" /><DetailFallback loading={isLoading} /></div>
   if (!data.can.edit) return <div className="space-y-4"><BackLink to={`/stock-adjustments/${id}`} label={data.number} /><p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">This adjustment can no longer be changed.</p></div>
-  return <AdjForm key={id} doc={data} />
+  return <AdjForm key={`${id}-${round}`} doc={data} onRestart={() => setRound((r) => r + 1)} />
 }
 
-function AdjForm({ doc }: { doc?: AdjustmentDetail }) {
+interface AdjDraft { date: string; warehouse: number | null; reason: string; notes: string; rows: Row[] }
+
+function AdjForm({ doc, onRestart }: { doc?: AdjustmentDetail; onRestart: () => void }) {
+  const draft = useFormDraft<AdjDraft>(doc ? null : 'stock-adjustment')
+  const kept = draft.saved?.data
   const navigate = useNavigate()
   const options = useAdjOptions()
   const save = useSaveAdjustment()
   const act = useAdjAction()
-  const [date, setDate] = useState(doc?.date ?? today())
-  const [warehouse, setWarehouse] = useState<number | null>(doc?.warehouse?.id ?? null)
-  const [reason, setReason] = useState(doc?.reason ?? '')
-  const [notes, setNotes] = useState(doc?.notes ?? '')
-  const [rows, setRows] = useState<Row[]>(() => (doc?.items ?? []).map((l) => ({
+  const [date, setDate] = useState(kept?.date ?? doc?.date ?? today())
+  const [warehouse, setWarehouse] = useState<number | null>(kept?.warehouse ?? doc?.warehouse?.id ?? null)
+  const [reason, setReason] = useState(kept?.reason ?? doc?.reason ?? '')
+  const [notes, setNotes] = useState(kept?.notes ?? doc?.notes ?? '')
+  const [rows, setRows] = useState<Row[]>(() => kept?.rows ?? (doc?.items ?? []).map((l) => ({
     // the stock of today: saving takes it again
     item_id: l.item_id, code: l.code ?? '', description: l.description ?? '', unit: l.unit, system: l.current_qty ?? l.system_qty, actual: String(l.actual_qty), note: l.note ?? '',
   })))
@@ -103,22 +110,25 @@ function AdjForm({ doc }: { doc?: AdjustmentDetail }) {
     } catch (e) { setErr(apiErrorMessage(e)) } finally { setReading(false) }
   }
 
+  useKeepDraft<AdjDraft>(draft, { date, warehouse, reason, notes, rows }, { title: [options.data?.warehouses.find((w) => w.id === warehouse)?.code, rows.length && `${rows.length} items`].filter(Boolean).join(' · '), worth: rows.length > 0 })
+
   const submit = async (andSubmit: boolean) => {
     setErr(null)
-    if (!date) return setErr('Fill in the date.')
-    if (!warehouse) return setErr('Choose the warehouse.')
-    if (!reason) return setErr('Choose the reason.')
-    if (reason === 'OTHER' && !notes.trim()) return setErr('Reason Other: explain it in the notes.')
-    if (rows.length === 0) return setErr('Add at least one item.')
+    if (!date) return invalidTo(setErr, 'Fill in the date.', 'adj-date')
+    if (!warehouse) return invalidTo(setErr, 'Choose the warehouse.', 'adj-wh')
+    if (!reason) return invalidTo(setErr, 'Choose the reason.', 'adj-reason')
+    if (reason === 'OTHER' && !notes.trim()) return invalidTo(setErr, 'Reason Other: explain it in the notes.', 'adj-notes')
+    if (rows.length === 0) return invalidTo(setErr, 'Add at least one item.', 'Add item')
     const bad = rows.find((r) => qty(r.actual) == null)
-    if (bad) return setErr(`Fill in the actual quantity of ${bad.code} (0 or more, 2 decimals at most).`)
-    if (andSubmit && rows.every((r) => diff(r) === 0)) return setErr('No difference: the actual quantities equal the system.')
+    if (bad) return invalidTo(setErr, `Fill in the actual quantity of ${bad.code} (0 or more, 2 decimals at most).`, `Actual quantity of ${bad.code}`)
+    if (andSubmit && rows.every((r) => diff(r) === 0)) return invalidTo(setErr, 'No difference: the actual quantities equal the system.', `Actual quantity of ${rows[0].code}`)
     if (andSubmit && !(await confirmDialog({ title: 'Submit for approval?', message: `${rows.length} item(s), net difference ${signed(Math.round((plus + minus) * 100) / 100)}. It is locked until it is decided; the stock does not change yet.`, confirmLabel: 'Submit' }))) return
     let saved: AdjustmentDetail
     try {
       saved = await save.mutateAsync({ id: doc?.id, body: { adjustment_date: date, warehouse_id: warehouse, reason, notes: notes.trim() || null,
         lines: rows.map((r) => ({ item_id: r.item_id, actual_qty: qty(r.actual)!, note: r.note.trim() || null })) } })
     } catch (e) { setErr(apiErrorMessage(e)); return }
+    draft.clear()
     if (!andSubmit) toast.success(`${saved.number} saved as draft.`)
     else {
       // the draft is saved whatever happens to the submission: its page says why
@@ -135,6 +145,7 @@ function AdjForm({ doc }: { doc?: AdjustmentDetail }) {
         <Button size="sm" disabled={busy} onClick={() => void submit(true)}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Submit for approval</Button>
       </>} />
       {doc?.status === 'REJECTED' && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"><b>Rejected by {doc.rejected_by}:</b> {doc.reject_reason}</p>}
+      <DraftRestored draft={draft} onRestart={onRestart} />
       {err && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
 
       <DocSection title="Information">

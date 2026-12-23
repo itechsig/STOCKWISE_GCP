@@ -1,3 +1,4 @@
+import { UnfinishedDraft } from '@/components/FormDraftNote'
 import { useEffect, useRef, useState } from 'react'
 import { DateRangeFilter } from '@/components/DateRangeFilter'
 import { PpbApprovalBadge } from '@/components/PpbApproval'
@@ -154,6 +155,7 @@ export function PoListPage() {
           </div>
         }
       />
+      <UnfinishedDraft kind="po" onOpen={() => setFormOpen(true)} />
 
       <FilterBar className="grid gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end" end={<>
         <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={ALWAYS_VISIBLE} />

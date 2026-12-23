@@ -1,9 +1,11 @@
+import { DraftRestored } from '@/components/FormDraftNote'
+import { useFormDraft, useKeepDraft } from '@/lib/formDraft'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Loader2, Search, Send, Trash2 } from 'lucide-react'
 import { fmtQty, useCreateTransfer, useTransferItems, useTransferWarehouses, type TransferItem } from '@/features/stockTransfers/api'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { BackLink } from '@/components/BackLink'
 import { PageHeader } from '@/components/PageHeader'
 import { DocSection } from '@/components/doc/DocLayout'
@@ -63,33 +65,45 @@ function ItemAdd({ from, taken, onAdd }: { from: number | null; taken: number[];
 
 /** New transfer: the goods move as soon as it is saved. */
 export function StockTransferFormPage() {
+  const [round, setRound] = useState(0)
+  return <TransferForm key={round} onRestart={() => setRound((r) => r + 1)} />
+}
+
+interface TrfDraft { from: number | null; to: number | null; notes: string; rows: Row[] }
+
+function TransferForm({ onRestart }: { onRestart: () => void }) {
+  const draft = useFormDraft<TrfDraft>('stock-transfer')
+  const kept = draft.saved?.data
   const navigate = useNavigate()
   const warehouses = useTransferWarehouses()
   const create = useCreateTransfer()
   const [date, setDate] = useState(today())
-  const [from, setFrom] = useState<number | null>(null)
-  const [to, setTo] = useState<number | null>(null)
-  const [notes, setNotes] = useState('')
-  const [rows, setRows] = useState<Row[]>([])
+  const [from, setFrom] = useState<number | null>(kept?.from ?? null)
+  const [to, setTo] = useState<number | null>(kept?.to ?? null)
+  const [notes, setNotes] = useState(kept?.notes ?? '')
+  const [rows, setRows] = useState<Row[]>(kept?.rows ?? [])
   const [err, setErr] = useState<string | null>(null)
   const code = (id: number | null) => warehouses.data?.find((w) => w.id === id)?.code ?? ''
 
   const set = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
+  useKeepDraft<TrfDraft>(draft, { from, to, notes, rows }, { title: [from && to ? `${code(from)} → ${code(to)}` : code(from), rows.length && `${rows.length} items`].filter(Boolean).join(' · '), worth: rows.length > 0 })
+
   const submit = async () => {
     setErr(null)
-    if (!from) return setErr('Choose the source warehouse.')
-    if (!to) return setErr('Choose the destination warehouse.')
-    if (from === to) return setErr('The destination must be another warehouse.')
-    if (rows.length === 0) return setErr('Add at least one item.')
+    if (!from) return invalidTo(setErr, 'Choose the source warehouse.', 'trf-from')
+    if (!to) return invalidTo(setErr, 'Choose the destination warehouse.', 'trf-to')
+    if (from === to) return invalidTo(setErr, 'The destination must be another warehouse.', 'trf-to')
+    if (rows.length === 0) return invalidTo(setErr, 'Add at least one item.', 'Add item')
     const bad = rows.find((r) => qtyOf(r.qty) == null)
-    if (bad) return setErr(`Fill in the quantity of ${bad.item.code} (more than 0, 2 decimals at most).`)
+    if (bad) return invalidTo(setErr, `Fill in the quantity of ${bad.item.code} (more than 0, 2 decimals at most).`, `Quantity of ${bad.item.code}`)
     const over = rows.find((r) => qtyOf(r.qty)! > freeIn(r.item, from) + 0.0001)
-    if (over) return setErr(`${over.item.code}: only ${fmtQty(freeIn(over.item, from))} ${over.item.unit ?? ''} free in ${code(from)}.`)
+    if (over) return invalidTo(setErr, `${over.item.code}: only ${fmtQty(freeIn(over.item, from))} ${over.item.unit ?? ''} free in ${code(from)}.`, `Quantity of ${over.item.code}`)
     if (!(await confirmDialog({ title: 'Move the goods now?', message: `${rows.length} item(s) from ${code(from)} to ${code(to)}. The stock moves as soon as it is saved.`, confirmLabel: 'Move' }))) return
     try {
       const t = await create.mutateAsync({ transfer_date: date, from_warehouse_id: from, to_warehouse_id: to, notes: notes.trim() || null,
         lines: rows.map((r) => ({ item_id: r.item.id, qty: r.qty.trim().replace(',', '.'), note: r.note.trim() || null })) })
+      draft.clear()
       toast.success(`${t.number}: the goods are in ${code(to)}.`)
       navigate(`/stock-transfers/${t.id}`, { replace: true })
     } catch (e) { setErr(apiErrorMessage(e)) }
@@ -101,6 +115,7 @@ export function StockTransferFormPage() {
       <PageHeader title="New Stock Transfer" actions={
         <Button size="sm" disabled={create.isPending} onClick={() => void submit()}>{create.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Move goods</Button>
       } />
+      <DraftRestored draft={draft} onRestart={onRestart} />
       {err && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
 
       <DocSection title="Information">

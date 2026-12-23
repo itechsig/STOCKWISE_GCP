@@ -65,8 +65,8 @@ export function PpbApprovalCard({ ppb }: { ppb: Ppb }) {
   const stepLabel = approval.stockwise ? (approval.status === 'MENUNGGU_DIREKTUR' || (approval.status === 'MENUNGGU' && !hasPermission('ppb.approve_manager') && hasPermission('ppb.approve_director')) ? ' (Director)' : approval.status === 'MENUNGGU' ? ' (Manager)' : '') : ''
   const send = (action: 'APPROVE' | 'REJECT' | 'RETURN') => {
     setErr(null)
-    if (action === 'REJECT' && !note.trim()) return invalidTo(setErr, 'Fill in the rejection reason.')
-    if (action === 'RETURN' && !note.trim()) return invalidTo(setErr, 'A note is required: write why it is revised.')
+    if (action === 'REJECT' && !note.trim()) return invalidTo(setErr, 'Fill in the rejection reason.', 'Rejection reason')
+    if (action === 'RETURN' && !note.trim()) return invalidTo(setErr, 'A note is required: write why it is revised.', 'Why revise')
     decide.mutate({ action, note: note.trim() || null }, {
       onSuccess: () => { setRejecting(false); setNote('') },
       onError: (e) => setErr(apiErrorMessage(e)),

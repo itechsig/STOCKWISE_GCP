@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Ban, CheckCircle2, ClipboardCheck, FileCheck2, Loader2, Pencil, Play, Plus, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
-import { toast } from '@/lib/notify'
+import { invalidTo, toast } from '@/lib/notify'
 import { DSA_ACTIVITY, DSA_KIND, DSA_MOVEMENT, useDsa, useDsaStep, useDsaUnits, type DsaComponent, type DsaDetail, type DsaEntry, type DsaKind } from '@/features/disassembly/api'
 import { bomText, fmtDate, fmtDateTime, fmtQty, newClientKey } from '@/features/mrp/api'
 import { ApprovalPanel, MaterialModal, NoteModal } from '@/components/mrp/OrderParts'
@@ -46,9 +46,9 @@ function EntryModal({ order, kind, itemId: preset, presetQty, onClose }: { order
 
   const submit = () => {
     setErr(null)
-    if (!itemId) return setErr('Select the component.')
-    if (!(n > 0)) return setErr('Quantity must be more than 0.')
-    if (needReason && !reason.trim()) return setErr(kind === 'SCRAP' ? 'Fill in why it is scrapped.' : 'Fill in why it is missing.')
+    if (!itemId) return invalidTo(setErr, 'Select the component.', 'Component')
+    if (!(n > 0)) return invalidTo(setErr, 'Quantity must be more than 0.', 'Quantity')
+    if (needReason && !reason.trim()) return invalidTo(setErr, kind === 'SCRAP' ? 'Fill in why it is scrapped.' : 'Fill in why it is missing.', 'Reason')
     step.addEntry.mutate({ kind, item_id: itemId, qty: qty.replace(',', '.').trim(), unit: unit || null, entry_date: date, reason: reason.trim() || null, note: note.trim() || null, client_key: key }, {
       onSuccess: () => { toast.success(`${DSA_KIND[kind]} recorded.`); onClose() },
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -149,7 +149,7 @@ function AccurateModal({ order, onClose }: { order: DsaDetail; onClose: () => vo
   const list = refs.map((r) => r.trim()).filter(Boolean)
   const submit = async () => {
     setErr(null)
-    if (list.length === 0) return setErr('Fill in at least one Accurate document number.')
+    if (list.length === 0) return invalidTo(setErr, 'Fill in at least one Accurate document number.', 'Document 1')
     if (!(await confirmDialog({ message: `Mark ${order.number} as entered in Accurate with ${list.join(', ')}? From the next sync Accurate's qty carries this disassembly. This cannot be undone here.`, confirmLabel: 'Mark as entered' }))) return
     step.accurate.mutate(list, { onSuccess: () => { toast.success('Marked as entered in Accurate.'); onClose() }, onError: (e) => setErr(apiErrorMessage(e)) })
   }

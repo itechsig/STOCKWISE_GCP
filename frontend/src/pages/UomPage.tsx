@@ -45,7 +45,7 @@ function CategoryModal({ category, onClose }: { category: UomCategory | 'new'; o
   const [name, setName] = useState(category === 'new' ? '' : category.name)
   const [err, setErr] = useState<string | null>(null)
   const save = () => {
-    if (!name.trim()) return invalidTo(setErr, 'Fill in the category name.')
+    if (!name.trim()) return invalidTo(setErr, 'Fill in the category name.', 'uom-cat')
     act.saveCategory.mutate({ id: category === 'new' ? undefined : category.id, name: name.trim() }, { onSuccess: onClose, onError: (e) => setErr(apiErrorMessage(e)) })
   }
   return (
@@ -75,10 +75,10 @@ function UnitModal({ unit, categoryId, categories, onClose }: { unit: UomUnit | 
   const shown = code.trim().toUpperCase() || 'this unit'
   const save = () => {
     setErr(null)
-    if (!code.trim() || !name.trim()) return invalidTo(setErr, 'Fill in the code and name.')
+    if (!code.trim() || !name.trim()) return invalidTo(setErr, 'Fill in the code and name.', code.trim() ? 'u-name' : 'u-code')
     const needsFactor = category !== '' && (kind === 'BIGGER' || kind === 'SMALLER')
-    if (needsFactor && !(num(factor) > 0)) return invalidTo(setErr, 'The ratio must be more than 0.')
-    if (!(num(rounding) > 0)) return invalidTo(setErr, 'The rounding must be more than 0.')
+    if (needsFactor && !(num(factor) > 0)) return invalidTo(setErr, 'The ratio must be more than 0.', 'u-factor')
+    if (!(num(rounding) > 0)) return invalidTo(setErr, 'The rounding must be more than 0.', 'u-rounding')
     act.saveUnit.mutate({
       id: unit?.id, code: code.trim(), name: name.trim(), is_active: active, uom_category_id: category === '' ? null : category,
       kind: category === '' ? null : kind, factor: needsFactor ? num(factor) : null, rounding: num(rounding),
@@ -236,8 +236,8 @@ function ItemTab({ units, canManage }: { units: UomUnit[]; canManage: boolean })
   const base = data?.item.unit ?? picked?.unit ?? '—'
   const add = () => {
     setErr(null)
-    if (!picked || !unitId) return invalidTo(setErr, 'Select a unit.')
-    if (!(num(ratio) > 0)) return invalidTo(setErr, 'The ratio must be more than 0.')
+    if (!picked || !unitId) return invalidTo(setErr, 'Select a unit.', picked ? 'ic-unit' : 'uom-item')
+    if (!(num(ratio) > 0)) return invalidTo(setErr, 'The ratio must be more than 0.', 'ic-ratio')
     act.saveItemConversion.mutate({ itemId: picked.id, unit_id: unitId, ratio: num(ratio), mode: mode || null }, { onSuccess: () => { setUnitId(''); setRatio(''); setMode('') }, onError: (e) => setErr(apiErrorMessage(e)) })
   }
   return (

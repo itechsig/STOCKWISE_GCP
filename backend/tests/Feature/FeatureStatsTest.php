@@ -20,10 +20,12 @@ class FeatureStatsTest extends TestCase
     {
         Item::factory()->count(3)->create(['product_kind' => 'BARANG', 'is_active' => true, 'unit_id' => null]);
 
+        Item::factory()->create(['product_kind' => 'JASA', 'is_active' => true, 'unit_id' => null]); // a service needs no unit
+
         $this->actingAsRole('admin_gudang');
         $d = $this->getJson('/api/dashboard/feature-stats')->assertOk()->json('data');
-        $this->assertSame(['Active items', 3], [$d['/items?kind=BARANG'][0]['label'], $d['/items?kind=BARANG'][0]['value']]);
-        $this->assertSame(['No unit', 3, 'warn'], array_values($d['/items?kind=BARANG'][1]));
+        $this->assertSame(['Active products', 4], [$d['/items'][0]['label'], $d['/items'][0]['value']]);
+        $this->assertSame(['No unit', 3, 'warn'], array_values($d['/items'][1]));
         foreach (['/npbg', '/uom', '/stock-card', '/used-returns', '/stpp'] as $path) {
             $this->assertArrayHasKey($path, $d, $path);
         }

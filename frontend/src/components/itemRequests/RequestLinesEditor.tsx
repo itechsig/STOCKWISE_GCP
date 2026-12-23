@@ -1,3 +1,4 @@
+import { rowField } from '@/lib/fieldError'
 import { useRef } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -26,6 +27,12 @@ export function linesError(lines: DraftLine[]): string | null {
   if (filled.length === 0) return 'Fill in at least one item.'
   const bad = filled.findIndex((l) => !l.deskripsi_barang.trim() || !(Number(l.qty) > 0))
   return bad >= 0 ? `Item ${bad + 1}: fill in the item name and quantity (more than 0).` : null
+}
+
+/** the field of that error */
+export function linesErrorField(lines: DraftLine[]): HTMLElement | null {
+  const bad = filledLines(lines).find((l) => !l.deskripsi_barang.trim() || !(Number(l.qty) > 0)) ?? lines[0]
+  return bad ? rowField(bad.key, bad.deskripsi_barang.trim() ? 'Quantity' : undefined) : null
 }
 
 export const toPayloadLines = (lines: DraftLine[]) => filledLines(lines).map((l) => ({
@@ -74,7 +81,7 @@ export function RequestLinesEditor({ lines, onChange }: { lines: DraftLine[]; on
 
       <ul className="divide-y">
         {lines.map((l, i) => (
-          <li key={l.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 px-3 py-2.5 sm:grid-cols-[2rem_minmax(0,1.4fr)_6rem_6.5rem_minmax(0,0.8fr)_7.75rem_2.25rem] sm:items-center">
+          <li key={l.key} data-row={l.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 px-3 py-2.5 sm:grid-cols-[2rem_minmax(0,1.4fr)_6rem_6.5rem_minmax(0,0.8fr)_7.75rem_2.25rem] sm:items-center">
             <span className="hidden text-sm tabular-nums text-muted-foreground sm:block">{i + 1}</span>
             <Input data-name aria-label={`Item name ${i + 1}`} className="col-span-3 sm:col-span-1" placeholder={i === 0 ? 'e.g. 4 inch iron cutting wheel' : 'Item name'}
               value={l.deskripsi_barang} maxLength={400} onKeyDown={onEnter(i)} onChange={(e) => set(l.key, 'deskripsi_barang', e.target.value)} />

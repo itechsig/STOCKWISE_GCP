@@ -1,3 +1,4 @@
+import { invalidTo } from '@/lib/notify'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
@@ -68,8 +69,8 @@ export function OpnameOrderForm({ existing, onClose }: { existing?: FlowOpname; 
 
   async function submit() {
     setErr(null)
-    if (!existing && !f.warehouse_id) return setErr('Choose the warehouse.')
-    if (!existing && f.scope === 'SELECTED' && items.size === 0) return setErr('Add at least one item, or choose “All items”.')
+    if (!existing && !f.warehouse_id) return invalidTo(setErr, 'Choose the warehouse.', 'Warehouse')
+    if (!existing && f.scope === 'SELECTED' && items.size === 0) return invalidTo(setErr, 'Add at least one item, or choose “All items”.', 'Search items')
     try {
       if (existing) {
         await actions.updateDraft.mutateAsync({ scheduled_date: f.scheduled_date, warehouse_location_id: f.warehouse_location_id, category_id: f.category_id,

@@ -245,7 +245,7 @@ function DirectorApproval({ po, onError }: { po: PurchaseOrder; onError: (m: str
             <Input className="min-w-0 flex-1" autoFocus placeholder="Why revise? What needs changing? (required)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
             <Button size="sm" variant="outline" className="h-10" onClick={() => setRejecting(false)}>Cancel</Button>
             <Button size="sm" className="h-10 bg-orange-600 hover:bg-orange-700" disabled={action.isPending}
-              onClick={() => (note.trim() ? run('reject', { note: note.trim() }) : invalidTo(onError, 'A note is required: write why it is revised.'))}>Send revision to purchasing</Button>
+              onClick={() => (note.trim() ? run('reject', { note: note.trim() }) : invalidTo(onError, 'A note is required: write why it is revised.', 'Why revise'))}>Send revision to purchasing</Button>
           </div>
         )}
       </CardContent>
@@ -285,7 +285,7 @@ function CompletePoModal({ po, onClose }: { po: PurchaseOrder; onClose: () => vo
     setErr(null)
     const stuck = lines.find((l) => problemOf(l))
     if (stuck) return invalidTo(setErr, `${stuck.description}: ${problemOf(stuck)}.`)
-    if (lines.some((l) => !(num(l.qty) > 0))) return invalidTo(setErr, 'Fill in qty (> 0) for each item.')
+    if (lines.some((l) => !(num(l.qty) > 0))) return invalidTo(setErr, 'Fill in qty (> 0) for each item.', `Qty ${lines.find((l) => !(num(l.qty) > 0))!.description}`)
     complete.mutate({
       vendor_id: vendorId ?? null, expected_date: expected || null,
       ...(po.ship_to_ready ? { supplier_address: addr.supplier_address.trim() || null, ship_to_name: addr.ship_to_name.trim() || null, ship_to_address: addr.ship_to_address.trim() || null } : {}),

@@ -1,3 +1,4 @@
+import { FieldErrorNote } from '@/components/FieldErrorNote'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from 'react-router-dom'
 import { Toaster } from 'sonner'
@@ -12,6 +13,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <RouterProvider router={router} />
+        <FieldErrorNote />
         <Toaster position="top-right" offset={{ top: 68, right: 16 }} mobileOffset={{ top: 64 }} gap={8} visibleToasts={4} />
         <ConfirmHost />
         <LightboxHost />
