@@ -26,14 +26,14 @@ describe('AppOverview (on the one Dashboard)', () => {
     const cards = within(menu).getAllByRole('article')
     expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Item Request', 'Delivery Order', 'Purchase Order']) // no masters / reports; the POs too
     const dO = within(menu).getByRole('article', { name: 'Delivery Order' })
-    expect(within(dO).getAllByRole('link').map((l) => l.textContent)).toEqual(['Delivery Order', 'Open'])
-    expect(within(dO).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/npbg')
+    expect(within(dO).getAllByRole('link').map((l) => l.textContent)).toEqual(['Delivery Order'])
+    expect(within(dO).getByRole('link', { name: 'Delivery Order' })).toHaveAttribute('href', '/npbg')
     // nothing else on the overview: no search, no to-do lists
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
     expect(screen.queryByText('todo:request')).not.toBeInTheDocument()
   })
 
-  it('gives an operation card its late count and bars named after the feature', async () => {
+  it('gives an operation card bars of what waits and what is late', async () => {
     vi.spyOn(api, 'get').mockImplementation((url: string) => {
       if (url === '/api/me') return Promise.resolve({ data: { user: { id: 1, name: 'Budi', roles: ['admin_gudang'], permissions: ['item_request.view', 'item.view'] } } }) as never
       if (url === '/api/reminders') return Promise.resolve({ data: { data: [
@@ -45,9 +45,8 @@ describe('AppOverview (on the one Dashboard)', () => {
 
     const card = await screen.findByRole('article', { name: 'Item Request' })
     expect(await within(card).findByRole('link', { name: '4 To Process' })).toBeInTheDocument()
-    expect(within(card).getByRole('link', { name: '2 Late' })).toBeInTheDocument()
-    // its bars: named after the feature, its late part beside it
-    expect(within(card).getByRole('img', { name: 'Item Request: 4, Late: 2' })).toBeInTheDocument()
+    // its bars: what waits, its late part beside it
+    expect(within(card).getByRole('img', { name: 'All: 4, Late: 2' })).toBeInTheDocument()
     // masters and reports have no card: the Overview is the documents worked on
     expect(screen.queryByRole('article', { name: 'Barang' })).not.toBeInTheDocument()
   })

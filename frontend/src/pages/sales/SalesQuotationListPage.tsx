@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useNavigate } from 'react-router-dom'
 import { FileSignature, Plus, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
@@ -16,7 +17,6 @@ import { Select } from '@/components/ui/select'
 
 type Scope = 'open' | 'done' | 'all'
 const SCOPE: Record<Scope, string | undefined> = { open: 'DRAFT,WAITING,REVISION,APPROVED,EXPIRED', done: 'CLOSED,CONFIRMED,REJECTED,CANCELLED,SUPERSEDED', all: undefined }
-const rupiah = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
 
 const columns: Column<Sq>[] = [
   { key: 'number', header: 'Quotation', cell: (q) => <span className="whitespace-nowrap font-medium">{q.label}</span> },

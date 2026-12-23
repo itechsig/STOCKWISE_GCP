@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow accounting STOCKWISE</title>
+<meta name="claude:search" content="Rancangan flow akuntansi untuk sistem gudang, pembelian, produksi dan penjualan STOCKWISE: lima rekomendasi, dari nilai persediaan rata-rata bergerak, purchase to pay, order to cash, pemakaian internal dan produksi, sampai koreksi dan tutup buku. Peta 15 sub modul (hutang, piutang, kas bank, buku besar, pajak, aset tetap, pusat biaya, tutup buku) dengan padanan Odoo dan SAP, diagram alur berwarna dan tabel jurnal debit kredit per kejadian. Juga disebut desain jurnal otomatis, integrasi buku besar, ERP accounting.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f5f6,#11171c);--sf:light-dark(#fff,#19222a);--ink:light-dark(#18222b,#e3e9ed);--mut:light-dark(#5b6873,#97a5b0);--line:light-dark(#c9d2d8,#34424d);--edge:light-dark(#6d7b86,#8b9aa6);
+--acc:light-dark(#0e6e6a,#4fc2b9);--acc-bg:light-dark(#e2f2f1,#14302e);
+--ap:light-dark(#b4580a,#f0a35c);--ap-bg:light-dark(#fdf1e4,#3a2a18);
+--in:light-dark(#177245,#5fcf8d);--in-bg:light-dark(#e5f4ea,#15301f);
+--out:light-dark(#b42b2b,#f08080);--out-bg:light-dark(#fbe9e8,#3a1c1c);
+--adj:light-dark(#5a4bb0,#a99cf2);--adj-bg:light-dark(#eeebfa,#262143);
+--fd:"Archivo","Segoe UI",system-ui,sans-serif;--fb:"IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--fb);overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1180px;margin:0 auto}
+header.band{background:var(--sf);border-bottom:1px solid var(--line)}
+h1{font:800 clamp(32px,5vw,48px)/1.05 var(--fd);margin:0 0 14px;text-wrap:balance}
+h2{font:700 clamp(22px,3vw,28px)/1.2 var(--fd);margin:0 0 8px;text-wrap:balance}
+h3{font:600 15px/1.3 var(--fb);margin:18px 0 8px}
+p{margin:0 0 10px;max-width:72ch}
+.lead{font-size:17px;color:var(--mut)}.lead b{color:var(--ink)}
+nav{display:flex;gap:8px;margin-top:18px;padding-bottom:4px}
+nav a{flex:none;font-size:14px;color:var(--ink);text-decoration:none;padding:8px 13px;border:1px solid var(--line);border-radius:999px;background:var(--bg)}
+nav a:hover,nav a:focus-visible{border-color:var(--acc);color:var(--acc);outline:none}
+figure{margin:22px 0 0}figcaption{font-size:14px;color:var(--mut);margin-top:8px;max-width:80ch}
+.fig{border:1px solid var(--line);border-radius:12px;background:var(--sf);padding:12px}
+.fig svg{display:block;width:100%;min-width:860px;height:auto;color:var(--ink);font-family:var(--fb)}
+.n{fill:var(--sf);stroke:var(--line);stroke-width:1.5}
+.ap{fill:var(--ap-bg);stroke:var(--ap)}.ip{fill:var(--in-bg);stroke:var(--in)}.op{fill:var(--out-bg);stroke:var(--out)}.aj{fill:var(--adj-bg);stroke:var(--adj)}
+.nw{fill:var(--acc-bg);stroke:var(--acc);stroke-dasharray:6 4}
+.t{font-size:13px;font-weight:600;fill:currentColor}.s{font-size:11.5px;fill:var(--mut)}.lb{font-size:12px;fill:var(--mut);font-weight:600}
+.ar{stroke:var(--edge);stroke-width:1.6;fill:none}.ac{stroke:var(--acc);stroke-width:1.8;fill:none}
+section{border-top:1px solid var(--line)}
+.rec{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.num{font:800 15px var(--fd);color:var(--acc);margin-bottom:4px}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;margin:14px 0 4px;padding:0;list-style:none}
+.steps li{flex:1 1 150px;padding:10px 12px;border-radius:9px;border:1.5px solid var(--line);background:var(--sf);font-size:14px;line-height:1.35}
+.steps li b{display:block;font-size:14.5px}.steps li span{color:var(--mut);font-size:13px}
+.steps .ap{background:var(--ap-bg);border-color:var(--ap)}.steps .ip{background:var(--in-bg);border-color:var(--in)}
+.steps .op{background:var(--out-bg);border-color:var(--out)}.steps .aj{background:var(--adj-bg);border-color:var(--adj)}
+.steps .nw{background:var(--acc-bg);border:1.5px dashed var(--acc)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--sf);border:1px solid var(--line);border-radius:10px;font-size:14.5px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600;background:var(--bg)}
+td:first-child{font-weight:600}
+td.d{color:var(--in)}td.k{color:var(--out)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px 28px}
+ul{margin:0;padding-left:20px}li{margin:3px 0}
+.has{font-size:14px;color:var(--mut);border-left:3px solid var(--acc);padding:6px 12px;background:var(--sf);border-radius:0 8px 8px 0;margin-top:14px;max-width:none}
+.has b{color:var(--ink)}
+.order{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:8px}
+.order li{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:12px;align-items:center;font-size:14.5px}
+.bar{height:30px;border-radius:6px;background:var(--acc-bg);border:1.5px solid var(--acc);display:flex;align-items:center;padding:0 10px;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden}
+.q li{margin:8px 0}
+.note{font-size:13px;color:var(--mut)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7em;white-space:normal;color:var(--mut);font-weight:600}.stack td:empty{display:none}.order li{grid-template-columns:minmax(0,1fr)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="in">
+<h1>Flow accounting STOCKWISE</h1>
+<p class="lead">STOCKWISE sudah mencatat setiap barang yang masuk, keluar dan dikoreksi, tetapi <b>hanya jumlahnya (qty), belum nilainya (Rp)</b>. Belum ada faktur, pembayaran, maupun daftar akun. Usulan ini: <b>beri nilai rupiah pada ledger stok, lalu setiap kejadian yang sudah ada membuat jurnal otomatis.</b> Tidak ada alur baru bagi gudang. Bagian keuangan menambahkan faktur dan pembayaran di atas dokumen yang sudah berjalan.</p>
+<nav class="scroll" aria-label="Rekomendasi">
+<a href="#modul">Sub modul</a><a href="#nilai">1 · Nilai persediaan</a><a href="#p2p">2 · Pembelian sampai bayar</a><a href="#o2c">3 · Penjualan sampai lunas</a><a href="#internal">4 · Pemakaian & produksi</a><a href="#tutup">5 · Koreksi & tutup buku</a><a href="#urutan">Urutan kerja</a>
+</nav>
+
+<figure>
+<div class="fig scroll">
+<svg viewBox="0 0 1100 600" role="img" aria-label="Kejadian STOCKWISE yang sudah ada mengalirkan nilai rupiah ke ledger stok dan menulis jurnal otomatis ke buku besar; faktur, pembayaran dan jurnal adalah bagian baru">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" opacity=".55"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker></defs>
+
+<text class="lb" x="150" y="22">Pembelian</text>
+<rect class="n ap" x="150" y="30" width="200" height="56" rx="9"/><text class="t" x="250" y="54" text-anchor="middle">PO disetujui Direktur</text><text class="s" x="250" y="72" text-anchor="middle">harga + PPN dari PI</text>
+<rect class="n ip" x="380" y="30" width="200" height="56" rx="9"/><text class="t" x="480" y="54" text-anchor="middle">Receipt (RI)</text><text class="s" x="480" y="72" text-anchor="middle">stok + · hutang belum ditagih</text>
+<rect class="n nw" x="610" y="30" width="200" height="56" rx="9"/><text class="t" x="710" y="54" text-anchor="middle">Faktur pembelian</text><text class="s" x="710" y="72" text-anchor="middle">cocokkan PO · RI · faktur</text>
+<rect class="n nw" x="840" y="30" width="200" height="56" rx="9"/><text class="t" x="940" y="54" text-anchor="middle">Bayar vendor</text><text class="s" x="940" y="72" text-anchor="middle">kas / bank</text>
+<path class="ar" d="M350 58H378" marker-end="url(#a)"/><path class="ar" d="M580 58H608" marker-end="url(#a)"/><path class="ar" d="M810 58H838" marker-end="url(#a)"/>
+
+<rect class="n nw" x="150" y="150" width="890" height="60" rx="10"/>
+<text class="t" x="595" y="176" text-anchor="middle">Ledger stok: qty + nilai Rp per item (rata-rata bergerak)</text>
+<text class="s" x="595" y="195" text-anchor="middle">stock_movements yang sudah ada + kolom harga satuan dan nilai</text>
+<path class="ar" d="M480 86V148" marker-end="url(#a)"/><text class="s" x="490" y="122">masuk @ harga PO</text>
+
+<text class="lb" x="150" y="262">Penjualan</text>
+<rect class="n ap" x="150" y="270" width="200" height="56" rx="9"/><text class="t" x="250" y="294" text-anchor="middle">Sales Order</text><text class="s" x="250" y="312" text-anchor="middle">harga dari SI · termin</text>
+<rect class="n op" x="380" y="270" width="200" height="56" rx="9"/><text class="t" x="480" y="294" text-anchor="middle">DO diserahkan</text><text class="s" x="480" y="312" text-anchor="middle">stok − · HPP @ rata-rata</text>
+<rect class="n nw" x="610" y="270" width="200" height="56" rx="9"/><text class="t" x="710" y="294" text-anchor="middle">Faktur penjualan</text><text class="s" x="710" y="312" text-anchor="middle">piutang · PPN keluaran</text>
+<rect class="n nw" x="840" y="270" width="200" height="56" rx="9"/><text class="t" x="940" y="294" text-anchor="middle">Terima pembayaran</text><text class="s" x="940" y="312" text-anchor="middle">umur piutang dari termin</text>
+<path class="ar" d="M350 298H378" marker-end="url(#a)"/><path class="ar" d="M580 298H608" marker-end="url(#a)"/><path class="ar" d="M810 298H838" marker-end="url(#a)"/>
+<path class="ar" d="M480 210V268" marker-end="url(#a)"/><text class="s" x="490" y="244">keluar @ rata-rata</text>
+
+<text class="lb" x="150" y="382">Internal</text>
+<rect class="n op" x="150" y="390" width="276" height="56" rx="9"/><text class="t" x="288" y="414" text-anchor="middle">NPBG non penjualan</text><text class="s" x="288" y="432" text-anchor="middle">beban per departemen / proyek</text>
+<rect class="n aj" x="457" y="390" width="276" height="56" rx="9"/><text class="t" x="595" y="414" text-anchor="middle">MO / Disassembly</text><text class="s" x="595" y="432" text-anchor="middle">bahan → dalam proses → hasil</text>
+<rect class="n aj" x="764" y="390" width="276" height="56" rx="9"/><text class="t" x="902" y="414" text-anchor="middle">Opname · Adjustment · Koreksi RI</text><text class="s" x="902" y="432" text-anchor="middle">selisih persediaan</text>
+<path class="ar" d="M150 418H100V180H148" marker-end="url(#a)" marker-start="url(#a)"/><text class="s" x="92" y="300" text-anchor="end" transform="rotate(-90 92 300)">± nilai</text>
+
+<path class="ac" d="M1040 58H1070V528H1042" marker-end="url(#b)"/>
+<path class="ac" d="M1040 298H1070M1040 418H1070"/>
+<text class="s" x="1062" y="250" text-anchor="middle" transform="rotate(90 1062 250)">tiap kejadian → jurnal</text>
+<rect class="n nw" x="610" y="500" width="430" height="56" rx="9"/><text class="t" x="825" y="524" text-anchor="middle">Jurnal otomatis</text><text class="s" x="825" y="542" text-anchor="middle">debit = kredit · sumber dokumen · koreksi lewat jurnal balik</text>
+<rect class="n" x="150" y="500" width="430" height="56" rx="9"/><text class="t" x="365" y="524" text-anchor="middle">Buku besar & laporan</text><text class="s" x="365" y="542" text-anchor="middle">neraca · laba rugi · persediaan bernilai · PPN</text>
+<path class="ac" d="M610 528H582" marker-end="url(#b)"/>
+</svg>
+</div>
+<figcaption>Kotak putus-putus hijau toska adalah bagian baru. Kotak berwarna lainnya adalah dokumen yang sudah berjalan: oranye = approval, hijau = stok masuk, merah = stok keluar, ungu = koreksi/produksi. Setiap kejadian menulis jurnalnya sendiri; tidak ada input jurnal manual untuk transaksi harian.</figcaption>
+</figure>
+</div></header>
+
+<section class="band" id="modul"><div class="in rec">
+<div class="num">Struktur modul</div>
+<h2>Modul Accounting terdiri dari 15 sub modul, dan sebagian besar mengikuti dokumen yang sudah berjalan</h2>
+<p>Pembagiannya mengikuti pola Odoo dan SAP, lalu disesuaikan dengan fitur STOCKWISE. Kolom terakhir menunjukkan dokumen STOCKWISE yang memicu atau melengkapi sub modul itu. Sub modul A wajib ada sebelum yang lain. B dan C berjalan di atas dokumen yang sudah ada. D menutup bulan.</p>
+<ol class="steps">
+<li class="nw"><b>A · Fondasi</b><span>akun, pajak, nilai persediaan</span></li>
+<li class="ap"><b>B · Transaksi</b><span>hutang, piutang, kas & bank, buku besar</span></li>
+<li class="aj"><b>C · Biaya & aset</b><span>analitik, produksi, aset tetap, anggaran</span></li>
+<li class="ip"><b>D · Tutup buku</b><span>kunci periode, laporan, hak akses</span></li>
+</ol>
+
+<h3>A · Fondasi</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Sub modul</th><th>Odoo · SAP</th><th>Isi di STOCKWISE</th></tr></thead><tbody>
+<tr><td>1 · Konfigurasi akuntansi</td><td>Odoo Configuration · SAP FI customizing</td><td>Bagan akun (COA), jurnal / jenis dokumen, tahun dan periode fiskal, termin bayar (sudah ada di SO), mata uang</td></tr>
+<tr><td>2 · Penentuan akun otomatis</td><td>Odoo akun per kategori produk · SAP account determination (OBYC, valuation class)</td><td>Per kategori barang: akun persediaan, beban, HPP, tanda aset. Per tipe NPBG (Penjualan / Non Penjualan) dan sumber RI (PO, MO, retur, Disassembly)</td></tr>
+<tr><td>3 · Pajak</td><td>Odoo Taxes · SAP tax codes</td><td>PPN 0/11/12% (sudah ada di PI, PO, SO), PPh 23 / 4(2) untuk jasa, nomor faktur pajak, ekspor ke Coretax</td></tr>
+<tr><td>4 · Nilai persediaan</td><td>Odoo Stock Valuation (AVCO), Landed Costs · SAP MM moving average price</td><td><code>unit_cost</code> dan <code>value</code> di <code>stock_movements</code>, rata-rata bergerak per item, saldo awal go-live, landed cost ditambahkan ke RI. Lihat <a href="#nilai">Rekomendasi 1</a></td></tr>
+</tbody></table></div>
+
+<h3>B · Transaksi</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Sub modul</th><th>Odoo · SAP</th><th>Isi di STOCKWISE</th></tr></thead><tbody>
+<tr><td>5 · Hutang (AP)</td><td>Odoo Vendor Bills · SAP FI-AP + MM-IV (MIRO, GR/IR)</td><td>Faktur vendor dari satu atau beberapa RI, cocok 3 dokumen PO · RI · faktur, akun hutang belum ditagih, uang muka vendor, nota debit dari retur POTONG_TAGIHAN, approval bayar Direktur, umur hutang. Lihat <a href="#p2p">Rekomendasi 2</a></td></tr>
+<tr><td>6 · Piutang (AR)</td><td>Odoo Customer Invoices, Follow-up · SAP SD Billing + FI-AR, credit management</td><td>Draft faktur otomatis saat DO penjualan diserahkan, harga dari SO (asal Sales Information), uang muka customer, nota kredit, umur piutang, batas kredit customer yang bisa menahan SO saat confirm, pengingat tagihan. Lihat <a href="#o2c">Rekomendasi 3</a></td></tr>
+<tr><td>7 · Kas & Bank</td><td>Odoo Bank & Cash, reconciliation · SAP FI-BL</td><td>Rekening bank, kas kecil, pembayaran dan penerimaan (bisa sebagian), transfer antar rekening, impor mutasi bank, rekonsiliasi bank</td></tr>
+<tr><td>8 · Buku besar (GL)</td><td>Odoo Journal Entries · SAP FI-GL</td><td>Jurnal otomatis dari setiap kejadian, jurnal penyesuaian manual khusus Keuangan, jurnal balik, jurnal berulang (sewa, penyusutan)</td></tr>
+</tbody></table></div>
+
+<h3>C · Biaya & aset</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Sub modul</th><th>Odoo · SAP</th><th>Isi di STOCKWISE</th></tr></thead><tbody>
+<tr><td>9 · Analitik / pusat biaya</td><td>Odoo Analytic Plans · SAP CO cost center, internal order</td><td>Dimensi departemen / divisi, proyek, workshop, kendaraan (Nopol), diambil dari Item Request. Setiap NPBG non penjualan menjadi beban di dimensi itu</td></tr>
+<tr><td>10 · Biaya produksi</td><td>Odoo MRP costing · SAP CO-PC</td><td>Barang dalam proses per MO: bahan dari DO, jasa vendor (MO JASA) dari faktur, hasil via RI = nilai dalam proses ÷ qty, sisa material kembali, scrap, pembagian nilai komponen Disassembly. Lihat <a href="#internal">Rekomendasi 4</a></td></tr>
+<tr><td>11 · Aset tetap</td><td>Odoo Assets · SAP FI-AA</td><td>Aset dari PO atau NPBG berkategori aset, penyusutan garis lurus / saldo menurun dengan kelompok fiskal, terhubung ke Maintenance, STPP, Ban dan kendaraan. Barang Lend / STPP dicatat sebagai persediaan di pihak lain</td></tr>
+<tr><td>12 · Anggaran (opsional)</td><td>Odoo Budgets · SAP budget control</td><td>Anggaran per departemen / proyek, sisa anggaran tampil saat Manager / Direktur menyetujui PR</td></tr>
+</tbody></table></div>
+
+<h3>D · Tutup buku</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Sub modul</th><th>Odoo · SAP</th><th>Isi di STOCKWISE</th></tr></thead><tbody>
+<tr><td>13 · Tutup periode</td><td>Odoo lock dates · SAP posting period</td><td>Kunci periode di service, checklist bulanan, rekonsiliasi ledger stok = akun persediaan, daftar RI belum difaktur, akrual. Lihat <a href="#tutup">Rekomendasi 5</a></td></tr>
+<tr><td>14 · Laporan</td><td>Odoo Reporting · SAP FI reports</td><td>Neraca, laba rugi, arus kas, neraca saldo, buku besar per akun, persediaan bernilai, biaya per proyek / departemen / MO, PPN masukan dan keluaran per masa, umur hutang dan piutang</td></tr>
+<tr><td>15 · Hak akses & audit</td><td>Odoo groups · SAP authorization, segregation of duties</td><td>Role Keuangan (bisa dipecah Kasir / Akuntan), Direktur untuk approval bayar dan tutup periode, gudang tetap tanpa harga, pembuat faktur tidak boleh menyetujui pembayarannya sendiri (seperti Stock Adjustment)</td></tr>
+</tbody></table></div>
+<p class="has"><b>Bisa menyusul:</b> kasbon dan reimburse karyawan (Odoo Expenses), biaya dibayar di muka / pendapatan diterima di muka, multi mata uang untuk impor, multi perusahaan.</p>
+</div></section>
+
+<section class="band" id="nilai"><div class="in rec">
+<div class="num">Rekomendasi 1 · fondasi</div>
+<h2>Beri nilai rupiah pada setiap pergerakan stok, dengan rata-rata bergerak</h2>
+<p>Tanpa nilai di ledger, HPP, beban pemakaian dan selisih opname tidak bisa dihitung. Rata-rata bergerak dipilih karena mudah dijelaskan, satu nilai per item (cocok dengan SN dan Stock Transfer yang tidak mengubah total item), dan sama dengan cara Accurate, sehingga angka lama dan baru bisa dibandingkan.</p>
+<ol class="steps">
+<li class="ip"><b>RI masuk</b><span>qty × harga PO (tanpa PPN, setelah diskon & konversi UOM)</span></li>
+<li class="nw"><b>Harga rata-rata baru</b><span>(nilai lama + nilai masuk) ÷ (qty lama + qty masuk)</span></li>
+<li class="op"><b>Barang keluar</b><span>DO, retur, opname kurang: qty × rata-rata saat itu</span></li>
+<li class="aj"><b>Pindah gudang</b><span>nilai tidak berubah, tidak ada jurnal</span></li>
+</ol>
+<h3>Jurnal</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Kejadian</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>
+<tr><td>RI dari PO</td><td class="d">Persediaan</td><td class="k">Hutang belum ditagih (RI tanpa faktur)</td></tr>
+<tr><td>Saldo awal go-live</td><td class="d">Persediaan</td><td class="k">Ekuitas saldo awal</td></tr>
+</tbody></table></div>
+<div class="two">
+<div><h3>Yang dibangun</h3><ul>
+<li>Kolom <code>unit_cost</code> dan <code>value</code> di <code>stock_movements</code>, ditulis oleh <code>StockLedgerService</code></li>
+<li>Rata-rata dan nilai stok per item (bukan per gudang)</li>
+<li>RESERVATION tidak bernilai; hanya movement yang mengubah qty aktual</li>
+<li>Saldo awal: qty sekarang × harga (pilihan: rata-rata terakhir di arsip Accurate atau harga PO terakhir)</li>
+</ul></div>
+<div><h3>Aturan yang tetap</h3><ul>
+<li>Gudang (<code>admin_gudang</code>) tidak pernah melihat nilai, lewat <code>App\Support\Prices</code></li>
+<li>Nilai tidak diedit langsung; perubahan hanya lewat movement</li>
+<li>Biaya angkut / bea masuk (landed cost) bisa menyusul sebagai tambahan harga RI</li>
+</ul></div>
+</div>
+<p class="has"><b>Sudah ada:</b> harga dan PPN per baris PO dari Purchase Information (EXCL/INCL, 0/11/12%), konversi UOM tercatat di PI, ledger qty yang lengkap sejak go-live.</p>
+</div></section>
+
+<section class="band" id="p2p"><div class="in rec">
+<div class="num">Rekomendasi 2</div>
+<h2>Pembelian sampai bayar: faktur vendor dicocokkan dengan PO dan RI sebelum dibayar</h2>
+<p>Alur PR → PI → PO → RI tetap. Bagian keuangan menambahkan dua dokumen di ujungnya. Sistem mencocokkan tiga dokumen sebelum hutang diakui: qty faktur ≤ qty RI, harga faktur = harga PO. Selisih harus disetujui dulu.</p>
+<ol class="steps">
+<li class="ap"><b>PO disetujui</b><span>komitmen, belum ada jurnal</span></li>
+<li class="ip"><b>RI</b><span>persediaan + hutang belum ditagih</span></li>
+<li class="nw"><b>Faktur pembelian</b><span>no. faktur pajak vendor, cocok 3 dokumen</span></li>
+<li class="ap"><b>Approval bayar</b><span>Direktur, sesuai jatuh tempo</span></li>
+<li class="nw"><b>Pembayaran</b><span>kas / bank, bisa sebagian</span></li>
+</ol>
+<h3>Jurnal</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Kejadian</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>
+<tr><td>Faktur pembelian</td><td class="d">Hutang belum ditagih · PPN masukan · selisih harga (bila ada)</td><td class="k">Hutang usaha</td></tr>
+<tr><td>Pembayaran</td><td class="d">Hutang usaha</td><td class="k">Kas / bank (· hutang PPh 23 untuk jasa)</td></tr>
+<tr><td>Uang muka ke vendor</td><td class="d">Uang muka pembelian</td><td class="k">Kas / bank</td></tr>
+<tr><td>Retur dikirim (DIKIRIM)</td><td class="d">Klaim retur ke vendor</td><td class="k">Persediaan (@ harga RI asal)</td></tr>
+<tr><td>Retur POTONG_TAGIHAN</td><td class="d">Hutang usaha (nota debit)</td><td class="k">Klaim retur ke vendor</td></tr>
+<tr><td>Retur GANTI_BARANG (RI pengganti)</td><td class="d">Persediaan</td><td class="k">Klaim retur ke vendor</td></tr>
+</tbody></table></div>
+<div class="two">
+<div><h3>Yang dibangun</h3><ul>
+<li>Faktur pembelian dari satu atau beberapa RI satu vendor</li>
+<li>Pembayaran (sebagian / penuh) dan status faktur: belum lunas → lunas</li>
+<li>Laporan umur hutang dan daftar RI yang belum difaktur</li>
+</ul></div>
+<div><h3>Kasus khusus</h3><ul>
+<li>PO berstatus DIBELI (bukti beli diunggah) = beli tunai: faktur + bayar sekaligus</li>
+<li>Koreksi RI yang disetujui menulis jurnal balik; bila RI sudah difaktur, koreksi ditahan sampai faktur disesuaikan</li>
+</ul></div>
+</div>
+<p class="has"><b>Sudah ada:</b> PO per supplier dengan subtotal / PPN / total, <code>qty_received</code> per baris dari RI, NPWP vendor, retur dengan pilihan GANTI_BARANG atau POTONG_TAGIHAN, Receive replacement.</p>
+</div></section>
+
+<section class="band" id="o2c"><div class="in rec">
+<div class="num">Rekomendasi 3</div>
+<h2>Penjualan sampai lunas: pendapatan diakui saat Delivery Order diserahkan</h2>
+<p>Barang berpindah ke customer di serah terima DO (penerima + foto surat jalan), jadi di sanalah HPP dan pendapatan dicatat. Satu DO menghasilkan satu faktur, sehingga pengiriman bertahap tertagih bertahap. Harga diambil dari SO, yang harganya berasal dari Sales Information.</p>
+<ol class="steps">
+<li class="ap"><b>SO CONFIRMED</b><span>komitmen, belum ada jurnal</span></li>
+<li class="op"><b>DO diserahkan</b><span>persediaan → HPP @ rata-rata</span></li>
+<li class="nw"><b>Faktur penjualan</b><span>qty diserahkan × harga SO + PPN</span></li>
+<li class="nw"><b>Penerimaan</b><span>jatuh tempo dari termin SO</span></li>
+</ol>
+<h3>Jurnal</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Kejadian</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>
+<tr><td>DO tipe Penjualan diserahkan</td><td class="d">HPP</td><td class="k">Persediaan</td></tr>
+<tr><td>Faktur penjualan</td><td class="d">Piutang usaha</td><td class="k">Penjualan · PPN keluaran</td></tr>
+<tr><td>Penerimaan</td><td class="d">Kas / bank (· PPh 23 dipotong customer)</td><td class="k">Piutang usaha</td></tr>
+<tr><td>Uang muka customer</td><td class="d">Kas / bank</td><td class="k">Uang muka penjualan</td></tr>
+<tr><td>Baris jasa / liquid tanpa stok</td><td class="d">Piutang usaha</td><td class="k">Pendapatan jasa · PPN keluaran</td></tr>
+</tbody></table></div>
+<div class="two">
+<div><h3>Yang dibangun</h3><ul>
+<li>Draft faktur otomatis saat DO penjualan diserahkan; keuangan memeriksa lalu menerbitkan</li>
+<li>Penerimaan pembayaran, status lunas per faktur, umur piutang per customer</li>
+<li>Data faktur pajak keluaran per masa, siap diekspor ke Coretax (e-Faktur)</li>
+</ul></div>
+<div><h3>Aturan</h3><ul>
+<li>Faktur tidak bisa lebih dari qty yang diserahkan</li>
+<li>SO tetap DONE saat barang terkirim semua; status lunas ada di faktur</li>
+<li>Retur dari customer (bila diperlukan) lewat RI + nota kredit</li>
+</ul></div>
+</div>
+<p class="has"><b>Sudah ada:</b> harga, diskon, PPN (0/11/12%) dan termin pembayaran di SO, customer dan lokasi kirim, DO bertahap dengan qty diserahkan, tipe NPBG "Penjualan".</p>
+</div></section>
+
+<section class="band" id="internal"><div class="in rec">
+<div class="num">Rekomendasi 4</div>
+<h2>Pemakaian internal dan produksi: barang keluar menjadi beban atau barang dalam proses</h2>
+<p>Sebagian besar NPBG adalah pemakaian sendiri (bengkel, kendaraan, kantor, proyek). Dengan nilai di ledger, setiap serah terima itu menjadi beban di departemen atau proyek yang meminta. Produksi memakai akun perantara sehingga harga pokok hasil produksi diketahui.</p>
+<ol class="steps">
+<li class="op"><b>DO bahan MO</b><span>persediaan → barang dalam proses</span></li>
+<li class="nw"><b>Jasa vendor (MO JASA)</b><span>faktur pembelian → dalam proses</span></li>
+<li class="ip"><b>RI hasil</b><span>nilai = total dalam proses ÷ qty hasil</span></li>
+<li class="ip"><b>RI sisa material</b><span>kembali ke persediaan @ rata-rata</span></li>
+<li class="aj"><b>MO DONE</b><span>saldo dalam proses MO = 0</span></li>
+</ol>
+<h3>Jurnal</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Kejadian</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>
+<tr><td>DO tipe Non Penjualan diserahkan</td><td class="d">Beban pemakaian (akun dari kategori barang, dimensi departemen / proyek)</td><td class="k">Persediaan</td></tr>
+<tr><td>Barang berkategori aset</td><td class="d">Aset tetap / peralatan</td><td class="k">Persediaan</td></tr>
+<tr><td>DO bahan MO / barang dibongkar</td><td class="d">Barang dalam proses (per MO)</td><td class="k">Persediaan</td></tr>
+<tr><td>RI hasil MO / komponen Disassembly</td><td class="d">Persediaan</td><td class="k">Barang dalam proses</td></tr>
+<tr><td>Scrap produksi</td><td class="d">Tetap di dalam proses (menaikkan harga hasil) atau beban scrap</td><td class="k">—</td></tr>
+</tbody></table></div>
+<div class="two">
+<div><h3>Yang dibangun</h3><ul>
+<li>Pemetaan akun per kategori barang: akun persediaan, akun beban, apakah aset</li>
+<li>Dimensi biaya dari Item Request: departemen, proyek, workshop</li>
+<li>Laporan biaya per MO dan harga pokok per unit hasil</li>
+</ul></div>
+<div><h3>Perlu diputuskan</h3><ul>
+<li>Disassembly: pembagian nilai ke komponen (proporsi harga beli terakhir atau nilai tetap)</li>
+<li>Barang di pihak lain (Lend, STPP): tetap aset perusahaan, dipindah ke akun "persediaan di pihak lain", bukan beban</li>
+</ul></div>
+</div>
+<p class="has"><b>Sudah ada:</b> tipe NPBG Penjualan / Non Penjualan, divisi dan pelanggan di request, departemen dan kartu stok per proyek, MO yang mengambil bahan lewat Item Request dan memasukkan hasil + sisa lewat RI sumber MO.</p>
+</div></section>
+
+<section class="band" id="tutup"><div class="in rec">
+<div class="num">Rekomendasi 5</div>
+<h2>Koreksi dan tutup buku: selisih bernilai, jurnal tidak pernah diedit, periode dikunci tiap bulan</h2>
+<p>Gaya STOCKWISE sudah benar untuk akuntansi: dokumen yang diposting tidak diubah, koreksinya lewat dokumen baru dengan approval. Jurnal mengikuti aturan yang sama. Di akhir bulan, saldo persediaan di buku besar harus sama dengan nilai ledger sebelum periode dikunci.</p>
+<ol class="steps">
+<li class="aj"><b>Opname / Adjustment POSTED</b><span>approver melihat nilai selisih (Rp)</span></li>
+<li class="aj"><b>Koreksi RI APPROVED</b><span>jurnal balik @ harga RI</span></li>
+<li class="nw"><b>Rekonsiliasi</b><span>ledger = akun persediaan · RI belum difaktur</span></li>
+<li class="ap"><b>Tutup periode</b><span>Direktur; tidak ada dokumen mundur tanggal</span></li>
+<li class="nw"><b>Laporan</b><span>neraca, laba rugi, PPN masa</span></li>
+</ol>
+<h3>Jurnal</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Kejadian</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>
+<tr><td>Opname / Adjustment kurang</td><td class="d">Beban selisih persediaan</td><td class="k">Persediaan</td></tr>
+<tr><td>Opname / Adjustment lebih</td><td class="d">Persediaan</td><td class="k">Pendapatan selisih persediaan</td></tr>
+<tr><td>Koreksi RI (qty turun / batal)</td><td class="d">Hutang belum ditagih</td><td class="k">Persediaan</td></tr>
+<tr><td>Dokumen dibatalkan setelah posting</td><td class="d" colspan="2">Jurnal balik dengan tanggal pembatalan, jurnal asal tetap ada</td></tr>
+</tbody></table></div>
+<div class="two">
+<div><h3>Yang dibangun</h3><ul>
+<li>Tabel jurnal (header + baris) yang merujuk dokumen sumber, dicek seimbang sebelum disimpan</li>
+<li>Kunci periode: posting ke bulan yang ditutup ditolak di service, bukan di layar</li>
+<li>Laporan: neraca, laba rugi, buku besar per akun, kartu stok bernilai, PPN masukan / keluaran</li>
+</ul></div>
+<div><h3>Hak akses usulan</h3><ul>
+<li>Role baru Keuangan: faktur, pembayaran, jurnal penyesuaian, laporan</li>
+<li>Direktur: approval bayar, tutup periode</li>
+<li>Manager: melihat nilai di approval opname / adjustment</li>
+<li>Gudang: tetap tanpa harga dan nilai</li>
+</ul></div>
+</div>
+<p class="has"><b>Sudah ada:</b> opname dengan qty buku dibekukan, adjustment dengan tiga orang berbeda (pembuat, approver, pemosting), koreksi RI dengan approval, Stock Transfer yang bisa dibalik, log aktivitas per dokumen.</p>
+</div></section>
+
+<section class="band" id="urutan"><div class="in">
+<h2>Urutan kerja: nilai persediaan dulu, faktur menyusul</h2>
+<p>Setiap langkah bisa dipakai sebelum langkah berikutnya selesai. Langkah 1–2 saja sudah memberi nilai stok dan HPP yang benar.</p>
+<ol class="order">
+<li><span>1 · Daftar akun & role Keuangan</span><div class="bar" style="width:30%">COA, akun per kategori</div></li>
+<li><span>2 · Nilai di ledger + saldo awal</span><div class="bar" style="width:55%">Rekomendasi 1</div></li>
+<li><span>3 · Mesin jurnal otomatis</span><div class="bar" style="width:45%">jurnal + jurnal balik</div></li>
+<li><span>4 · Pembelian sampai bayar</span><div class="bar" style="width:60%">Rekomendasi 2</div></li>
+<li><span>5 · Penjualan sampai lunas</span><div class="bar" style="width:55%">Rekomendasi 3</div></li>
+<li><span>6 · Pemakaian & produksi</span><div class="bar" style="width:50%">Rekomendasi 4</div></li>
+<li><span>7 · Tutup buku & laporan</span><div class="bar" style="width:65%">Rekomendasi 5</div></li>
+</ol>
+<p class="note" style="margin-top:8px">Panjang batang = perkiraan besar pekerjaan relatif, bukan jadwal.</p>
+
+<h2 style="margin-top:36px">Keputusan yang dibutuhkan sebelum mulai</h2>
+<ol class="q">
+<li><b>Diputuskan 2026-12-22:</b> STOCKWISE berdiri sendiri tanpa Accurate; seluruh pembukuan (langkah 1–7) dibangun di sini. Harga yang belum ada diisi lewat salin–isi–tempel dari Excel, bukan dari arsip Accurate.</li>
+<li><b>Metode nilai persediaan:</b> rata-rata bergerak (disarankan) atau FIFO.</li>
+<li><b>Saldo awal nilai:</b> dari rata-rata terakhir di arsip Accurate, harga PO terakhir, atau hasil stock opname bernilai.</li>
+<li><b>Daftar akun:</b> nama akun di halaman ini adalah usulan. COA final dari akuntan perusahaan; perlakuan PPN dan PPh dikonfirmasi ke konsultan pajak.</li>
+<li><b>Siapa memegang role Keuangan,</b> dan apakah Manager boleh melihat nilai stok.</li>
+</ol>
+</div></section>
+
+</body>
+</html>

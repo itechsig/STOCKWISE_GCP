@@ -16,6 +16,9 @@ class StockMovement extends Model
         'reference_type', 'reference_id', 'batch_uuid', 'note', 'created_by', 'created_at',
     ];
 
+    /** its value (Accounting) is money: read only through the accounting pages, never with the movement */
+    protected $hidden = ['unit_cost', 'value'];
+
     protected function casts(): array
     {
         return [

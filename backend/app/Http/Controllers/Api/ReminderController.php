@@ -148,7 +148,7 @@ class ReminderController extends Controller
         if ($purchasing) {
             $add('ppb_approval', ['ppb'], fn () => collect($purchasing['ppb'])->map(fn ($p) => ['label' => $p['no_ppb'], 'sub' => trim(($p['peminta'] ?? '').' · '.($p['divisi'] ?? ''), ' ·'),
                 'to' => "/ppb/{$p['id']}", 'since' => $p['tgl_ppb']]), 'PPB menunggu approval Anda', '/approvals', 'blue', 1);
-            $add('po_approval', ['po'], fn () => collect($purchasing['po'])->map(fn ($p) => ['label' => $p['number'], 'sub' => trim(($p['vendor'] ?? '').' · Rp '.number_format($p['total'], 0, ',', '.'), ' ·'),
+            $add('po_approval', ['po'], fn () => collect($purchasing['po'])->map(fn ($p) => ['label' => $p['number'], 'sub' => trim(($p['vendor'] ?? '').' · Rp '.number_format($p['total'], 2, ',', '.'), ' ·'),
                 'to' => "/purchase-orders/{$p['id']}", 'since' => $p['date']]), 'PO menunggu approval Anda', '/approvals', 'blue', 1);
             $add('npbg_approval', ['request'], fn () => collect($purchasing['npbg'])->map(fn ($n) => ['label' => $n['no_npbg'], 'sub' => $n['peminta'] ?? $n['pelanggan'],
                 'to' => "/npbg/{$n['id']}", 'since' => $n['tgl_npbg']]), 'NPBG menunggu approval Anda', '/approvals', 'blue', 1);

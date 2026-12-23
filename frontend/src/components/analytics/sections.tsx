@@ -46,7 +46,7 @@ export function InventoryAnalytics() {
   const pct = (n: number) => (total ? `${fmt((n / total) * 100, 1)}% of the items` : '')
 
   return (
-    <ModuleSection id="inventory" title="Inventory" description="Stock health against safety stock, usage through Delivery Orders, and what to buy first."
+    <ModuleSection id="inventory" title="Inventory"
       filters={<>
         <Select className="h-9 w-44" aria-label="Warehouse" value={f.warehouse_id ?? ''} onChange={(e) => setF((x) => ({ ...x, warehouse_id: e.target.value ? Number(e.target.value) : undefined }))}>
           <option value="">All warehouses</option>
@@ -157,7 +157,7 @@ export function PurchaseAnalytics() {
   const flowSeries = [{ key: 'ppb', label: 'Purchase Requests', color: v.series[0] }, { key: 'po', label: 'Purchase Orders', color: v.series[1] }, { key: 'ri', label: 'Receipts', color: v.series[2] }]
 
   return (
-    <ModuleSection id="purchase" title="Purchase" description="From Purchase Request to Purchase Order to Receipt: volume, what waits and for how long.">
+    <ModuleSection id="purchase" title="Purchase">
       {!o ? <Loading /> : (
         <>
           <KpiRow>
@@ -233,7 +233,7 @@ export function TrackingAnalytics() {
   ]
 
   return (
-    <ModuleSection id="tracking" title="Tracking" description="Lending, borrowing, serial items, maintenance, tyres and used items: what is out, running or needs a look.">
+    <ModuleSection id="tracking" title="Tracking">
       {!o ? <Loading /> : (
         <>
           <KpiRow>

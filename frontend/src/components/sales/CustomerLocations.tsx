@@ -6,16 +6,26 @@ import { Select } from '@/components/ui/select'
 
 export interface CustomerAddress { label: string; address: string }
 
-/** Every address of a customer: its main one first, then its locations. */
+/** Every active address of a customer: the invoicing one first, then its delivery addresses. */
 export function customerAddresses(c: Customer | null | undefined): CustomerAddress[] {
   if (!c) return []
-  return [...(c.address ? [{ label: 'Alamat utama', address: c.address }] : []), ...(c.locations ?? []).map((l) => ({ label: l.name, address: l.address }))]
+  const main = defaultInvoicing(c)
+  return [...(main ? [{ label: 'Invoicing', address: main }] : []), ...(c.locations ?? []).flatMap((l) => (l.address && l.is_active !== false ? [{ label: l.name, address: l.address }] : []))]
 }
 
-/** The addresses as Master Customer has them now (the customer inside a saved document carries no locations). */
-export function useCustomerAddresses(c: Customer | null): CustomerAddress[] {
+/** Where it is billed: its invoicing address, unless switched off. */
+export const defaultInvoicing = (c: Customer | null | undefined): string => (c && c.address_active !== false ? c.address ?? '' : '')
+
+/** Where its goods go unless the user says otherwise: the only delivery address, or the invoicing one without any; with several, '' (choose). */
+export function defaultDelivery(c: Customer | null | undefined): string {
+  const places = (c?.locations ?? []).flatMap((l) => (l.address && l.is_active !== false ? [l.address] : []))
+  return places.length === 1 ? places[0] : places.length ? '' : defaultInvoicing(c)
+}
+
+/** The customer as Master Customer has it now (the one inside a saved document carries no locations). */
+export function useMasterCustomer(c: Customer | null): Customer | null {
   const { data } = useCustomers({ is_active: '1' })
-  return customerAddresses(c && (data?.find((x) => x.id === c.id) ?? c))
+  return c && (data?.find((x) => x.id === c.id) ?? c)
 }
 
 /**

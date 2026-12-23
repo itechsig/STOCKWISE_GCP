@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { PpbReference } from '@/components/PpbReference'
-import { usePpb, PPB_STATUS, PPB_LINE_STATUS, ppbDivisi } from '@/features/ppb/api'
+import { usePpb, PPB_STATUS, ppbDivisi } from '@/features/ppb/api'
 import { PpbStatusBadges } from '@/components/PpbStatusBadges'
 import { PrintDocButton } from '@/components/PrintDocButton'
 import { DocText } from '@/components/DocLink'
@@ -35,23 +35,20 @@ export function PpbDetailPage() {
     <DocPage
       chatter={<Chatter type="purchase_request" id={ppbId} />}
       back={{ to: '/ppb', label: 'Purchase Request List' }}
-      kind="Purchase Request"
       number={ppb.no_ppb ?? '—'}
       status={<PpbStatusBadges ppb={ppb} />}
       subtitle={[fmtDate(ppb.tgl_ppb), ppbDivisi(ppb.divisi), ppb.peminta].filter((x) => x && x !== '—').join(' · ')}
-      actions={<><PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" /><TemplatePrintButton docType="PR" id={ppb.id} /></>}
+      actions={<><PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" /><TemplatePrintButton docType="PR" label="Design" id={ppb.id} /></>}
       aside={<>
-        <DocSection title="Information">
-          <MetaList items={[
-            { label: 'Purchase Request Date', value: fmtDate(ppb.tgl_ppb) },
-            { label: 'Division', value: ppbDivisi(ppb.divisi) },
-            { label: 'Requester', value: ppb.peminta },
-            { label: 'Item status', value: [ppb.is_amend ? 'Amend' : null, ppb.line_status ? PPB_LINE_STATUS[ppb.line_status]?.label ?? ppb.line_status : null].filter(Boolean).join(' + ') || null },
-            // a STOCKWISE Purchase Request has no Accurate document status
-            ...(fromAccurate ? [{ label: 'Documents in Accurate', value: ppb.status ? PPB_STATUS[ppb.status]?.label ?? ppb.status : null }] : []),
-            ...(ppb.keterangan ? [{ label: 'Remarks', value: <span className="whitespace-pre-wrap"><DocText text={ppb.keterangan} /></span> }] : []),
-          ]} />
-        </DocSection>
+        {(ppb.keterangan || (fromAccurate && ppb.status)) && (
+          <DocSection title="Information">
+            <MetaList items={[
+              // a STOCKWISE Purchase Request has no Accurate document status
+              { label: 'Documents in Accurate', value: ppb.status ? PPB_STATUS[ppb.status]?.label ?? ppb.status : null, hidden: !fromAccurate },
+              { label: 'Remarks', value: <span className="whitespace-pre-wrap"><DocText text={ppb.keterangan} /></span>, hidden: !ppb.keterangan },
+            ]} />
+          </DocSection>
+        )}
         {activity.length > 0 && <DocSection title="Activity"><Activity items={activity} /></DocSection>}
         <SyncNote at={ppb.accurate_synced_at} />
       </>}

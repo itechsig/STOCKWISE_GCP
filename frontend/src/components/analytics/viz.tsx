@@ -151,13 +151,12 @@ export function KpiRow({ children }: { children: ReactNode }) {
 }
 
 /** One module's analyses: a heading, then its headline numbers and panels. */
-export function ModuleSection({ id, title, description, filters, children }: { id: string; title: string; description?: string; filters?: ReactNode; children: ReactNode }) {
+export function ModuleSection({ id, title, filters, children }: { id: string; title: string; filters?: ReactNode; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[calc(var(--sw-header)+5rem)] space-y-4">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b pb-2">
         <div className="min-w-0 flex-1">
           <h3 id={`${id}-title`} className="text-base font-semibold tracking-tight text-foreground">{title}</h3>
-          {description && <p className="text-xs text-muted-foreground">{description}</p>}
         </div>
         {filters && <div className="flex flex-wrap items-center gap-2 print:hidden">{filters}</div>}
       </div>

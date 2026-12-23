@@ -149,7 +149,7 @@ export function StockAdjustmentDetailPage() {
 
   return (
     <DocPage
-      back={{ to: '/stock-adjustments', label: 'Stock Adjustment' }} kind="Stock Adjustment" number={d.number}
+      back={{ to: '/stock-adjustments', label: 'Stock Adjustment' }} number={d.number}
       status={<><AdjStatusBadge status={d.status} /></>}
       subtitle={[d.warehouse?.code, d.reason_label, fmtDate(d.date)].filter(Boolean).join(' · ')}
       chatter={<Chatter type="stock_adjustment" id={id} />}

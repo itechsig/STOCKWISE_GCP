@@ -58,7 +58,6 @@ import { AutoRefreshPage } from '@/pages/AutoRefreshPage'
 import { GuidePage } from '@/pages/GuidePage'
 import { SharedStockCardLayout, SharedStockCardProject } from '@/pages/SharedStockCardLayout'
 import { PublicItemRequestPage } from '@/pages/PublicItemRequestPage'
-import { PublicQuotationPage } from '@/pages/PublicQuotationPage'
 import { SalesQuotationListPage } from '@/pages/sales/SalesQuotationListPage'
 import { SalesQuotationDetailPage } from '@/pages/sales/SalesQuotationDetailPage'
 import { SalesQuotationFormPage } from '@/pages/sales/SalesQuotationFormPage'
@@ -71,6 +70,15 @@ import { PurchaseReturnListPage } from '@/pages/PurchaseReturnListPage'
 import { StockTransferListPage } from '@/pages/stockTransfers/StockTransferListPage'
 import { StockTransferDetailPage } from '@/pages/stockTransfers/StockTransferDetailPage'
 import { StockTransferFormPage } from '@/pages/stockTransfers/StockTransferFormPage'
+import { AccountsPage } from '@/pages/accounting/AccountsPage'
+import { AccountingSetupPage } from '@/pages/accounting/AccountingSetupPage'
+import { ValuationPage } from '@/pages/accounting/ValuationPage'
+import { JournalsPage } from '@/pages/accounting/JournalsPage'
+import { TrialBalancePage } from '@/pages/accounting/TrialBalancePage'
+import { IntegrationDetailPage, IntegrationSetupPage, IntegrationsPage } from '@/pages/integration/IntegrationPages'
+import { ApiDocsPage, ApiLogsPage, IntegrationDashboardPage, PublishedApiPage, SharedApiDocsPage } from '@/pages/integration/MonitorPages'
+import { SyncsPage } from '@/pages/integration/SyncsPage'
+import { WebhooksPage } from '@/pages/integration/WebhooksPage'
 import { PurchaseReturnNewPage } from '@/pages/PurchaseReturnNewPage'
 import { PurchaseReturnDetailPage } from '@/pages/PurchaseReturnDetailPage'
 import { BomListPage } from '@/pages/mrp/BomListPage'
@@ -104,8 +112,8 @@ export const router = createBrowserRouter([
   },
   // Request Barang through a share link: no account, can only send a request.
   { path: '/form/request/:token', element: <PublicItemRequestPage /> },
-  // the customer's Quotation Link: view and answer a quotation, no account
-  { path: '/quotation/:token', element: <PublicQuotationPage /> },
+  // API documentation for a developer outside: a signed link that ends
+  { path: '/api-docs/:uuid', element: <SharedApiDocsPage /> },
   // Cek Permintaan: a requester follows their requests without an account
   { path: '/cek-permintaan', element: <RequestStatusPage /> },
   { path: '/cek-permintaan/:token', element: <RequestStatusPage /> },
@@ -309,6 +317,42 @@ export const router = createBrowserRouter([
               { path: '/stock-card', element: <StockCardProjectsPage /> },
               { path: '/stock-card/project/:projectId', element: <StockCardProjectPage /> },
               { path: '/stock-card/:id', element: <StockCardPage /> },
+            ],
+          },
+          {
+            // Accounting step 1: never the warehouse's (docs/accounting-flow.html)
+            element: <RequirePermission permission={['accounting.view', 'accounting.setup', 'accounting.journal']} />,
+            children: [
+              { path: '/accounting', element: <Navigate to="/accounting/journals" replace /> },
+              { path: '/accounting/journals', element: <JournalsPage /> },
+              { path: '/accounting/trial-balance', element: <TrialBalancePage /> },
+              { path: '/accounting/valuation', element: <ValuationPage /> },
+              { path: '/accounting/accounts', element: <AccountsPage /> },
+              { path: '/accounting/setup', element: <AccountingSetupPage /> },
+            ],
+          },
+          {
+            // API & Integration: Super Admin (docs/api-integration-plan.md)
+            element: <RequirePermission permission="integration.view" />,
+            children: [
+              { path: '/integrations', element: <IntegrationsPage /> },
+              { path: '/integrations/dashboard', element: <IntegrationDashboardPage /> },
+              { path: '/integrations/published', element: <PublishedApiPage /> },
+              { path: '/integrations/webhooks', element: <WebhooksPage /> },
+              { path: '/integrations/syncs', element: <SyncsPage /> },
+              { path: '/integrations/docs', element: <ApiDocsPage /> },
+              { path: '/integrations/:id', element: <IntegrationDetailPage /> },
+            ],
+          },
+          {
+            element: <RequirePermission permission="integration.logs" />,
+            children: [{ path: '/integrations/logs', element: <ApiLogsPage /> }],
+          },
+          {
+            element: <RequirePermission permission="integration.manage" />,
+            children: [
+              { path: '/integrations/new', element: <IntegrationSetupPage /> },
+              { path: '/integrations/:id/setup', element: <IntegrationSetupPage /> },
             ],
           },
           {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountingController;
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AutoRefreshController;
@@ -39,8 +40,8 @@ use App\Http\Controllers\Api\PpbDraftController;
 use App\Http\Controllers\Api\PreferenceController;
 use App\Http\Controllers\Api\PriceListController;
 use App\Http\Controllers\Api\PriceListDraftController;
+use App\Http\Controllers\Api\PrintTemplateController;
 use App\Http\Controllers\Api\PublicItemRequestController;
-use App\Http\Controllers\Api\PublicQuotationController;
 use App\Http\Controllers\Api\PublicStockCardController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\PurchaseReturnController;
@@ -48,7 +49,6 @@ use App\Http\Controllers\Api\PurchasingApprovalController;
 use App\Http\Controllers\Api\RecordNoteController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\RiController;
-use App\Http\Controllers\Api\PrintTemplateController;
 use App\Http\Controllers\Api\RiCorrectionController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SafetyStockController;
@@ -57,19 +57,20 @@ use App\Http\Controllers\Api\SalesOrderController;
 use App\Http\Controllers\Api\SalesQuotationController;
 use App\Http\Controllers\Api\SignatureController;
 use App\Http\Controllers\Api\StockAdjustmentController;
-use App\Http\Controllers\Api\StockTransferController;
 use App\Http\Controllers\Api\StockCardController;
 use App\Http\Controllers\Api\StockCardDashboardController;
 use App\Http\Controllers\Api\StockCardProjectController;
 use App\Http\Controllers\Api\StockCardShareLinkController;
 use App\Http\Controllers\Api\StockOpnameController;
 use App\Http\Controllers\Api\StockOpnameWorkflowController;
+use App\Http\Controllers\Api\StockTransferController;
 use App\Http\Controllers\Api\Tracking;
 use App\Http\Controllers\Api\UomController;
 use App\Http\Controllers\Api\UpdateAlertController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VendorController;
 use App\Http\Controllers\Api\WarehouseMasterController;
+use App\Http\Controllers\Api\WeatherController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -125,11 +126,6 @@ Route::post('public/item-request/{token}/customers', [PublicItemRequestControlle
     ->middleware('throttle:30,1')->name('api.public.item-request.customers');
 Route::post('public/item-request/{token}/items', [PublicItemRequestController::class, 'items'])
     ->middleware('throttle:120,1')->name('api.public.item-request.items');
-// The customer's Quotation Link (no account): view the latest approved quotation and answer it. Never makes a Sales Order.
-Route::get('public/quotations/{token}', [PublicQuotationController::class, 'show'])
-    ->middleware('throttle:60,1,public-quotation')->name('api.public.quotations.show');
-Route::post('public/quotations/{token}/respond', [PublicQuotationController::class, 'respond'])
-    ->middleware('throttle:6,1,public-quotation-respond')->name('api.public.quotations.respond');
 Route::post('public/item-request/{token}/sales-order', [PublicItemRequestController::class, 'salesOrder'])
     ->middleware('throttle:6,1,public-sales-order')->name('api.public.item-request.sales-order');
 // Cek Permintaan: the requester follows their requests by track token (kept on their device)
@@ -166,6 +162,26 @@ Route::prefix('public/kartu-stock/{token}')->middleware('throttle:240,1')->contr
     Route::get('/files/{photo}', 'file')->whereNumber('photo')->name('api.public.stock-card.files.show');
     Route::delete('/files/{photo}', 'deleteFile')->whereNumber('photo')->name('api.public.stock-card.files.destroy');
 });
+
+// API & Integration: the published API (/api/v1, API key per integration) — paths and rights come from ApiCatalog
+Route::prefix('v1')->group(function (): void {
+    foreach (\App\Services\Integration\ApiCatalog::endpoints() as $id => $e) {
+        $action = match ($id) {
+            'requests.store' => 'storeRequest', 'purchase_requests.store' => 'storePurchaseRequest', default => isset($e['one']) ? 'show' : 'index',
+        };
+        $route = Route::match([$e['method']], $e['path'], [\App\Http\Controllers\Api\V1\PublishedApiController::class, $action])
+            ->defaults('endpoint', $id)->middleware("integration.api:{$id}")->name("api.v1.{$id}");
+        if (isset($e['one'])) {
+            $route->where($e['one'], '.+'); // document numbers and some codes have slashes
+        }
+    }
+    Route::get('/ping', [\App\Http\Controllers\Api\V1\PublishedApiController::class, 'ping'])->middleware('integration.api')->name('api.v1.ping');
+    Route::get('/openapi.json', [\App\Http\Controllers\Api\V1\PublishedApiController::class, 'openapi'])->middleware('integration.api')->name('api.v1.openapi');
+    // events of other systems: the signature is the key
+    Route::post('/webhooks/{uuid}', \App\Http\Controllers\Api\V1\WebhookController::class)->middleware('throttle:600,1')->name('api.v1.webhooks');
+});
+// the documentation shared with a developer outside: a signed link that ends
+Route::get('/public/api-docs/{uuid}', [\App\Http\Controllers\Api\Integration\MonitorController::class, 'sharedDocs'])->middleware(['signed:relative', 'throttle:60,1'])->name('api.public.api-docs');
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
@@ -354,7 +370,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::put('/custom-dashboards/{id}', [CustomDashboardController::class, 'update'])->whereNumber('id')->middleware('throttle:120,1')->name('api.custom-dashboards.update');
     Route::delete('/custom-dashboards/{id}', [CustomDashboardController::class, 'destroy'])->whereNumber('id')->middleware('throttle:30,1')->name('api.custom-dashboards.destroy');
     // the App Launcher's weather icon
-    Route::get('/weather', \App\Http\Controllers\Api\WeatherController::class)->middleware('throttle:30,1')->name('api.weather');
+    Route::get('/weather', WeatherController::class)->middleware('throttle:30,1')->name('api.weather');
     Route::get('/preferences/{key}', [PreferenceController::class, 'show'])->name('api.preferences.show');
     Route::put('/preferences/{key}', [PreferenceController::class, 'update'])->middleware('throttle:60,1')->name('api.preferences.update');
     // User Log: pages opened are written by the app; reading the log needs audit_log.view
@@ -711,6 +727,103 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // Koreksi RI: asked by the warehouse, applied when somebody else approves it (503 until its migration ran)
     Route::get('/ri/{ri}/corrections', [RiCorrectionController::class, 'index'])->middleware('permission:ri.view|ri.correct|ri.correct_approve')->name('api.ri.corrections');
     Route::post('/ri/{ri}/corrections', [RiCorrectionController::class, 'store'])->middleware(['permission:ri.correct', 'throttle:30,1'])->name('api.ri.corrections.store');
+    // Accounting step 1: chart of accounts, automatic accounts, stock valuation, journals, reports (503 until its migration ran)
+    Route::prefix('accounting')->controller(AccountingController::class)->group(function (): void {
+        Route::middleware('permission:accounting.view|accounting.setup|accounting.journal')->group(function (): void {
+            Route::get('/status', 'status')->name('api.accounting.status');
+            Route::get('/accounts', 'accounts')->name('api.accounting.accounts');
+            Route::get('/settings', 'settings')->name('api.accounting.settings');
+            Route::get('/inventory', 'inventory')->name('api.accounting.inventory');
+            Route::get('/journals', 'journals')->name('api.accounting.journals');
+            Route::get('/journals/{id}', 'journal')->whereNumber('id')->name('api.accounting.journal');
+            Route::get('/trial-balance', 'trialBalance')->name('api.accounting.trial-balance');
+            Route::get('/ledger', 'ledger')->name('api.accounting.ledger');
+        });
+        Route::middleware('permission:accounting.setup')->group(function (): void {
+            Route::post('/accounts', 'storeAccount')->name('api.accounting.accounts.store');
+            Route::put('/accounts/{id}', 'updateAccount')->whereNumber('id')->name('api.accounting.accounts.update');
+            Route::delete('/accounts/{id}', 'destroyAccount')->whereNumber('id')->name('api.accounting.accounts.destroy');
+            Route::put('/settings', 'saveSettings')->name('api.accounting.settings.save');
+            Route::get('/valuation/preview', 'preview')->name('api.accounting.valuation.preview');
+            Route::post('/valuation/start', 'start')->middleware('throttle:10,1')->name('api.accounting.valuation.start');
+            Route::post('/inventory/revalue-bulk', 'revalueBulk')->middleware('throttle:20,1')->name('api.accounting.revalue-bulk');
+            Route::post('/inventory/{item}/revalue', 'revalue')->whereNumber('item')->middleware('throttle:60,1')->name('api.accounting.revalue');
+        });
+        Route::middleware('permission:accounting.journal')->group(function (): void {
+            Route::post('/journals', 'storeJournal')->middleware('throttle:60,1')->name('api.accounting.journals.store');
+            Route::post('/journals/{id}/reverse', 'reverse')->whereNumber('id')->middleware('throttle:30,1')->name('api.accounting.journals.reverse');
+        });
+    });
+
+    // API & Integration Management (docs/api-integration-plan.md)
+    Route::get('/integrations/status', [\App\Http\Controllers\Api\Integration\MonitorController::class, 'status'])->name('api.integrations.status');
+    Route::prefix('integrations')->middleware('integration.ready')->name('api.integrations.')->group(function (): void {
+        $main = \App\Http\Controllers\Api\Integration\IntegrationController::class;
+        $monitor = \App\Http\Controllers\Api\Integration\MonitorController::class;
+        $hook = \App\Http\Controllers\Api\Integration\WebhookController::class;
+        $sync = \App\Http\Controllers\Api\Integration\SyncController::class;
+        Route::middleware('permission:integration.view|integration.manage')->group(function () use ($main, $monitor, $hook, $sync): void {
+            Route::get('/', [$main, 'index'])->name('index');
+            Route::get('/catalog', [$main, 'catalog'])->name('catalog');
+            Route::get('/dashboard', [$monitor, 'dashboard'])->name('dashboard');
+            Route::get('/published', [$monitor, 'published'])->name('published');
+            Route::get('/openapi', [$monitor, 'openapi'])->name('openapi');
+            Route::get('/webhooks', [$hook, 'index'])->name('webhooks');
+            Route::get('/webhooks/{webhook}/deliveries', [$hook, 'deliveries'])->whereNumber('webhook')->name('webhooks.deliveries');
+            Route::get('/syncs', [$sync, 'index'])->name('syncs');
+            Route::get('/syncs/{sync}/runs', [$sync, 'runs'])->whereNumber('sync')->name('syncs.runs');
+            Route::get('/runs/{run}/errors', [$sync, 'errors'])->whereNumber('run')->name('runs.errors');
+            Route::get('/{integration}', [$main, 'show'])->whereNumber('integration')->name('show');
+        });
+        Route::middleware('permission:integration.manage')->group(function () use ($main, $monitor, $hook, $sync): void {
+            Route::post('/', [$main, 'store'])->name('store');
+            Route::post('/import', [$main, 'import'])->name('import');
+            Route::get('/{integration}/export', [$main, 'export'])->whereNumber('integration')->name('export');
+            Route::put('/{integration}', [$main, 'update'])->whereNumber('integration')->name('update');
+            Route::post('/{integration}/status', [$main, 'status'])->whereNumber('integration')->name('set-status');
+            Route::delete('/{integration}', [$main, 'destroy'])->whereNumber('integration')->name('destroy');
+            Route::put('/{integration}/access', [$main, 'access'])->whereNumber('integration')->name('access');
+            Route::post('/{integration}/test', [$main, 'test'])->whereNumber('integration')->middleware('throttle:30,1')->name('test');
+            Route::post('/{integration}/try', [$main, 'trySend'])->whereNumber('integration')->middleware('throttle:60,1')->name('try');
+            Route::post('/{integration}/endpoints', [$main, 'saveEndpoint'])->whereNumber('integration')->name('endpoints.store');
+            Route::put('/{integration}/endpoints/{endpoint}', [$main, 'saveEndpoint'])->whereNumber(['integration', 'endpoint'])->name('endpoints.update');
+            Route::delete('/{integration}/endpoints/{endpoint}', [$main, 'deleteEndpoint'])->whereNumber(['integration', 'endpoint'])->name('endpoints.destroy');
+            Route::post('/{integration}/mappings', [$main, 'saveMapping'])->whereNumber('integration')->name('mappings.store');
+            Route::post('/{integration}/mappings/preview', [$main, 'previewMapping'])->whereNumber('integration')->name('mappings.preview');
+            Route::put('/{integration}/mappings/{mapping}', [$main, 'saveMapping'])->whereNumber(['integration', 'mapping'])->name('mappings.update');
+            Route::delete('/{integration}/mappings/{mapping}', [$main, 'deleteMapping'])->whereNumber(['integration', 'mapping'])->name('mappings.destroy');
+            Route::post('/{integration}/docs-link', [$monitor, 'shareDocs'])->whereNumber('integration')->name('docs-link');
+            Route::put('/published/{endpoint}', [$monitor, 'savePublished'])->name('published.save');
+            Route::post('/webhooks', [$hook, 'store'])->name('webhooks.store');
+            Route::put('/webhooks/{webhook}', [$hook, 'update'])->whereNumber('webhook')->name('webhooks.update');
+            Route::post('/webhooks/{webhook}/toggle', [$hook, 'toggle'])->whereNumber('webhook')->name('webhooks.toggle');
+            Route::post('/webhooks/{webhook}/test', [$hook, 'test'])->whereNumber('webhook')->middleware('throttle:30,1')->name('webhooks.test');
+            Route::post('/deliveries/{delivery}/retry', [$hook, 'retry'])->whereNumber('delivery')->middleware('throttle:60,1')->name('deliveries.retry');
+            Route::delete('/webhooks/{webhook}', [$hook, 'destroy'])->whereNumber('webhook')->name('webhooks.destroy');
+            Route::post('/syncs', [$sync, 'store'])->name('syncs.store');
+            Route::put('/syncs/{sync}', [$sync, 'update'])->whereNumber('sync')->name('syncs.update');
+            Route::post('/syncs/{sync}/toggle', [$sync, 'toggle'])->whereNumber('sync')->name('syncs.toggle');
+            Route::post('/syncs/{sync}/run', [$sync, 'run'])->whereNumber('sync')->middleware('throttle:30,1')->name('syncs.run');
+            Route::delete('/syncs/{sync}', [$sync, 'destroy'])->whereNumber('sync')->name('syncs.destroy');
+            Route::post('/runs/{run}/continue', [$sync, 'continue'])->whereNumber('run')->name('runs.continue');
+            Route::post('/runs/{run}/stop', [$sync, 'stop'])->whereNumber('run')->name('runs.stop');
+            Route::post('/sync-errors/{error}/resolve', [$sync, 'resolve'])->whereNumber('error')->name('sync-errors.resolve');
+        });
+        Route::middleware('permission:integration.credentials')->group(function () use ($main, $hook): void {
+            Route::put('/{integration}/credentials', [$main, 'credentials'])->whereNumber('integration')->name('credentials');
+            Route::post('/{integration}/keys', [$main, 'issueKey'])->whereNumber('integration')->middleware('throttle:30,1')->name('keys.store');
+            Route::post('/{integration}/keys/{key}/rotate', [$main, 'rotateKey'])->whereNumber(['integration', 'key'])->middleware('throttle:30,1')->name('keys.rotate');
+            Route::post('/{integration}/keys/{key}/revoke', [$main, 'revokeKey'])->whereNumber(['integration', 'key'])->name('keys.revoke');
+            Route::post('/webhooks/{webhook}/secret', [$hook, 'secret'])->whereNumber('webhook')->middleware('throttle:30,1')->name('webhooks.secret');
+        });
+        Route::middleware('permission:integration.logs')->group(function () use ($monitor): void {
+            Route::get('/logs', [$monitor, 'logs'])->name('logs');
+            Route::get('/logs/export', [$monitor, 'export'])->middleware('throttle:10,1')->name('logs.export');
+            Route::get('/logs/{log}', [$monitor, 'log'])->whereNumber('log')->name('logs.show');
+            Route::post('/logs/{log}/retry', [$monitor, 'retry'])->whereNumber('log')->middleware('throttle:30,1')->name('logs.retry');
+        });
+    });
+
     // Desain Cetakan: print designs per document type (Super Admin), printing a document with one (who sees the document)
     Route::prefix('print-templates')->controller(PrintTemplateController::class)->group(function (): void {
         Route::get('/', 'index')->name('api.print-templates.index');
@@ -897,9 +1010,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::post('/{quotation}/respond', [$c, 'respond'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.respond');
         Route::post('/{quotation}/confirm', [$c, 'confirm'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.confirm');
         Route::post('/{quotation}/cancel', [$c, 'cancel'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.cancel');
-        Route::post('/{quotation}/link', [$c, 'link'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.link');
         Route::post('/{quotation}/send', [$c, 'send'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:10,1'])->name('api.sales-quotations.send');
-        Route::delete('/{quotation}/link', [$c, 'revokeLink'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.link.destroy');
         Route::post('/{quotation}/attachments', [$c, 'addAttachments'])->whereNumber('quotation')->middleware(['permission:sq.create', 'throttle:30,1'])->name('api.sales-quotations.attachments.store');
         Route::get('/{quotation}/attachments/{attachment}', [$c, 'attachment'])->whereNumber(['quotation', 'attachment'])->middleware('permission:sq.view')->name('api.sales-quotations.attachments.show');
         Route::delete('/{quotation}/attachments/{attachment}', [$c, 'deleteAttachment'])->whereNumber(['quotation', 'attachment'])->middleware('permission:sq.create')->name('api.sales-quotations.attachments.destroy');

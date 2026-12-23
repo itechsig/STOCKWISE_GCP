@@ -1,220 +1,196 @@
 # STOCKWISE — Status Flow (state machines)
 
-> Semua transisi diberlakukan di **service layer** (bukan kolom bebas). Setiap transisi menulis
-> `audit_logs` + memicu `notifications` yang relevan. Aksi yang menggerakkan stok berjalan dalam
-> satu DB transaction (lihat [calculation-engine.md §6](calculation-engine.md)).
+> Diperbarui 2026-12-21 dari kode yang berjalan (model + service). Status di sini = nilai kolom `status` di database.
+> Semua transisi diberlakukan di **service layer**, bukan dari client. Aksi yang menggerakkan stok berjalan dalam
+> satu DB transaction lewat `StockLedgerService` (lihat [calculation-engine.md §6](calculation-engine.md)).
+> Approval umum: **Manager → Direktur**; Direktur boleh menyetujui saat masih menunggu Manager (langkah Manager
+> dicatat otomatis). Gambar alur: [`../README.md`](../README.md#alur-sistem).
+
+Desain awal (Material Request 12 status, RFQ, Receiving `CHECKING`) sudah diganti; lihat riwayat git file ini.
 
 ---
 
-## 1. Material Request (brief §G — 12 status)
+## 1. Item Request (Request Barang) — `ItemRequestService`, `ItemRequestApprovalService`, `ItemRequestFulfillmentService`
+
+Sumber: karyawan, link form publik, **Sales Order** (otomatis saat SO `CONFIRMED`), **MO / Disassembly** (bahan).
 
 ```
-DRAFT ──submit──▶ SUBMITTED ──admin ambil──▶ UNDER_REVIEW
-                                   │
-      per baris, saat review + cek fisik:
-      ├─ semua baris stok cukup & fisik cocok ──▶ READY ──reserve──▶ RESERVED
-      ├─ sebagian cukup                        ──▶ PARTIAL
-      └─ ada baris stok kurang                 ──▶ NEED_PURCHASE  (buat PPB utk kekurangan)
+MENUNGGU ──admin gudang verifikasi (process)──▶ APPROVAL_MANAGER ──▶ APPROVAL_DIREKTUR ──▶ (pemenuhan)
+   │  DIPROSES = sedang diverifikasi
+   └─ approver: kembalikan ──▶ PERLU_PERBAIKAN ──▶ (verifikasi ulang)   ·  tolak ──▶ DITOLAK
 
-RESERVED / PARTIAL ──buat NPBG──▶ PREPARING ──barang disiapkan──▶ READY_TO_PICKUP
-READY_TO_PICKUP ──pickup + ttd──▶ PICKED_UP ──semua baris keluar──▶ COMPLETED
-
-* dari state mana pun sebelum PICKED_UP: ──cancel──▶ CANCELLED  (reservation di-release)
-* NEED_PURCHASE: setelah PO diterima & stok masuk → baris kembali dinilai → RESERVED/PARTIAL, lanjut normal
-* PARTIAL: barang ready dikeluarkan dulu (NPBG #1), sisanya menunggu PO (NPBG #2) — request tetap
-  PARTIAL sampai semua baris COMPLETED
+pemenuhan (recompute dari baris & NPBG):
+   DISIAPKAN          ada NPBG yang sedang disiapkan
+   SIAP_DISERAHKAN    NPBG siap diserahkan
+   DIPENUHI_SEBAGIAN  sebagian sudah diserahkan
+   MENUNGGU_PENGADAAN sisa menunggu PR / PO
+   MENUNGGU_BARANG    PO sudah ada, menunggu RI
+   SELESAI            tidak ada sisa (diserahkan semua atau ditutup dengan alasan)
+DIBATALKAN            sebelum ada yang diserahkan
 ```
 
-| Transisi | Aktor | Prasyarat | Efek |
-|---|---|---|---|
-| DRAFT→SUBMITTED | Karyawan (pemilik) | ≥1 baris, qty>0 | snapshot stok per baris, notif Admin Gudang |
-| SUBMITTED→UNDER_REVIEW | Admin/Anak Gudang | — | assign reviewer |
-| review baris | Admin/Anak Gudang | tiap baris: set `warehouse_id`, `physical_check_status`, `qty_approved` | hitung projected & below_safety |
-| →RESERVED | Admin Gudang | semua baris READY | `RESERVATION` movement per baris, `stock_reservations.ACTIVE` |
-| →NEED_PURCHASE | Admin Gudang | ≥1 baris kurang | buat/again PPB (`source_request_id`), notif Purchasing |
-| →PREPARING | Admin Gudang | NPBG dibuat | status NPBG=PREPARING |
-| →READY_TO_PICKUP | Lapangan Gudang | barang fisik disiapkan | notif Karyawan |
-| →PICKED_UP | Lapangan Gudang | verifikasi requester+barang+qty, ttd | `STOCK_OUT` (actual−, reserved−), reservation→CONSUMED |
-| →COMPLETED | sistem | semua NPBG PICKED_UP | notif Karyawan |
-| →CANCELLED | Karyawan (bila DRAFT/SUBMITTED) / Admin | belum PICKED_UP | `RELEASE_RESERVATION`, alasan wajib |
+- Verifikasi: admin gudang memilih item master + qty usulan. Request dari SO / MO: item tidak boleh ditukar; SO harus
+  masih `CONFIRMED`.
+- Approver boleh mengubah qty disetujui. Qty disetujui = kebutuhan resmi; pemenuhan tidak mengubahnya.
+- Kekurangan stok → Draft PR (`allocate`, `shortage_to_ppb`).
 
-**Physical check (NC-10):** baris tak boleh masuk `RESERVED` bila `physical_check_status =
-VERIFIED_MISMATCH` tanpa penyelesaian — mismatch memicu saran **Stock Opname** untuk item itu.
-
----
-
-## 2. NPBG
+## 2. NPBG / Delivery Order (pemenuhan per tahap) — `ItemRequestFulfillmentService`
 
 ```
-DRAFT ──▶ PREPARING ──▶ READY_TO_PICKUP ──▶ PICKED_UP ──▶ COMPLETED
-   └──────────────── CANCELLED (sebelum PICKED_UP) ────────────┘
-```
-- `DRAFT→PREPARING`: dibuat dari Request `RESERVED/PARTIAL` (atau manual oleh Admin Gudang utk
-  klasifikasi non-request seperti `UMUM` pemakaian harian — **asumsi**, konfirmasi).
-- `→PICKED_UP`: memicu `STOCK_OUT` untuk tiap `npbg_item`; wajib `signature_path` + `picked_up_by`.
-- `→COMPLETED`: otomatis setelah semua item issued; modul tracking terkait (via `classification`)
-  dibuat/di-link pada titik ini.
-- `CANCELLED`: reservation terkait di-release.
-
-**Mapping status Excel lama → baru:** NPBG Excel tak punya status eksplisit → semua baris historis
-diimport sbg `COMPLETED` + `is_historical`.
-
----
-
-## 3. PPB (Permintaan Pembelian Barang)
-
-```
-DRAFT ──submit──▶ SUBMITTED ──▶ REVIEW ──approve──▶ APPROVED
-                                   └──reject──▶ CANCELLED
-APPROVED ──Purchasing ambil──▶ PURCHASING ──buat PO──▶ ORDERED
-ORDERED ──RI sebagian──▶ PARTIAL_RECEIVED ──RI penuh──▶ RECEIVED ──▶ COMPLETED
-   * AMEND / CLOSE via ppb_amendments kapan saja sebelum COMPLETED
-   * CLOSE seluruh baris ──▶ CANCELLED
+prepare ──▶ DISIAPKAN ──confirm──▶ SIAP ──handover──▶ DISERAHKAN
 ```
 
-| Status baru | Dari Excel `Status` |
+| Langkah | Efek stok |
 |---|---|
-| SUBMITTED / REVIEW | `Requested` |
-| APPROVED / PURCHASING | `Requested` + di-flag shortage |
-| (line) shortage | `Shortage` |
-| — | `Amend` → ada `ppb_amendments` type AMEND |
-| CANCELLED | `Close`, `Error` |
-| COMPLETED | `Completed` |
+| `prepare` (NPBG #1, #2 lanjutan …) | `RESERVATION` — stok masih di gudang, tidak bebas lagi |
+| `confirm` (qty benar-benar diserahkan) | yang dikurangi: `RELEASE_RESERVATION` |
+| `handover` (foto, tanda tangan penerima) | `RELEASE_RESERVATION` + **`STOCK_OUT`** |
+| `close` sisa baris (alasan wajib) | tidak ada |
 
-- `REVIEW→APPROVED`: snapshot `safety_stock/deficit/priority_*` per baris (brief §M).
-- `ORDERED`: sinkron dgn `purchase_orders.status`.
-- Line `ppb_items.line_status`: `PENDING`/`APPROVED`/`ORDERED`/`PARTIAL_RECEIVED`/`RECEIVED`/`CLOSED`.
+Verifikasi NPBG (alternatif barang, eskalasi ke Bos) — `NpbgVerificationService`:
+`DIAJUKAN → DIPROSES → ALTERNATIF_DITAWARKAN → MENUNGGU_RESPON → (PERLU_VERIFIKASI_BOS) → DISETUJUI / DITOLAK → SELESAI`.
+
+## 3. Purchase Request (PPB) — `PpbDraftService`, `PpbApprovalService`
+
+```
+Draft PR (DRAFT ──submit──▶ DIAJUKAN)  ← restock Safety Stock / kekurangan Item Request
+PPB: MENUNGGU ──Manager (APPROVE_MANAGER)──▶ MENUNGGU_DIREKTUR ──Direktur (APPROVE)──▶ DISETUJUI
+     ├─ RETURN (catatan wajib) ──▶ revisi ──DIAJUKAN_ULANG──▶ Manager lagi
+     └─ REJECT (alasan) ──▶ DITOLAK
+```
+
+Status PPB = log terakhir di `ppb_approvals`. `DISETUJUI` membuat entri PO **`MENUNGGU_PO`** (nomor PO/PPB/…, tanpa
+vendor / harga).
+
+## 4. Purchase Information → Purchase Order — `PoDraftService`, `PurchaseOrderService`
+
+```
+MENUNGGU_PO ──Create PO (createFromPi: vendor + harga pilihan Direktur di PI, 1 PO = 1 supplier)──▶ DRAFT
+DRAFT ──Direktur approve──▶ APPROVED ──kirim──▶ SENT ──bukti beli diunggah──▶ DIBELI
+APPROVED/SENT/DIBELI ──RI sebagian──▶ PARTIAL_RECEIVED ──RI penuh──▶ RECEIVED
+DRAFT ──reject──▶ (kembali DRAFT dengan catatan)   ·  sebelum ada RI ──cancel (alasan)──▶ CANCELLED
+```
+
+- Item tanpa pilihan vendor di PI dibuatkan PI dulu. Alur lama Penawaran Harga (`quote_stage` PENAWARAN →
+  MENUNGGU_DIREKTUR → DIPILIH) hanya untuk baris yang sudah terlanjur di sana.
+- Baris PO: `line_status` `PARTIAL_RECEIVED` / `RECEIVED` dari `qty_received`.
+
+## 5. Receipt (RI) — `RiController`, `RiCorrectionService`, `PurchaseReturnService`
+
+- **RI langsung final**: dibuat = stok masuk (`RECEIVING`) ke gudang yang dipilih, SN dicatat, `qty_received` PO
+  naik. Tidak ada approval. Sumber lain: hasil / sisa MO, Disassembly, pengganti retur, barang bekas.
+- **Koreksi / batal RI**: `PENDING` (gudang, alasan) ──orang lain dengan `ri.correct_approve`──▶ `APPROVED`
+  (`RI_CORRECTION_IN` / `_OUT`, PO dan SN ikut) · `REJECTED` · `CANCELLED` (ditarik pengaju).
+- **Retur pembelian**: `DIBUAT ──▶ DIKIRIM` (stok keluar, SN ikut) `──▶ SELESAI` (GANTI_BARANG lewat
+  *Receive replacement* / POTONG_TAGIHAN) · `DIBATALKAN` sebelum dikirim.
+
+`ReceivingService` (`DRAFT → CHECKING → CONFIRMED`) adalah desain awal; sekarang hanya dipakai Pengembalian Bekas.
+
+## 6. Sales Quotation — `SalesQuotationService`
+
+```
+DRAFT / REVISION ──submit──▶ WAITING ──Direktur──┬─ APPROVED (dibekukan, email + WA ke customer)
+                                                 ├─ REJECTED
+                                                 └─ REVISION (kembali ke Sales)
+APPROVED ──customer terima──▶ CONFIRMED (CLOSED di layar; harga masuk Sales Information)
+revisi = versi baru (revision + 1); versi lama SUPERSEDED saat versi baru disetujui  ·  CANCELLED
+```
+
+Tidak menggerakkan stok.
+
+## 7. Sales Order — `SalesOrderService`
+
+```
+DRAFT ──▶ WAITING (Manager → Direktur) ──▶ CONFIRMED ──semua terkirim / ditutup dengan alasan──▶ DONE
+CANCELLED sebelum ada yang diserahkan
+```
+
+Harga diambil dari Sales Information. `CONFIRMED` membuat Item Request (customer + tipe "Penjualan"); stok keluar di
+serah terima Delivery Order. SO sendiri tidak menggerakkan stok.
+
+## 8. Manufacturing Order & Disassembly — `Mrp\ProductionService`, `Disassembly\DisassemblyService`
+
+```
+DRAFT ──▶ WAITING (Manager → Direktur) ──▶ CONFIRMED ──▶ IN_PROGRESS ──▶ TO_CLOSE ──validasi──▶ DONE
+CANCELLED sebelum DONE
+```
+
+- `CONFIRMED`: bahan diminta lewat Item Request (stok keluar di serah terima DO).
+- `IN_PROGRESS`: konsumsi / hasil / scrap dicatat, stok tidak bergerak.
+- `DONE`: bahan benar-benar diserahkan gudang dan hasil + sisa material masuk lewat RI sumber MO.
+- Disassembly: status sama; komponen hasil bongkar masuk lewat RI.
+
+## 9. Stock Opname — `StockOpname\OpnameWorkflowService`
+
+```
+DRAFT ──▶ CONFIRMED ──▶ COUNTING ──▶ REVIEW ──▶ WAITING_APPROVAL ──approve (posting)──▶ POSTED ──▶ DONE
+REVIEW ──▶ RECOUNT ──▶ REVIEW   ·  WAITING_APPROVAL ──reject──▶ REVIEW   ·  sebelum POSTED ──▶ CANCELLED
+```
+
+Qty buku dibekukan saat mulai hitung; selisih (hitung − beku) diposting `STOCK_ADJUSTMENT`. Barang ber-SN yang turun:
+pilih SN yang hilang.
+
+## 10. Stock Adjustment — `StockAdjustmentService`
+
+```
+DRAFT ──▶ SUBMITTED ──approve──▶ APPROVED ──post──▶ POSTED
+SUBMITTED ──reject (alasan)──▶ REJECTED ──▶ DRAFT   ·  APPROVED ──reopen──▶ DRAFT   ·  belum posting ──▶ CANCELLED
+```
+
+Pembuat, approver dan yang memposting tidak boleh orang yang sama. `POSTED` final; koreksi lewat dokumen reversal.
+
+## 11. Stock Transfer — `StockTransferService`
+
+`POSTED` (langsung, tanpa approval: `TRANSFER_OUT` + `TRANSFER_IN`) ──cancel + alasan──▶ `REVERSED`.
+Hanya stok bebas; ditolak bila item sedang dihitung opname di salah satu gudang.
+
+## 12. Modul tracking (desain awal, belum diperiksa ulang terhadap kode)
+
+- **Lend**: `ON_LOAN → PARTIAL_RETURN → RETURNED`, `OVERDUE` bila lewat `due_date`.
+- **Borrow**: `BORROWED → PARTIAL → RETURNED`.
+- **STPP**: `ACTIVE ⇄ PASSIVE` (RI penarikan / NPBG baru).
+- **Ban luar**: `PENDING_RI → CLEAR` (`is_opening` langsung `CLEAR`).
+- **Maintenance**: order `OPEN → ON_GOING → COMPLETED`, sub `ON_GOING → COMPLETED`.
+- **Pengembalian bekas**: `PENDING → CLEAR` saat RI bekas `CONFIRMED`.
 
 ---
 
-## 4. RFQ
+## Ringkasan event → stock movement
 
-```
-DRAFT ──▶ SENT (ke ≥1 vendor) ──▶ QUOTED (quote masuk) ──pilih vendor──▶ CLOSED ──▶ (buat PO)
-   └──▶ CANCELLED
-```
-RFQ opsional — Purchasing boleh langsung `PPB APPROVED → PO` bila vendor sudah pasti.
-
----
-
-## 5. Purchase Order
-
-```
-DRAFT ──approve──▶ APPROVED ──kirim ke vendor──▶ SENT
-SENT ──RI sebagian──▶ PARTIAL_RECEIVED ──RI penuh──▶ RECEIVED ──▶ CLOSED
-   └────────────── CANCELLED (sebelum ada RI) ──────────────┘
-```
-- `APPROVED` butuh permission `po.approve` (Purchasing/BOS sesuai limit nilai — Settings).
-- `qty_received` per `purchase_order_items` di-update dari `receiving_items` yang `CONFIRMED`.
-- PO `RECEIVED` → PPB terkait dievaluasi ulang → `RECEIVED/COMPLETED`.
-
----
-
-## 6. Receiving (RI)
-
-```
-DRAFT ──▶ CHECKING (cek qty & kondisi per baris) ──▶ CONFIRMED ──▶ (stock in)
-                                    ├──sebagian diterima──▶ PARTIAL ──lanjut RI lain
-                                    └──semua ditolak──▶ REJECTED
-   └────────── CANCELLED (sebelum CONFIRMED) ──────────┘
-```
-- **Stok TIDAK bertambah sebelum `CONFIRMED`** (ATURAN MUTLAK 8).
-- `CONFIRMED`: untuk tiap `receiving_item` dengan `into_stock=true` → movement
-  `RECEIVING` (source PURCHASE) / `RETURN` (source retur) / `STOCK_IN` (manufaktur), `qty_accepted`.
-- `source_type` menentukan modul mana yang di-update (mis. `STPP_RETURN` → set
-  `stpp_transactions.status = PASSIVE`, `return_ri_id`).
-- Excel RI historis → import sbg `CONFIRMED` + `is_historical` (tidak menggerakkan stok live).
-
----
-
-## 7. Stock Opname (brief §I, §J, §AP)
-
-```
-DRAFT ──▶ SCHEDULED ──mulai──▶ IN_PROGRESS ──(input fisik semua baris)──▶ SUBMITTED
-SUBMITTED ──▶ PENDING_REVIEW
-PENDING_REVIEW ──Admin Gudang──┬─ APPROVED ──▶ (buat stock_adjustment + STOCK_ADJUSTMENT movement) ──▶ COMPLETED
-                               ├─ REJECTED (alasan wajib) ──▶ COMPLETED (tanpa adjustment)
-                               └─ RECOUNT_REQUIRED ──▶ IN_PROGRESS (hitung ulang baris tertentu)
-```
-
-Aturan submit (brief §I, ATURAN MUTLAK 10):
-- `physical_qty` wajib terisi semua baris sebelum `SUBMITTED`.
-- `physical_qty ≠ system_qty` ⟹ `note` **wajib**; bila kosong → submit ditolak (TC-SO-002).
-- `physical_qty = system_qty` ⟹ `note` opsional (TC-SO-001).
-
-Approve (TC-SO-004):
-- Per `stock_opname_item` `review_status=APPROVED` & `difference≠0`:
-  buat `stock_adjustments` (`qty_before=inventory.actual`, `qty_after=physical_qty`), movement
-  `STOCK_ADJUSTMENT`, update `inventory.actual_qty = physical_qty`, `last_counted_at=now`.
-- Anak Gudang **tidak boleh** mengubah `actual` langsung (brief §I).
-
----
-
-## 8. Modul tracking
-
-### Lend
-```
-ON_LOAN ──(RI kembali penuh)──▶ RETURNED
-ON_LOAN ──(RI sebagian)──▶ PARTIAL_RETURN ──▶ RETURNED
-ON_LOAN ──(due_date lewat, job)──▶ OVERDUE ──(RI)──▶ RETURNED
-```
-`due_date = out_date + est_days`. `RETURNED` butuh `return_ri_id` (source `LEND_RETURN`).
-Mapping Excel: `SEDANG DIPINJAM`→ON_LOAN, `KEMBALI`→RETURNED, `DEADLINE`→OVERDUE, `#REF!`→ON_LOAN+review.
-
-### Borrow
-```
-BORROWED ──(NPBG pengembalian)──▶ RETURNED   |   ──sebagian──▶ PARTIAL
-```
-Mapping: `SEDANG DIPINJAM`→BORROWED, `LUNAS`→RETURNED.
-
-### STPP
-```
-ACTIVE ──(RI penarikan / rusak)──▶ PASSIVE
-PASSIVE ──(diserahkan lagi, NPBG baru)──▶ ACTIVE   (baris STPP baru, serial sama)
-```
-`ACTIVE` butuh `out_npbg_id`. `PASSIVE` butuh `return_ri_id` atau alasan.
-
-### Tyre Change
-```
-PENDING_RI ──(RI ban lama masuk)──▶ CLEAR
-* is_opening=true → langsung CLEAR (pendataan awal, tanpa RI)
-```
-
-### Maintenance Order (+ subs)
-```
-order:  OPEN ──(ada sub ON_GOING)──▶ ON_GOING ──(semua sub COMPLETED)──▶ COMPLETED
-sub:    ON_GOING ──(finish_date diisi + result_note)──▶ COMPLETED
-```
-Mapping Excel `Status Hasil Pengerjaan`: `ON-GOING`→ON_GOING, `COMPLETED`→COMPLETED.
-
-### Manufacturing Order (+ subs)
-```
-order:  REQUESTED ──▶ ON_GOING ──(semua sub COMPLETED & RI hasil CONFIRMED)──▶ COMPLETED
-sub:    ON_GOING ──▶ COMPLETED
-```
-`kind=ASSEMBLY` → hasil `serial_units` kind=MANUFACTURED, RI source `MANUFACTURING_OUTPUT` → `STOCK_IN`.
-`kind=JASA` → `vendor_id` wajib.
-
-### Used Return (Pengembalian Bekas)
-```
-PENDING ──(RI bekas CONFIRMED)──▶ CLEAR
-```
-Per `used_return_item`: `into_stock=true & condition∈(REUSABLE,USED)` → movement `RETURN` saat RI CONFIRMED;
-`condition∈(SCRAP,DAMAGED)` → tidak masuk stok (dibuang / masuk kategori Post-Use Items sesuai bisnis).
-`qty` negatif (shortage) → tidak menggerakkan stok, hanya catatan.
-
----
-
-## 9. Ringkasan event → stock movement
-
-| Transisi | Movement |
+| Kejadian | Movement |
 |---|---|
-| Request → RESERVED | `RESERVATION` |
-| Request/NPBG → CANCELLED | `RELEASE_RESERVATION` |
-| NPBG → PICKED_UP | `STOCK_OUT` |
-| RI (PURCHASE) → CONFIRMED | `RECEIVING` |
-| RI (retur pinjam/STPP/bekas) → CONFIRMED | `RETURN` |
-| RI (MANUFACTURING_OUTPUT) → CONFIRMED | `STOCK_IN` |
-| Opname → APPROVED (Δ≠0) | `STOCK_ADJUSTMENT` |
-| Transfer antar-gudang | `TRANSFER_OUT` + `TRANSFER_IN` |
-| Migrasi / go-live | `OPENING_BALANCE` |
+| NPBG disiapkan | `RESERVATION` |
+| NPBG dikurangi / dibatalkan | `RELEASE_RESERVATION` |
+| NPBG diserahkan | `STOCK_OUT` |
+| RI dibuat (PO, MO, Disassembly, pengganti retur) | `RECEIVING` |
+| Koreksi RI disetujui | `RI_CORRECTION_IN` / `RI_CORRECTION_OUT` |
+| Retur ke vendor dikirim | `RETURN_OUT` |
+| Opname / Adjustment diposting | `STOCK_ADJUSTMENT` |
+| Stock Transfer | `TRANSFER_OUT` + `TRANSFER_IN` |
+| Go-live | `OPENING_BALANCE` |
+
+Rekomendasi flow akuntansi: [`accounting-flow.html`](accounting-flow.html) (artifact *Flow accounting STOCKWISE*).
+
+## 13. Accounting tahap 1 — `Accounting\InventoryValuation`, `StockJournal`, `JournalService` (migrasi `2026_12_22_100000_accounting_foundation`)
+
+- Sebelum Keuangan menekan **Start valuation**, ledger tetap hanya mencatat qty. Setelahnya setiap movement yang
+  mengubah qty aktual mendapat `unit_cost` dan `value` (rata-rata bergerak per item, `item_costs`) dan satu jurnal `STOCK`.
+- Saldo awal: harga PO terakhir → harga Purchase Information → ketik sendiri; satu jurnal `OPENING`
+  (Persediaan / Ekuitas saldo awal). Barang tanpa harga bernilai 0, diperbaiki lewat **Revalue** (jurnal `REVALUE`).
+- Akun: per kategori barang (persediaan, beban pemakaian, HPP; kosong = induknya) lalu akun otomatis per peran.
+
+| Movement | Debit | Kredit |
+|---|---|---|
+| RI sumber PO | Persediaan | Hutang belum ditagih |
+| RI sumber MO | Persediaan | Barang dalam proses |
+| RI manual | Persediaan | Penerimaan lain |
+| DO untuk SO / tipe Penjualan | HPP | Persediaan |
+| DO untuk MO / Disassembly | Barang dalam proses | Persediaan |
+| DO lainnya | Beban pemakaian (dimensi divisi · pelanggan) | Persediaan |
+| Retur dikirim | Klaim retur ke vendor | Persediaan |
+| Opname / Adjustment ± | Persediaan / Beban selisih | Pendapatan selisih / Persediaan |
+| Koreksi RI ± | seperti RI asal, @ harga RI | |
+| Stock Transfer | — (nilai item tetap) | |
+
+Jurnal tidak pernah diedit. Jurnal umum (`MANUAL`) bisa dibalik (`REVERSAL`); jurnal dari stok dibalik oleh
+dokumennya sendiri. Gagal menilai tidak pernah menghentikan gudang (savepoint, dilaporkan ke log).

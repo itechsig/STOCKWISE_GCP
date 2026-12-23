@@ -233,7 +233,7 @@ class PrintTemplateTest extends TestCase
 
     public function test_money_is_gone_for_who_sees_no_prices_even_through_a_formula(): void
     {
-        $this->assertSame('1.250.000', \App\Support\Printing\TemplateRenderer::format(1250000, 'money'));
+        $this->assertSame('1.250.000,00', \App\Support\Printing\TemplateRenderer::format(1250000, 'money'));
         $this->assertSame('1.250.000,50', \App\Support\Printing\TemplateRenderer::format(1250000.5, 'money'));
         $gudang = $this->user('admin_gudang');
         $scope = \App\Http\Controllers\Api\PrintTemplateController::scope($gudang, 'RI', ['header' => ['number' => 'RI/1', 'total' => 500000], 'lines' => [['no' => 1, 'price' => 1000, 'amount' => 5000, 'qty' => 5]]]);

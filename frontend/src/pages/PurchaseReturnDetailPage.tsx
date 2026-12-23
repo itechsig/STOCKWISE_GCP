@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Camera, CheckCircle2, Loader2, PackageCheck, Truck, X } from 'lucide-react'
@@ -25,7 +26,6 @@ import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-')
 const fmtQty = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 })
-const fmtRp = (n: number) => `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
 
 function steps(r: PurchaseReturnDetail): TimelineStep[] {
   const cancelled = r.status === 'DIBATALKAN'
@@ -143,7 +143,6 @@ export function PurchaseReturnDetailPage() {
     <DocPage
       chatter={<Chatter type="purchase_return" id={Number(id)} />}
       back={{ to: '/purchase-returns', label: 'Return' }}
-      kind="Return"
       number={r.number}
       status={<ReturnStatusBadge status={r.status} />}
       subtitle={[r.vendor ?? '-', fmtDate(r.tgl_retur)].join(' · ')}
@@ -154,11 +153,8 @@ export function PurchaseReturnDetailPage() {
       aside={<>
         <DocSection title="Information">
           <MetaList items={[
-            { label: 'Vendor', value: r.vendor },
-            { label: 'Return date', value: fmtDate(r.tgl_retur) },
             { label: 'From Receipt', value: r.ri_id ? <Link to={`/ri/${r.ri_id}`} className=" text-primary hover:underline">{r.no_ri}</Link> : <span className="">{r.no_ri}</span> },
             { label: 'PO No', value: r.no_po ? <span className="">{r.no_po}</span> : null },
-            { label: 'Total', value: total > 0 ? <span className="font-semibold tabular-nums">{fmtRp(total)}</span> : null },
           ]} />
         </DocSection>
         <DocSection title="Status">
@@ -181,7 +177,7 @@ export function PurchaseReturnDetailPage() {
       </DocSection>
 
       <DocSection title="Item" count={r.lines.length} flush
-        actions={total > 0 ? <span>Total <b className="tabular-nums">{fmtRp(total)}</b></span> : undefined}>
+        actions={total > 0 ? <span>Total <b className="tabular-nums">{rupiah(total)}</b></span> : undefined}>
         <ul className="divide-y">
           {r.lines.map((l) => (
             <li key={l.id} className="flex items-start justify-between gap-3 px-4 py-3">
@@ -193,7 +189,7 @@ export function PurchaseReturnDetailPage() {
               </div>
               <div className="shrink-0 text-right">
                 <div className="tabular-nums">{fmtQty(l.qty)} <span className="text-muted-foreground">{l.satuan ?? ''}</span></div>
-                {!!l.harga_satuan && <div className="text-xs tabular-nums text-muted-foreground">{fmtRp(l.qty * l.harga_satuan)}</div>}
+                {!!l.harga_satuan && <div className="text-xs tabular-nums text-muted-foreground">{rupiah(l.qty * l.harga_satuan)}</div>}
               </div>
             </li>
           ))}

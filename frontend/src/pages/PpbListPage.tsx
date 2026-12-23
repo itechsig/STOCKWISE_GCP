@@ -12,7 +12,6 @@ import { PageHeader } from '@/components/PageHeader'
 import { ColumnMenu, useHiddenColumns, visibleColumns } from '@/components/ColumnVisibility'
 import { DataTable, type Column } from '@/components/DataTable'
 import { DocCell, DocText } from '@/components/DocLink'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -40,7 +39,6 @@ const columns: Column<Ppb>[] = [
           <Link to={`/ppb/${r.id}`} onClick={(e) => e.stopPropagation()} className="text-[13px] font-medium text-primary hover:underline">
             {r.no_ppb ?? '—'}
           </Link>
-          {r.is_manual && <Badge variant="neutral">Manual</Badge>}
         </span>
       </DocCell>
     ),
@@ -153,7 +151,6 @@ export function PpbListPage() {
       <PageHeader title="Purchase Request" icon={<FileStack className="size-5" />}
         actions={hasPermission('ppb.create') && <Button size="sm" onClick={() => setFormOpen(true)}><Plus className="size-4" /> Add Purchase Request</Button>} />
       <FilterBar className="grid gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end" end={<>
-        {data && <span className="text-xs text-muted-foreground">{data.meta.total.toLocaleString('id-ID')} Purchase Request</span>}
         <ExportBar dataset="ppb" filters={activeFilters} filenameBase="ppb" viewPermission="report.ppb" columns={visibleKeys} />
         <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={ALWAYS_VISIBLE} />
       </>}>

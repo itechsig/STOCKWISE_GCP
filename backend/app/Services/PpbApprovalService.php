@@ -13,13 +13,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * PPB approval before PO. One click: APPROVE puts the PPB straight into the PO
- * table as a "Menunggu PO" entry (number PO/PPB/.., no vendor / price yet);
- * REJECT (with a reason) keeps it out — and takes that entry away again. The
- * real PO is still made in Accurate: once it is synced, the "Menunggu PO"
- * lines it covers go by themselves (no PO twice). When Accurate makes a PO for
- * a PPB nobody approved, the sync logs PO_TANPA_APPROVAL and tells the
- * approvers (scan()).
+ * PPB approval before PO. APPROVE puts the PPB straight into the PO table as a
+ * "Menunggu PO" entry (number PO/PPB/.., no vendor / price yet); REJECT (with a
+ * reason) keeps it out — and takes that entry away again. The entry is then
+ * turned into a real STOCKWISE PO through the Purchase Information (PoDraftService).
+ * scan() runs after a PPB is made: it logs DIAJUKAN and tells the approvers.
+ *
+ * Accurate leftovers (the Accurate sync was removed 2026-12-14, its data is an
+ * archive): the PO_TANPA_APPROVAL check in scan() and clearOrderedEntries() only
+ * still act on old Accurate PPB / PO rows; nothing new reaches them.
  *
  * Status of a PPB = its latest APPROVE / REJECT log row; none = MENUNGGU.
  * Only PPBs dated from GO_LIVE need approval — older ones were bought before
@@ -38,7 +40,7 @@ class PpbApprovalService
 
     public const TABLE = 'ppb_approvals';
 
-    /** status of a PO table entry made by an approval, still waiting for Accurate's real PO */
+    /** status of a PO table entry made by an approval, still waiting for its real PO (vendor + price via the PI) */
     public const WAITING = 'MENUNGGU_PO';
 
     /** the log actions that decide a PPB's status (the latest one wins) */

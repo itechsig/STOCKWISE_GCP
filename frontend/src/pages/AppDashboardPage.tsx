@@ -24,12 +24,12 @@ const APPS = { inventory: 'inventory', purchase: 'purchase', manufacturing: 'man
 type Page = { to: string; label: string }
 
 /**
- * The card's bar chart: one bar named after the feature with what waits in it, and its late / urgent part beside it.
+ * The card's bar chart: one bar with what waits in it, and its late / urgent part beside it.
  * A bar opens the feature's data.
  */
 function CardBars({ page, todo, stats }: { page: Page; todo: number; stats?: CardStats }) {
   const bars = [
-    { key: 'all', label: page.label, n: todo, tone: 'bg-primary' },
+    { key: 'all', label: 'All', n: todo, tone: 'bg-primary' },
     { key: 'late', label: 'Late', n: stats?.late ?? 0, tone: 'bg-red-400' },
     { key: 'urgent', label: 'Urgent', n: stats?.urgent ?? 0, tone: 'bg-amber-400' },
   ].filter((b) => b.key === 'all' || b.n > 0)
@@ -54,7 +54,7 @@ function CardBars({ page, todo, stats }: { page: Page; todo: number; stats?: Car
 /** the overview board the cards sit on: which app, and the element sticky notes float over */
 const Board = createContext<{ appKey: string; ref: RefObject<HTMLElement | null> } | null>(null)
 
-/** One card: the feature's name, one button to what waits to be processed (or to open it) and, for an operation, its late / urgent counts and the bars by date. */
+/** One card: the feature's name (opens it), a button to what waits to be processed and, when some of it is late or urgent, the bars of that. */
 type Figure = { label: string; value: number; tone: 'warn' | 'bad' | 'ok' | null }
 
 /** The figures of every feature card (GET /api/dashboard/feature-stats), keyed by the feature's menu path. */
@@ -90,20 +90,13 @@ function Card({ page, todo, stats, figures }: { page: Page; todo?: number; stats
         <Link to={page.to} className="min-w-0 truncate text-[15px] font-semibold text-slate-800 hover:text-primary dark:text-slate-100">{page.label}</Link>
         {board && <CardNoteButton anchor={cardAnchor(board.appKey, page.to)} label={page.label} boardRef={board.ref} />}
       </div>
-      <div className="flex items-start justify-between gap-3">
-        <Link to={page.to} className={cn('inline-flex h-8 w-fit shrink-0 items-center rounded px-3 text-[13px] font-medium transition-colors',
-          todo ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800')}>
-          {todo ? `${todo > 99 ? '99+' : todo} To Process` : 'Open'}
+      {!!todo && <div>
+        <Link to={page.to} className="inline-flex h-8 w-fit shrink-0 items-center rounded bg-primary px-3 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+          {todo! > 99 ? '99+' : todo} To Process
         </Link>
-        {stats && (stats.late > 0 || stats.urgent > 0) && (
-          <div className="flex flex-col items-end gap-0.5 text-[13px]">
-            {stats.late > 0 && <Link to={page.to} className="text-red-600 hover:underline dark:text-red-400">{stats.late} Late</Link>}
-            {stats.urgent > 0 && <Link to={page.to} className="text-amber-700 hover:underline dark:text-amber-400">{stats.urgent} Urgent</Link>}
-          </div>
-        )}
-      </div>
+      </div>}
       {figures && figures.length > 0 && <Figures figures={figures} />}
-      {!!todo && <CardBars page={page} todo={todo} stats={stats} />}
+      {!!todo && !!stats && (stats.late > 0 || stats.urgent > 0) && <CardBars page={page} todo={todo} stats={stats} />}
     </article>
   )
 }
@@ -172,7 +165,7 @@ export type OverviewApp = keyof typeof APPS
  * to be processed and a bar chart of it (named after the feature, its late / urgent part), and sticky notes on them. Shown on the one Dashboard when the app's button
  * is chosen; nothing shows when the user may open nothing of the app.
  */
-export function AppOverview({ appKey }: { appKey: OverviewApp }) {
+export function AppOverview({ appKey, heading = true }: { appKey: OverviewApp; heading?: boolean }) {
   const { hasPermission, hasRole } = useAuth()
   const boardRef = useRef<HTMLDivElement>(null)
   const apps = launcherApps(visibleNav(hasPermission, hasRole('super_admin')), hasPermission).apps
@@ -186,7 +179,7 @@ export function AppOverview({ appKey }: { appKey: OverviewApp }) {
   return (
     <section aria-label={`${app.label} overview`} className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold">Overview · {app.label}</h2>
+        {heading && <h2 className="text-sm font-semibold">{app.label}</h2>}
         <div className="ml-auto print:hidden"><CustomDashboardsMenu appKey={appKey} /></div>
       </div>
       <Board.Provider value={{ appKey, ref: boardRef }}>

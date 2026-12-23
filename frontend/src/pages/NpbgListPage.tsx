@@ -35,7 +35,6 @@ const columns: Column<Npbg>[] = [
         <Link to={`/npbg/${r.id}`} className="text-[13px] text-primary hover:underline">
           {r.no_npbg ?? '—'}
         </Link>
-        {r.is_manual && <Badge variant="neutral">Manual</Badge>}
       </span>
     ),
   },

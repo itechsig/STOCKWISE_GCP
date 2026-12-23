@@ -13,6 +13,8 @@ use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocation;
 use App\Services\MasterDataQualityService;
+use App\Support\CustomerAddress;
+use App\Support\Prices;
 use App\Support\LooseSearch;
 use App\Support\SchemaCache;
 use Illuminate\Http\JsonResponse;
@@ -103,8 +105,15 @@ class MasterDataController extends Controller
         if (SchemaCache::hasColumn('customers', 'tax_no')) {
             array_push($cols, 'address', 'phone', 'email', 'tax_no');
         }
+        if (CustomerAddress::ready()) {
+            array_push($cols, 'contact_person', 'address_active', ...CustomerAddress::COLUMNS);
+            // commercial terms: for who sells or keeps the master, not the warehouse
+            if (Prices::sale($request->user()) || $request->user()?->hasAnyPermission('master.customer.manage')) {
+                $cols[] = 'terms_conditions';
+            }
+        }
 
-        return response()->json(['data' => $query->limit(min(2000, max(1, (int) $request->integer('limit', 100))))->get($cols)]);
+        return response()->json(['address_ready' => CustomerAddress::ready(), 'data' => $query->limit(min(2000, max(1, (int) $request->integer('limit', 100))))->get($cols)]);
     }
 
     public function storeCustomer(Request $request): JsonResponse
@@ -122,6 +131,8 @@ class MasterDataController extends Controller
     {
         $locations = $data['locations'] ?? null;
         unset($data['locations']);
+        // before its migration only the columns of then are saved; the customer's own email is an older one
+        $data = CustomerAddress::fill($data) + array_intersect_key($data, ['email' => 1]);
         abort_if($locations && ! Customer::locationsReady(), 422, 'Lokasi customer belum bisa disimpan: migrasi database belum dijalankan.');
 
         return DB::transaction(function () use ($customer, $data, $locations) {
@@ -132,9 +143,10 @@ class MasterDataController extends Controller
             if ($locations !== null) {
                 $own = $customer->locations()->get()->keyBy('id');
                 $kept = [];
-                foreach ($locations as $l) {
+                foreach ($locations as $i => $l) {
                     $row = $own->get((int) ($l['id'] ?? 0)) ?? $customer->locations()->make();
-                    $row->fill(['name' => trim($l['name']), 'address' => trim($l['address']), 'contact_person' => $l['contact_person'] ?? null, 'phone' => $l['phone'] ?? null])->save();
+                    $place = CustomerAddress::fill(array_diff_key($l, ['id' => 1] + (CustomerAddress::ready() ? [] : ['is_active' => 1])), "locations.{$i}.address");
+                    $row->fill(['name' => trim($l['name']), 'address' => trim($place['address']), 'contact_person' => $l['contact_person'] ?? null, 'phone' => $l['phone'] ?? null] + $place)->save();
                     $kept[] = $row->id;
                 }
                 $customer->locations()->whereNotIn('id', $kept)->delete();
@@ -153,15 +165,23 @@ class MasterDataController extends Controller
             'phone' => ['sometimes', 'nullable', 'string', 'max:40'],
             'email' => ['sometimes', 'nullable', 'email', 'max:150'],
             'tax_no' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'contact_person' => ['sometimes', 'nullable', 'string', 'max:150'],
+            ...CustomerAddress::rules(),
             'is_active' => ['sometimes', 'boolean'],
+            // an address switched off is no longer offered in SQ and SO
+            'address_active' => ['sometimes', 'boolean'],
+            'terms_conditions' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'locations' => ['sometimes', 'array', 'max:200'],
             'locations.*.id' => ['nullable', 'integer'],
             'locations.*.name' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
-            'locations.*.address' => ['required', 'string', 'max:255'],
+            'locations.*.address' => ['nullable', 'required_without:locations.*.street', 'string', 'max:255'],
+            ...CustomerAddress::rules('locations.*.'),
             'locations.*.contact_person' => ['nullable', 'string', 'max:150'],
             'locations.*.phone' => ['nullable', 'string', 'max:40'],
+            'locations.*.email' => ['nullable', 'email', 'max:150'],
+            'locations.*.is_active' => ['sometimes', 'boolean'],
         ], ['name.unique' => 'Nama pelanggan ini sudah ada.', 'locations.*.name.required' => 'Isi nama tiap lokasi.', 'locations.*.name.distinct' => 'Nama lokasi tidak boleh sama dalam satu customer.',
-            'locations.*.address.required' => 'Isi alamat tiap lokasi.']);
+            'locations.*.address.required_without' => 'Isi alamat tiap lokasi.', 'required_with' => 'Negara, provinsi, kota dan jalan diisi semua.']);
     }
 
     public function projects(Request $request): JsonResponse

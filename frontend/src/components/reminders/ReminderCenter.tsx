@@ -45,7 +45,7 @@ function ItemRow({ i }: { i: ReminderItem }) {
 function ReminderRow({ r, filter }: { r: Reminder; filter: Filter }) {
   const [open, setOpen] = useState(false)
   const items = r.items.filter(keepItem(filter))
-  const pressing = [r.overdue > 0 && `${r.overdue} terlambat`, r.urgent > 0 && `${r.urgent} urgent`, r.soon > 0 && `${r.soon} jatuh tempo`].filter(Boolean).join(' · ')
+  const pressing = [r.overdue > 0 && `${r.overdue} late`, r.urgent > 0 && `${r.urgent} urgent`, r.soon > 0 && `${r.soon} due soon`].filter(Boolean).join(' · ')
   return (
     <li>
       <div className="flex items-center gap-2">
@@ -158,7 +158,7 @@ export function useReminderAlerts() {
     const key = `sw.reminder-alert.${user.id}`
     const today = new Date().toISOString().slice(0, 10)
     try { if (localStorage.getItem(key) === today) return; localStorage.setItem(key, today) } catch { /* private mode: show it anyway */ }
-    const parts = [late && `${late} terlambat`, data.meta.soon && `${data.meta.soon} due within 24 hours`, data.meta.urgent && `${data.meta.urgent} urgent`].filter(Boolean).join(', ')
+    const parts = [late && `${late} late`, data.meta.soon && `${data.meta.soon} due within 24 hours`, data.meta.urgent && `${data.meta.urgent} urgent`].filter(Boolean).join(', ')
     toast.warning(<span>You have {parts}. <button type="button" className="font-semibold text-primary underline" onClick={() => navigate('/todo')}>View reminders</button></span>,
       { title: 'Do not miss this', duration: 15_000 })
   }, [user, data, late, navigate])

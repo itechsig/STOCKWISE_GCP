@@ -191,7 +191,6 @@ function NewRequestModal({ open, onClose }: { open: boolean; onClose: () => void
 
   return (
     <Modal page form open={open} onClose={onClose} title="Create Item Request" className="max-w-4xl"
-      description="Write the item name freely. The warehouse admin matches it with stock, then the system prepares a Delivery Order or purchase (Purchase Request)."
       footer={<>
         <span className="mr-auto hidden text-xs text-muted-foreground sm:inline">{filledLines(lines).length} items · * required</span>
         <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
@@ -301,24 +300,12 @@ export function ItemRequestListPage() {
       ),
     },
     {
-      key: 'item',
-      header: 'Item',
-      cell: (r) => (
-        <div className="max-w-xs leading-tight">
-          <div className="truncate">{r.items_preview?.[0] ?? '-'}</div>
-          <div className="text-xs text-muted-foreground">
-            {r.lines_count} {r.lines_count > 1 ? 'items' : 'item'}{r.lines_count > 1 && r.items_preview?.[1] ? ` · ${r.items_preview[1]}` : ''}
-          </div>
-        </div>
-      ),
-    },
-    {
       // per item (not per request): asked (approved) / handed over so far, e.g. 10/5
       key: 'diserahkan',
-      header: 'Asked / Given',
+      header: 'Items (asked / given)',
       cell: (r) => {
         const p = r.progress ?? []
-        if (p.length === 0) return ''
+        if (p.length === 0) return <span className="block max-w-xs truncate">{(r.items_preview ?? []).join(', ') || '-'}</span>
         return (
           <ul className="min-w-[12rem] space-y-1.5">
             {p.slice(0, 3).map((x, i) => (
@@ -327,7 +314,7 @@ export function ItemRequestListPage() {
                 <QtyProgress total={x.qty} done={x.done} className="min-w-16 shrink-0" />
               </li>
             ))}
-            {p.length > 3 && <li className="text-[11px] text-muted-foreground">+{p.length - 3} other items (open detail)</li>}
+            {p.length > 3 && <li className="text-[11px] text-muted-foreground">+{p.length - 3} other items</li>}
           </ul>
         )
       },

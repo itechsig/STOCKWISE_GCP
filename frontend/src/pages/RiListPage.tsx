@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useEffect, useRef, useState } from 'react'
 import { DateRangeFilter } from '@/components/DateRangeFilter'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -22,10 +23,6 @@ import { usePrices } from '@/auth/prices'
 
 function fmtDate(v: string | null | undefined) {
   return v ? new Date(v).toLocaleDateString('en-GB') : '—'
-}
-
-function fmtMoney(v: number | null) {
-  return v != null ? `Rp ${v.toLocaleString('id-ID')}` : '—'
 }
 
 const ALWAYS_VISIBLE = ['no_ri']
@@ -54,7 +51,6 @@ const allColumns: Column<Ri>[] = [
           <Link to={`/ri/${r.id}`} onClick={(e) => e.stopPropagation()} className="text-[13px] font-medium text-primary hover:underline">
             {r.no_ri ?? '—'}
           </Link>
-          {r.is_manual && <Badge variant="neutral">Manual</Badge>}
         </span>
       </DocCell>
     ),
@@ -81,7 +77,7 @@ const allColumns: Column<Ri>[] = [
     ),
   },
   { key: 'qty', header: 'Quantity', className: 'text-right', cell: (r) => <span className="whitespace-nowrap tabular-nums">{r.kuantitas != null ? `${r.kuantitas} ${r.satuan ?? ''}` : '—'}</span> },
-  { key: 'harga', header: 'Unit Price', className: 'text-right', cell: (r) => <span className="whitespace-nowrap tabular-nums">{fmtMoney(r.harga_satuan)}</span> },
+  { key: 'harga', header: 'Unit Price', className: 'text-right', cell: (r) => <span className="whitespace-nowrap tabular-nums">{rupiah(r.harga_satuan, '—')}</span> },
   // Rantai dokumen lengkap PPB -> PO, dikelompokkan sebagai dua sel (bukan
   // empat kolom) di antara data barang dan data pemeriksaan/lokasi.
   { key: 'ppb', header: 'Purchase Request', cell: (r) => <DocCell date={fmtDate(r.tgl_ppb)}><DocText text={r.no_ppb} className="text-[13px]" /></DocCell> },
@@ -179,7 +175,6 @@ export function RiListPage() {
       />
 
       <FilterBar className="grid gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end" end={<>
-        {data && <span className="text-xs text-muted-foreground">{data.meta.total.toLocaleString('id-ID')} Receipt</span>}
         <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={ALWAYS_VISIBLE} />
       </>}>
         <div className="sm:col-span-2 lg:w-80">

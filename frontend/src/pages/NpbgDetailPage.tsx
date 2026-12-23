@@ -114,12 +114,10 @@ export function NpbgDetailPage() {
     <DocPage
       chatter={<Chatter type="delivery_order" id={npbgId} />}
       back={{ to: '/npbg', label: 'Delivery Order List' }}
-      kind="Delivery Order"
       number={npbg.no_npbg ?? '—'}
       status={<>
         {npbg.approval && <Badge variant={NPBG_APPROVAL[npbg.approval.status]?.variant ?? 'neutral'}>{NPBG_APPROVAL[npbg.approval.status]?.short ?? npbg.approval.status}</Badge>}
         {npbg.tipe_npbg && <Badge variant="neutral">{npbg.tipe_npbg}</Badge>}
-        {npbg.is_manual && <Badge variant="neutral">STOCKWISE</Badge>}
       </>}
       subtitle={[fmtDate(npbg.tgl_npbg), npbg.pelanggan, npbg.nama_proyek].filter((x) => x && x !== '—').join(' · ')}
       actions={<>
@@ -127,19 +125,17 @@ export function NpbgDetailPage() {
           <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="size-4" /> Edit</Button>
         )}
         <PrintDocButton url={`/api/npbg/${npbg.id}/print`} docType="npbg" />
-        <TemplatePrintButton docType="DO" id={npbg.id} />
+        <TemplatePrintButton docType="DO" label="Design" id={npbg.id} />
       </>}
       aside={<>
         <DocSection title="Information">
           <MetaList items={[
-            { label: 'Delivery Order Date', value: fmtDate(npbg.tgl_npbg) },
-            { label: 'Shipdate', value: fmtDate(npbg.shipdate) },
-            { label: 'Taxdate', value: fmtDate(npbg.taxdate) },
-            { label: 'Delivery Order Type', value: npbg.tipe_npbg },
+            // the date, type, customer and project are in the header
+            { label: 'Ship date', value: fmtDate(npbg.shipdate), hidden: fmtDate(npbg.shipdate) === fmtDate(npbg.tgl_npbg) },
+            { label: 'Tax date', value: fmtDate(npbg.taxdate), hidden: fmtDate(npbg.taxdate) === fmtDate(npbg.tgl_npbg) },
             { label: 'Classification', value: npbg.klasifikasi },
             { label: 'Division', value: npbg.divisi },
-            { label: 'Customer', value: npbg.pelanggan },
-            { label: 'Project name', value: npbg.nama_proyek },
+            { label: 'Requester', value: npbg.peminta },
             { label: 'Issued by', value: npbg.dikeluarkan_oleh },
           ]} />
         </DocSection>
@@ -164,11 +160,10 @@ export function NpbgDetailPage() {
         </div>
         <div className="mt-4 border-t pt-3">
           <FieldGrid items={[
-            { label: 'Requester', value: npbg.peminta },
             { label: 'Serial No.', value: npbg.no_seri },
             { label: 'Warehouse location / rack', value: lokasiText(npbg) },
             { label: 'Description', value: npbg.deskripsi, wide: true },
-            { label: 'Remarks', value: <span className="whitespace-pre-wrap"><DocText text={npbg.keterangan} /></span>, wide: true },
+            { label: 'Remarks', value: npbg.keterangan ? <span className="whitespace-pre-wrap"><DocText text={npbg.keterangan} /></span> : null, wide: true },
           ]} />
         </div>
         <div className="mt-4 rounded-md border bg-muted/30 px-3 py-2" title="Tick if the used item must be returned to the warehouse (goes into Used Item Return Tracking until its return Receipt is recorded)">

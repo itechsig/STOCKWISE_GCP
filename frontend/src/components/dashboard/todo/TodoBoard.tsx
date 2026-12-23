@@ -217,8 +217,6 @@ export function TodoBoard({ modules }: { modules?: ReminderModule[] | null } = {
   return (
     <section className="space-y-2 print:hidden" aria-label="My To-Do">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold">My To-Do</h2>
-        <span className="text-xs tabular-nums text-muted-foreground">{(modules ? reminders.filter((r) => r.modules.some((m) => modules.includes(m))).reduce((n, r) => n + r.count, 0) : rem?.meta?.total ?? 0).toLocaleString('id-ID')} waiting{!modules && ` · ${openNotes} notes`}</span>
         {(save.isPending || remLoading) && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Saving" />}
         <div className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setEditing('new')}><Plus className="size-4" /> Note</Button>
@@ -248,13 +246,6 @@ export function TodoBoard({ modules }: { modules?: ReminderModule[] | null } = {
                 <BoardCard key={c.id} cfg={c} heading={title(r)} hint={moduleOf(r)} count={r.count} onHide={hide} onResize={resize}
                   tone={r.overdue ? 'danger' : r.urgent ? 'warning' : undefined}
                   footer={r.count > items.length && <Link to={r.to} className="block border-t px-3 py-2 text-center text-xs font-medium text-primary hover:bg-muted/40">View all ({r.count.toLocaleString('id-ID')})</Link>}>
-                  {(r.overdue > 0 || r.urgent > 0 || r.soon > 0) && (
-                    <div className="flex flex-wrap gap-1 px-2 pb-1.5">
-                      {r.overdue > 0 && <Badge variant="danger">{r.overdue} late</Badge>}
-                      {r.urgent > 0 && <Badge variant="warning">{r.urgent} urgent</Badge>}
-                      {r.soon > 0 && <Badge>{r.soon} due soon</Badge>}
-                    </div>
-                  )}
                   <ul className="divide-y">{items.map((i, k) => <ItemLine key={`${i.to}-${k}`} i={i} />)}</ul>
                 </BoardCard>
               )

@@ -1,3 +1,4 @@
+import { rupiah, typed } from '@/lib/money'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRightLeft, BadgeCheck, FileText, Loader2, Lock, Package, Trash2, TriangleAlert, Undo2, X } from 'lucide-react'
@@ -27,7 +28,6 @@ interface Props {
 
 const PickTag = () => <span className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[11px] font-semibold text-white"><BadgeCheck className="size-3" />Director Pick<Lock className="size-3" /></span>
 
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 })
 const fmtQty = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 })
 /** "1.200.000" / "1200,5" / "1200.5" → a number */
 const num = (v: string) => {
@@ -211,7 +211,7 @@ function FromPr({ tabs, head, lineIds, onClose, onDone }: Omit<Props, 'mode'> & 
   })) : []
 
   // in the PO's unit: the PI's (a PCS request sold per KG is ordered in KG, and how much is typed)
-  const qtyOf = (l: PoDraftLine) => qty[l.id] ?? (l.pi!.po_qty == null ? '' : String(l.pi!.po_qty))
+  const qtyOf = (l: PoDraftLine) => qty[l.id] ?? (l.pi!.po_qty == null ? '' : typed(l.pi!.po_qty))
   const sub = (l: PoDraftLine) => (num(qtyOf(l)) || 0) * l.pi!.unit_price
   const total = lines.reduce((t, l) => t + sub(l), 0)
   const drop = (id: number) => setDropped((d) => new Set(d).add(id))

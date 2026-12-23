@@ -323,7 +323,7 @@ export function ItemsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={kind === 'JASA' ? 'Master Data · Services' : kind === 'BARANG' ? 'Master Data · Items' : kind === 'LIQUID' ? 'Master Data · Liquid' : 'Master Data · Items & Services'}
+        title={kind === 'JASA' ? 'Services' : kind === 'BARANG' ? 'Items' : kind === 'LIQUID' ? 'Liquid' : 'Items & Services'}
         subtitle={`${data ? `${data.meta.total.toLocaleString('id-ID')} product` : 'Loading…'} — ${services ? 'services: no unit, no stock' : 'items (with stock) and services, with their categories'}`}
         icon={<Package className="size-5" />}
         actions={

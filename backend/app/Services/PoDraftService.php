@@ -49,6 +49,7 @@ class PoDraftService
         return $n;
     }
 
+    
     /**
      * The Direktur's pick of the Purchase Information (the item's preferred price): item id => vendor id.
      *
@@ -103,7 +104,7 @@ class PoDraftService
                 $offer === null => 'belum ada Purchase Information yang disetujui Direktur. Buat PI dulu.',
                 (int) $offer->vendor_id !== $vendorId => "vendor pilihan Direktur di Purchase Information adalah {$offer->vendor?->name}. Keluarkan barang ini dari PO, lalu pesan lagi dari Orders.",
                 $offer->unit_id && $l['unit_id'] && (int) $offer->unit_id !== (int) $l['unit_id'] => "satuan di Purchase Information adalah {$offer->unit?->code}. Keluarkan barang ini dari PO, lalu pesan lagi dari Orders.",
-                abs((float) $offer->price - (float) $l['price']) > 0.005 => 'harganya harus sama dengan Purchase Information (Rp '.number_format((float) $offer->price, 0, ',', '.').').',
+                abs((float) $offer->price - (float) $l['price']) > 0.005 => 'harganya harus sama dengan Purchase Information (Rp '.number_format((float) $offer->price, 2, ',', '.').').',
                 default => null,
             };
             if ($why) {

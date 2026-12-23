@@ -14,6 +14,7 @@ use App\Services\Inventory\StockLedgerService;
 use App\Services\SalesQuotationService;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -400,37 +401,17 @@ class SalesQuotationTest extends TestCase
         $this->assertCount(2, $order['requests']); // asked again for the revised order
     }
 
-    // ------------------------------------------------------------------ the customer's link
+    // ------------------------------------------------------------------ no customer link
 
-    public function test_the_customer_sees_and_answers_the_quotation_link_but_makes_no_order(): void
+    public function test_a_quotation_has_no_customer_link(): void
     {
-        $draft = $this->postJson('/api/sales-quotations', $this->payload())->json('data');
-        $this->postJson("/api/sales-quotations/{$draft['id']}/link")->assertStatus(422); // not before the approval
-        [$id, $at] = $this->approvedQuotation();
-        $token = basename($this->postJson("{$at}/link")->assertOk()->json('data.link.path'));
+        [, $at] = $this->approvedQuotation();
+        $this->postJson("{$at}/link")->assertNotFound();
+        $q = $this->getJson($at)->assertOk()->json('data');
+        $this->assertArrayNotHasKey('link', $q);
+        $this->assertArrayNotHasKey('link', $q['can']);
         app('auth')->forgetGuards();
-
         $this->getJson('/api/public/quotations/'.str_repeat('a', 48))->assertNotFound();
-        $page = $this->getJson("/api/public/quotations/{$token}")->assertOk()->json('data');
-        $this->assertSame(['OPEN', 111000.0, 3], [$page['state'], (float) $page['total'], count($page['lines'])]);
-        $this->assertArrayNotHasKey('responsible_id', $page);
-        $this->postJson("/api/public/quotations/{$token}/respond", ['response' => 'CHANGES', 'name' => 'Ibu Sinta'])->assertStatus(422); // say what
-        $this->postJson("/api/public/quotations/{$token}/respond", ['response' => 'ACCEPTED', 'name' => 'Ibu Sinta', 'website' => 'spam'])->assertStatus(422);
-        $this->postJson("/api/public/quotations/{$token}/respond", ['response' => 'ACCEPTED', 'name' => 'Ibu Sinta'])->assertOk()->assertJsonPath('data.state', 'ANSWERED');
-        $this->postJson("/api/public/quotations/{$token}/respond", ['response' => 'DECLINED', 'name' => 'x'])->assertStatus(422);
-        $this->assertSame(0, SalesOrder::count()); // the customer never makes the order
-
-        $this->asSales();
-        $q = $this->getJson($at)->json('data');
-        $this->assertSame(['ACCEPTED', 'CLOSED', []], [$q['customer_response']['value'], $q['status'], $q['attachments']]);
-        $this->assertSame('Ibu Sinta (pelanggan)', collect($q['activity'])->firstWhere('action', 'CUSTOMER_ACCEPTED')['user_name']);
-        $this->order($id);
-        app('auth')->forgetGuards();
-        $this->getJson("/api/public/quotations/{$token}")->assertJsonPath('data.state', 'CONFIRMED');
-        $this->asSales();
-        $this->deleteJson("{$at}/link")->assertOk()->assertJsonPath('data.link', null);
-        app('auth')->forgetGuards();
-        $this->getJson("/api/public/quotations/{$token}")->assertNotFound();
     }
 
     // ------------------------------------------------------------------ Sales Information
@@ -493,8 +474,8 @@ class SalesQuotationTest extends TestCase
         $this->assertTrue(DB::table('item_aliases')->where('item_id', $this->book->id)->where('alias_description', 'buku tulis tebal')->exists());
     }
 
-    /** a server that sends emails (kept in memory) and that customers can reach */
-    private function mailServer(): \Illuminate\Mail\Transport\ArrayTransport
+    /** a server that sends emails (kept in memory) */
+    private function mailServer(): ArrayTransport
     {
         config(['mail.mailers.test' => ['transport' => 'array'], 'mail.default' => 'test', 'stockwise.share_url' => 'https://stockwise.example.com']);
 
@@ -511,8 +492,9 @@ class SalesQuotationTest extends TestCase
         $this->assertCount(1, $mails->messages());
         $mail = $mails->messages()[0]->getOriginalMessage();
         $this->assertSame('beli@pelanggan.co.id', $mail->getTo()[0]->getAddress());
-        $token = SalesQuotation::find($id)->link_token;
-        $this->assertStringContainsString("https://stockwise.example.com/quotation/{$token}", $mail->getTextBody());
+        $this->assertStringContainsString('terlampir (PDF)', $mail->getTextBody());
+        $this->assertStringNotContainsString('/quotation/', $mail->getTextBody()); // no customer link
+        $this->assertNull(SalesQuotation::find($id)->link_token);
         $pdf = $mail->getAttachments()[0]->getBody();
         $this->assertStringStartsWith('%PDF-', $pdf);
         $this->assertStringContainsString('Jasa nomor 60', $pdf);
@@ -524,6 +506,7 @@ class SalesQuotationTest extends TestCase
         // WhatsApp: opened by Sales with the message ready
         $url = $this->postJson("{$at}/send", ['channel' => 'whatsapp', 'to' => '0812-3456-7890'])->assertOk()->assertJsonPath('data.sending.whatsapp.status', 'WHATSAPP_OPENED')->json('whatsapp_url');
         $this->assertStringStartsWith('https://wa.me/6281234567890?text=', $url);
+        $this->assertStringNotContainsString('quotation%2F', $url);
         // again, to a corrected address: it is remembered for this customer's next quotation
         $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'bukan-email'])->assertStatus(422);
         $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'baru@pelanggan.co.id'])->assertOk()->assertJsonPath('data.customer_email', 'baru@pelanggan.co.id');
@@ -535,12 +518,10 @@ class SalesQuotationTest extends TestCase
 
     public function test_the_approval_stands_when_the_email_cannot_leave(): void
     {
-        // no email account, or an address only the office opens: nothing is sent, and the page says why
+        // no email account: nothing is sent, and the page says why
         [, $at] = $this->approvedQuotation(['customer_email' => 'beli@pelanggan.co.id']);
         $this->assertNull($this->getJson($at)->json('data.sending.email'));
         $this->assertNotNull($this->getJson($at)->json('data.sending.email_blocked'));
-        $this->mailServer();
-        config(['stockwise.share_url' => 'http://10.10.20.14:8001']);
         $this->postJson("{$at}/send", ['channel' => 'email', 'to' => 'beli@pelanggan.co.id'])->assertStatus(422);
 
         // the mail server does not answer

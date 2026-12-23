@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { ACTIVITY_LABEL, fmtDate, fmtDateTime, fmtQty, useBom, useBomStep, useSaveBom, type BomDetail, type MrpItem } from '@/features/mrp/api'
+import { ACTIVITY_LABEL, fmtDate, fmtQty, useBom, useBomStep, useSaveBom, type BomDetail, type MrpItem } from '@/features/mrp/api'
 import { BomStatusBadge, MrpItemPicker, Warn } from '@/components/mrp/MrpParts'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
@@ -208,21 +208,18 @@ function BomDetailView({ id }: { id: string }) {
   ) : undefined
 
   return (
-    <DocPage back={{ to: '/mrp/boms', label: 'Bills of Materials' }} kind="Bill of Materials" number={b.code}
+    <DocPage back={{ to: '/mrp/boms', label: 'Bills of Materials' }} number={b.code}
       status={<><BomStatusBadge status={b.status} /><span className="text-xs text-muted-foreground">Revision {b.revision}</span></>}
       subtitle={[b.product_code, b.product_name].filter(Boolean).join(' · ')} actions={actions}
       aside={<>
         <DocSection title="Information">
           <MetaList items={[
-            { label: 'Finished product', value: b.product_name },
             { label: 'Makes', value: `${fmtQty(b.output_qty)} ${b.base_unit ?? ''}` },
             { label: 'Effective date', value: fmtDate(b.effective_date) },
             { label: 'Used by MO', value: b.used_by },
-            { label: 'Created', value: `${b.created_by_name ?? '-'} · ${fmtDateTime(b.created_at)}` },
-            { label: 'Activated', value: b.activated_at ? `${b.activated_by_name ?? '-'} · ${fmtDateTime(b.activated_at)}` : null, hidden: !b.activated_at },
           ]} />
         </DocSection>
-        <DocSection title="Revisions" count={b.revisions.length}>
+        {b.revisions.length > 1 && <DocSection title="Revisions" count={b.revisions.length}>
           <ul className="space-y-1.5">
             {b.revisions.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-2">
@@ -231,7 +228,7 @@ function BomDetailView({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-        </DocSection>
+        </DocSection>}
         <DocSection title="Activity">
           <Activity items={b.activity.map((a) => ({ id: a.id, label: ACTIVITY_LABEL[a.action] ?? a.action, who: a.user_name, at: a.at, note: a.note }))} />
         </DocSection>
@@ -244,7 +241,7 @@ function BomDetailView({ id }: { id: string }) {
             {b.lines.map((l) => (
               <li key={l.id} className="flex items-start justify-between gap-3 px-4 py-3">
                 <div className="min-w-0"><div className="font-medium">{l.description}</div><div className="text-[13px] text-muted-foreground">{l.code}{l.note ? ` · ${l.note}` : ''}</div></div>
-                <div className="shrink-0 text-right tabular-nums">{fmtQty(l.qty)} <span className="text-muted-foreground">{l.base_unit}</span><div className="text-xs text-muted-foreground">for {fmtQty(b.output_qty)} {b.base_unit}{b.output_qty !== 1 ? ` · ${fmtQty(l.qty / b.output_qty)} per 1` : ''}</div></div>
+                <div className="shrink-0 text-right tabular-nums">{fmtQty(l.qty)} <span className="text-muted-foreground">{l.base_unit}</span>{b.output_qty !== 1 && <div className="text-xs text-muted-foreground">{fmtQty(l.qty / b.output_qty)} per 1 {b.base_unit}</div>}</div>
               </li>
             ))}
           </ul>
@@ -255,8 +252,8 @@ function BomDetailView({ id }: { id: string }) {
           <ul className="divide-y">
             {b.leftovers!.map((l) => (
               <li key={l.id} className="flex items-start justify-between gap-3 px-4 py-3">
-                <div className="min-w-0"><div className="font-medium">{l.description}</div><div className="text-[13px] text-muted-foreground">{l.code} · back to the warehouse{l.note ? ` · ${l.note}` : ''}</div></div>
-                <div className="shrink-0 text-right tabular-nums">{fmtQty(l.qty)} <span className="text-muted-foreground">{l.base_unit}</span><div className="text-xs text-muted-foreground">for {fmtQty(b.output_qty)} {b.base_unit}</div></div>
+                <div className="min-w-0"><div className="font-medium">{l.description}</div><div className="text-[13px] text-muted-foreground">{l.code}{l.note ? ` · ${l.note}` : ''}</div></div>
+                <div className="shrink-0 text-right tabular-nums">{fmtQty(l.qty)} <span className="text-muted-foreground">{l.base_unit}</span></div>
               </li>
             ))}
           </ul>

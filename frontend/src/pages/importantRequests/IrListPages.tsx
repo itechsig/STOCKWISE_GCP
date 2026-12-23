@@ -111,7 +111,6 @@ export function IrListPage({ scope }: { scope: Exclude<IrScope, 'all'> }) {
           <SlidersHorizontal className="size-4" /> Filter{extra > 0 ? ` (${extra})` : ''}
         </Button>
         {filtered && <Button variant="ghost" size="sm" className="h-9" onClick={reset}><X className="size-4" /> Reset</Button>}
-        {data && <span className="ml-auto text-xs text-muted-foreground">{data.meta.total.toLocaleString('id-ID')} request</span>}
       </div>
 
       {showFilters && (

@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useState } from 'react'
 import { usePrices } from '@/auth/prices'
 import { Link, useParams } from 'react-router-dom'
@@ -22,10 +23,6 @@ import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 function fmtDate(v: string | null) {
   return v ? new Date(v).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—'
-}
-
-function fmtMoney(v: number | null) {
-  return v != null ? `Rp ${v.toLocaleString('id-ID')}` : '—'
 }
 
 /** What a line received in another unit made in stock ("= 30 PCS in stock"). */
@@ -56,7 +53,6 @@ export function RiDetailPage() {
     <DocPage
       chatter={<Chatter type="receipt" id={riId} />}
       back={{ to: '/ri', label: 'Receipt List' }}
-      kind="Receipt"
       number={ri.no_ri ?? '—'}
       status={<>
         {ri.sumber && <Badge variant="neutral">{RI_SOURCE[ri.sumber]}</Badge>}
@@ -68,28 +64,25 @@ export function RiDetailPage() {
           <Button asChild size="sm" variant="outline"><Link to={`/purchase-returns/new?ri=${encodeURIComponent(ri.no_ri)}`}><Undo2 className="size-4" /> Return items</Link></Button>
         )}
         <PrintDocButton url={`/api/ri/${ri.id}/print`} docType="ri" />
-        <TemplatePrintButton docType="RI" id={ri.id} />
+        <TemplatePrintButton docType="RI" label="Design" id={ri.id} />
       </>}
       aside={<>
         <DocSection title="Receiving">
           <MetaList items={[
-            { label: 'Receipt Date', value: fmtDate(ri.tgl_ri) },
-            { label: 'Receipt type', value: riJenis(ri.divisi) },
             { label: 'Source', value: ri.sumber ? RI_SOURCE[ri.sumber] : null },
-            { label: 'Vendor', value: ri.vendor },
             { label: 'PO No', value: poLink },
             { label: 'Inspector', value: ri.pemeriksa },
             { label: 'Location', value: lokasiText(ri) },
           ]} />
         </DocSection>
-        <DocSection title="Shipping">
+        {(ri.no_surat_jalan || ri.pengirim || ri.fob || (ri.shipdate && fmtDate(ri.shipdate) !== fmtDate(ri.tgl_ri))) && <DocSection title="Shipping">
           <MetaList items={[
-            { label: 'Shipping date', value: fmtDate(ri.shipdate) },
+            { label: 'Shipping date', value: fmtDate(ri.shipdate), hidden: fmtDate(ri.shipdate) === fmtDate(ri.tgl_ri) },
             { label: 'Delivery note no.', value: ri.no_surat_jalan ?? null },
             { label: 'Sender', value: ri.pengirim ?? null },
             { label: 'FOB', value: ri.fob ?? null },
           ]} />
-        </DocSection>
+        </DocSection>}
         <SyncNote at={ri.accurate_synced_at} />
       </>}
     >
@@ -107,7 +100,7 @@ export function RiDetailPage() {
                   <tr key={l.id} className={l.id === ri.id ? 'bg-primary/5' : undefined}>
                     <td className="px-4 py-2.5"><div className="font-medium">{l.deskripsi_barang}</div><div className="text-[13px] text-muted-foreground">{l.kode_barang ?? ''}</div></td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{l.kuantitas ?? ''} {l.satuan ?? ''}{inStock(l) && <div className="text-xs text-muted-foreground">{inStock(l)}</div>}</td>
-                    {purchase && <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{fmtMoney(l.harga_satuan)}</td>}
+                    {purchase && <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{rupiah(l.harga_satuan, '—')}</td>}
                     <td className="px-3 py-2.5"><RiSerialList riId={ri.id} text={l.no_seri} item={l.deskripsi_barang} /></td>
                     <td className="px-3 py-2.5 text-[13px]">{l.no_ppb ?? ''}</td>
                     <td className="px-3 py-2.5"><div className="flex gap-1.5">{(l.photos ?? []).map((slot) => <div key={slot} className="w-12"><RiPhoto id={l.id} slot={slot} /></div>)}</div></td>
@@ -126,16 +119,15 @@ export function RiDetailPage() {
             </div>
             <dl className="grid shrink-0 grid-cols-2 gap-6 text-right">
               <div><dt className="text-xs text-muted-foreground">Quantity</dt><dd className="text-lg font-semibold tabular-nums">{ri.kuantitas ?? '—'} <span className="text-xs font-normal text-muted-foreground">{ri.satuan ?? ''}</span>{inStock(ri) && <div className="text-xs font-normal text-muted-foreground">{inStock(ri)}</div>}</dd></div>
-              {purchase && <div><dt className="text-xs text-muted-foreground">Unit price</dt><dd className="text-lg font-semibold tabular-nums">{fmtMoney(ri.harga_satuan)}</dd></div>}
+              {purchase && <div><dt className="text-xs text-muted-foreground">Unit price</dt><dd className="text-lg font-semibold tabular-nums">{rupiah(ri.harga_satuan, '—')}</dd></div>}
             </dl>
           </div>
-          <div className="mt-4 border-t pt-3">
+          {(ri.no_ppb || ri.no_seri) && <div className="mt-4 border-t pt-3">
             <FieldGrid items={[
               { label: 'Purchase Request No.', value: ri.no_ppb ?? null },
               { label: 'Serial No.', value: ri.no_seri ? <RiSerialList riId={ri.id} text={ri.no_seri} item={ri.deskripsi_barang} /> : null },
-              { label: 'Warehouse location / rack', value: lokasiText(ri) },
             ]} />
-          </div>
+          </div>}
         </DocSection>
       )}
 
@@ -161,9 +153,9 @@ export function RiDetailPage() {
       )}
       {history && ri.item_id && ri.satuan && <ConversionHistoryModal itemId={ri.item_id} unit={ri.satuan} title={ri.deskripsi_barang ?? ''} onClose={() => setHistory(false)} />}
 
-      <DocSection title="Remarks">
+      {ri.keterangan && <DocSection title="Remarks">
         <div className="whitespace-pre-wrap"><DocText text={ri.keterangan} /></div>
-      </DocSection>
+      </DocSection>}
 
       {((ri.photos?.length ?? 0) > 0 || (ri.documents?.length ?? 0) > 0) && (
         <DocSection title="Receipt proof">

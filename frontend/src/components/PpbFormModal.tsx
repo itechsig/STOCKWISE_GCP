@@ -137,7 +137,6 @@ export function PpbFormModal({ open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title="Add Purchase Request"
-      description="Manual Purchase Request, recorded directly in Stockwise."
       className="max-w-2xl"
       footer={
         <>

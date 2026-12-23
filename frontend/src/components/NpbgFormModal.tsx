@@ -167,7 +167,6 @@ export function NpbgFormModal({ open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title="Add Delivery Order"
-      description="Manual Delivery Order, recorded directly in Stockwise."
       className="max-w-2xl"
       footer={
         <>

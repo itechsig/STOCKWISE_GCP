@@ -340,7 +340,7 @@ class PurchaseOrderService
     public static function notifyDirectorOf(PurchaseOrder $po, User $user): void
     {
         NotificationDispatcher::toPermission(self::DIRECTOR, 'po', 'info', "PO {$po->number} menunggu approval Direktur",
-            'Total Rp '.number_format((float) $po->total, 0, ',', '.').'.', "/purchase-orders/{$po->id}", $user->id);
+            'Total Rp '.number_format((float) $po->total, 2, ',', '.').'.', "/purchase-orders/{$po->id}", $user->id);
     }
 
     /** @param list<string> $allowed */

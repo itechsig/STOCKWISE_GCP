@@ -15,7 +15,6 @@ use App\Services\Mrp\MrpQty;
 use App\Services\Notifications\NotificationDispatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -25,7 +24,7 @@ use Illuminate\Validation\ValidationException;
  *                     special descriptions) that never touch stock
  *   submit            → WAITING: locked, the Direktur is told
  *   decide            the Direktur: APPROVE (frozen, its content hashed) / REJECT / REVISION (back to Sales)
- *   respond           the customer accepts, asks changes or declines (Quotation Link, or recorded by Sales)
+ *   respond           the customer accepts, asks changes or declines (recorded by Sales)
  *                     Accepted = CLOSED: its prices go to Sales Information, where Sales Orders take them from
  *   confirm           only for orders made from a quotation before they stood on their own: an accepted revision is
  *                     applied to that order
@@ -189,42 +188,7 @@ class SalesQuotationService
 
     // ------------------------------------------------------------------ the customer
 
-    /** A link the customer opens without an account: it always shows the quotation's latest approved version. */
-    public function link(SalesQuotation $q, User $user, bool $renew = false): SalesQuotation
-    {
-        return DB::transaction(function () use ($q, $user, $renew) {
-            $root = SalesQuotation::lockForUpdate()->findOrFail($q->rootId());
-            if (! $root->link_token || $renew) {
-                $root->update(['link_token' => Str::random(48), 'link_created_at' => now(), 'link_viewed_at' => null]);
-                $this->log($q, $renew ? 'LINK_RENEWED' : 'LINK_CREATED', $user, null, null, null);
-            }
-
-            return $q->refresh();
-        });
-    }
-
-    public function revokeLink(SalesQuotation $q, User $user): SalesQuotation
-    {
-        DB::transaction(function () use ($q, $user) {
-            SalesQuotation::whereKey($q->rootId())->update(['link_token' => null]);
-            $this->log($q, 'LINK_REVOKED', $user, null, null, null);
-        });
-
-        return $q->refresh();
-    }
-
-    /** The version a link shows: the latest one approved or confirmed (null while none is). */
-    public function forLink(string $token): ?SalesQuotation
-    {
-        $root = SalesQuotation::where('link_token', $token)->first();
-        if (! $root) {
-            return null;
-        }
-
-        return SalesQuotation::where('root_id', $root->id)->whereIn('status', ['APPROVED', 'CONFIRMED'])->orderByDesc('revision')->first();
-    }
-
-    /** The customer's answer on an approved, valid version: once per version. $user null = through the link. */
+    /** The customer's answer on an approved, valid version: once per version. $user null = not by a STOCKWISE account. */
     public function respond(SalesQuotation $q, ?User $user, string $response, string $name, ?string $note): SalesQuotation
     {
         if (! isset(self::RESPONSES[$response])) {
@@ -651,7 +615,7 @@ class SalesQuotationService
 
     private function rp(mixed $n): string
     {
-        return 'Rp '.number_format((float) $n, 0, ',', '.');
+        return 'Rp '.number_format((float) $n, 2, ',', '.');
     }
 
     private function text(mixed $v, int $max = 2000): ?string

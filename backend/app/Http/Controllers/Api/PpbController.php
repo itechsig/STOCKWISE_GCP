@@ -353,7 +353,7 @@ class PpbController extends Controller
                     'to' => ($mo = \App\Models\MrpProduction::where('number', $m[1])->value('id')) ? "/mrp/orders/{$mo}" : "/ppb/drafts/{$d->ppb_draft_id}", 'hint' => 'Kekurangan komponen Manufacturing Order'],
                 $d->draft?->source === 'RESTOCK' => ['type' => 'SAFETY_STOCK', 'label' => 'Safety stock', 'to' => "/ppb/drafts/{$d->ppb_draft_id}",
                     'hint' => trim(($d->draft?->number ?? '').($d->basis ? " · {$d->basis}" : ''), ' ·')],
-                default => ['type' => 'DRAFT', 'label' => $d->draft?->number ?? 'Draft PPB', 'to' => "/ppb/drafts/{$d->ppb_draft_id}", 'hint' => 'Draft PPB'],
+                default => ['type' => 'DRAFT', 'label' => $d->draft?->number ?? 'Draft PPB', 'to' => "/ppb/drafts/{$d->ppb_draft_id}", 'hint' => $d->draft?->source === 'API' ? (string) $d->basis : 'Draft PPB'],
             };
 
             return $p->only('id', 'kode_barang', 'deskripsi_barang', 'kuantitas', 'satuan', 'peminta', 'catatan_baris') + ['reference' => $ref];

@@ -279,7 +279,7 @@ export function OpnameListPage() {
         />
         <Segmented<View>
           value={view}
-          options={[['items', 'Per item', <Rows3 key="i" className="size-4" />], ['docs', 'Per dokumen', <FileText key="d" className="size-4" />]]}
+          options={[['items', 'Per item', <Rows3 key="i" className="size-4" />], ['docs', 'Per document', <FileText key="d" className="size-4" />]]}
           onChange={resetPage(setView)}
         />
       </div>

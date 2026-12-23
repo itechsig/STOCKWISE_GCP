@@ -303,7 +303,7 @@ export function UpdateAlertsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Settings · Update Alert" icon={<Megaphone className="size-5" />}
+      <PageHeader title="Update Alert" icon={<Megaphone className="size-5" />}
         actions={<Button size="sm" onClick={() => openForm(null)}><Plus className="size-4" /> New alert</Button>} />
 
       <FilterBar end={<span className="text-xs text-muted-foreground">{rows.length.toLocaleString('id-ID')} alerts</span>}>

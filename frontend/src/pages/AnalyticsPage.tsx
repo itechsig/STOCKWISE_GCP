@@ -44,7 +44,6 @@ export function AnalyticsBody({ module }: { module: DashboardModule }) {
   return (
     <section id="analytics" aria-label="Analytics" className="scroll-mt-[calc(var(--sw-header)+1rem)] space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold">Analytics{chosen ? ` · ${chosen.label}` : ''}</h2>
         <div className="ml-auto flex gap-2 print:hidden">
           <Button size="sm" variant="outline" onClick={handleExportPdf} disabled={exporting}>
             {exporting && <Loader2 className="size-4 animate-spin" />}{exporting ? 'Creating PDF…' : 'Download PDF'}
@@ -58,7 +57,7 @@ export function AnalyticsBody({ module }: { module: DashboardModule }) {
         {shows('tracking') && <div id="tracking"><TrackingAnalytics /></div>}
         {shows('kartu-stock') && (
           <div id="kartu-stock">
-            <ModuleSection id="stock-card" title="Stock Card" description="Goods in and out over time, per project or per item.">
+            <ModuleSection id="stock-card" title="Stock Card">
               <StockCardReport />
             </ModuleSection>
           </div>

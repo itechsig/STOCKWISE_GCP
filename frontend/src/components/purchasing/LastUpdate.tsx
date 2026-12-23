@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -5,7 +6,6 @@ import { Modal } from '@/components/ui/modal'
 
 export interface PriceUpdate { price: number; unit: string | null; at: string | null; by: string | null; note: string | null }
 
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 })
 const fmtDate = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 /**

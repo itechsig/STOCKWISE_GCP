@@ -11,7 +11,7 @@ import { usePrintChoices, type DocType } from '@/features/printTemplates/api'
  * user may use, see it in the same page (an iframe, never a new tab: new windows crashed Chrome on this printer)
  * and print it or download its PDF. Plain paper: everything on the design is printed.
  */
-export function TemplatePrintButton({ docType, id, label = 'Print design' }: { docType: DocType; id: number; label?: string }) {
+export function TemplatePrintButton({ docType, id, label = 'Print' }: { docType: DocType; id: number; label?: string }) {
   const [open, setOpen] = useState(false)
   const choices = usePrintChoices(docType, id, open)
   const [template, setTemplate] = useState<number | null>(null)

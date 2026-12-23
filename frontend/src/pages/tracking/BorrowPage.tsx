@@ -115,7 +115,7 @@ export function BorrowPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="External Borrow (Borrow)"
+        title="External Borrow"
  subtitle="As in the Borrow & Lend Tracking Excel, Borrow sheet: outside items borrowed by SIG. Type directly in the table; it saves automatically."
         icon={<ArrowLeftRight className="size-5" />}
       />

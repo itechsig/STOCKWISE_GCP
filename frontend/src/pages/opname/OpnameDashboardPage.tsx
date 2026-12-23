@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ClipboardList, FileText, Plus, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useFormOptions, useOpnameDashboard, type DashboardFilters } from '@/features/opname/workflow'
-import { FLOW, FLOW_FILTERS, FlowBadge } from '@/features/opname/status'
+import { FLOW_FILTERS, FlowBadge } from '@/features/opname/status'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -133,7 +133,6 @@ export function OpnameDashboardPage() {
                     <li key={e.id} className="px-2 py-2 text-sm">
                       <Link to={`/stock-opnames/${e.opname?.id}`} className="font-medium hover:text-primary">{e.opname?.number}</Link>{' '}
                       <span>{EVENT_LABELS[e.event] ?? e.event}</span>
-                      {e.to_status && e.from_status !== e.to_status && <span className="text-muted-foreground"> → {FLOW[e.to_status]?.label ?? e.to_status}</span>}
                       <div className="text-xs text-muted-foreground">{e.user ?? 'System'} · {fmtDateTime(e.at)}{e.note ? ` · “${e.note}”` : ''}</div>
                     </li>
                   ))}

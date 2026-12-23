@@ -77,6 +77,7 @@ class SalesOrderController extends Controller
             'customer_id' => $o->customer_id, 'customer' => $o->customer?->only('id', 'name', 'code', 'address', 'phone', 'email', 'tax_no'),
             'delivery_address' => $o->delivery_address, 'payment_terms' => $money ? $o->payment_terms : null, 'notes' => $o->notes,
             'delivery_method' => SalesOrderService::deliveryMethodReady() ? $o->delivery_method : null, 'delivery_note' => SalesOrderService::deliveryMethodReady() ? $o->delivery_note : null,
+            'billing_ready' => SalesOrderService::billingReady(), 'billing_address' => $o->billing_address, 'contact_person' => $o->contact_person, 'terms_conditions' => $money ? $o->terms_conditions : null,
             'delivery_method_ready' => SalesOrderService::deliveryMethodReady(),
             'ppn_rate' => $money ? (float) $o->ppn_rate : null, 'subtotal' => $money ? (float) $o->subtotal : null, 'ppn_amount' => $money ? (float) $o->ppn_amount : null,
             'created_by_id' => $o->created_by, 'created_by_name' => $o->creator?->name, 'created_at' => $this->iso($o->created_at),
@@ -123,7 +124,7 @@ class SalesOrderController extends Controller
         $data = $request->validate(['customer_id' => ['required', 'integer']]);
 
         return response()->json(['data' => $prices->forCustomer((int) $data['customer_id'])->values()->map(fn ($p) => ['price' => (float) $p['price'], 'discount_pct' => (float) $p['discount_pct']] + $p),
-            'meta' => ['ready' => SalesOrderService::standalone()]]);
+            'meta' => ['ready' => SalesOrderService::standalone(), 'billing_ready' => SalesOrderService::billingReady()]]);
     }
 
     public function update(Request $request, SalesOrder $order): JsonResponse
@@ -270,6 +271,9 @@ class SalesOrderController extends Controller
             'order_date' => ['required', 'date'],
             'delivery_date' => ['nullable', 'date'],
             'delivery_address' => ['nullable', 'string', 'max:255'],
+            'billing_address' => ['nullable', 'string', 'max:255'],
+            'contact_person' => ['nullable', 'string', 'max:150'], // PIC: who asked for it at the customer
+            'terms_conditions' => ['nullable', 'string', 'max:5000'],
             // how the goods reach the customer: always asked (the warehouse goes by it at the handover)
             'delivery_method' => [SalesOrderService::deliveryMethodReady() ? 'required' : 'nullable', Rule::in(array_keys(SalesOrderService::DELIVERY_METHODS))],
             'delivery_note' => ['nullable', 'string', 'max:150'],

@@ -74,17 +74,16 @@ export interface SqDetail extends Sq {
   ppn_rate: number; subtotal: number; ppn_amount: number
   /** false until migration 2026_12_14_100000 has run: the fields below are not kept yet */
   form_ready?: boolean
-  business_unit?: string | null; contact_person?: string | null; billing_address?: string | null
+  contact_person?: string | null; billing_address?: string | null
   sender_name?: string | null; terms_conditions?: string | null; rfq_reference?: string | null
   /** where it goes once approved; `sending` is null until migration 2026_12_16_120000 has run */
   customer_email?: string | null; customer_whatsapp?: string | null
-  sending?: { email: SqSent | null; whatsapp: SqSent | null; /** why this server sends no email to customers */ email_blocked: string | null; /** false: its address opens only in the office */ public: boolean } | null
+  sending?: { email: SqSent | null; whatsapp: SqSent | null; /** why this server sends no email to customers */ email_blocked: string | null } | null
   created_by_name: string | null; created_at: string | null
   submitted: Step; approved: Step; confirmed: Step; cancelled: Step; cancel_reason: string | null
   decision: { value: 'APPROVED' | 'REJECTED' | 'REVISION'; note: string | null; at: string | null; by: string | null } | null
   customer_response: { value: CustomerResponse; name: string | null; note: string | null; at: string | null } | null
   po: { number: string | null; date: string | null; status: 'VERIFIED' | 'MISMATCH' | null; checked: Step; differences: PoDifference[] }
-  link: { path: string; created_at: string | null; viewed_at: string | null } | null
   lines: SqLine[]
   changes: { field: string; before: string | null; after: string | null }[]
   versions: { id: number; label: string; revision: number; status: SqStatus; total: number; approved_at: string | null; reason: string | null; in_order: boolean }[]
@@ -96,7 +95,7 @@ export interface SqDetail extends Sq {
   accepted?: boolean
   /** its Sales Order is made on its own, in Sales Orders (no order was made from it) */
   order_apart?: boolean
-  can: { order?: boolean; send?: boolean; edit: boolean; submit: boolean; decide: boolean; revise: boolean; respond: boolean; confirm: boolean; confirm_applies: boolean; link: boolean; cancel: boolean; files: boolean }
+  can: { order?: boolean; send?: boolean; edit: boolean; submit: boolean; decide: boolean; revise: boolean; respond: boolean; confirm: boolean; confirm_applies: boolean; cancel: boolean; files: boolean }
   references: SiRow[]
   attachments: SqFile[]
   activity: { id: number; action: string; note: string | null; user_name: string | null; revision: number; at: string | null }[]
@@ -105,17 +104,17 @@ export interface SqDetail extends Sq {
 export interface SqPayload {
   customer_id: number; quotation_date: string; valid_until: string; delivery_address: string | null; delivery_method: DeliveryMethod | null; delivery_note: string | null
   delivery_terms: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
-  business_unit: string | null; contact_person: string | null; billing_address: string | null; sender_name: string | null; terms_conditions: string | null; rfq_reference: string | null
+  contact_person: string | null; billing_address: string | null; sender_name: string | null; terms_conditions: string | null; rfq_reference: string | null
   customer_email: string | null; customer_whatsapp: string | null
   lines: { line_type: 'ITEM' | 'FREE' | 'TEXT'; item_id: number | null; description: string | null; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null; section: string | null }[]
 }
 
 export interface SqFormOptions {
-  form_ready: boolean; business_units: string[]; /** false until migration 2026_12_16_100000 has run: the billing address is not kept yet */ billing_ready?: boolean; contacts: string[]; last_terms: string | null
+  form_ready: boolean; /** false until migration 2026_12_16_100000 has run: the billing address is not kept yet */ billing_ready?: boolean; contacts: string[]; last_terms: string | null
   contact_ready?: boolean; /** why approved quotations are not emailed from this server */ email_blocked?: string | null; send_to?: { email: string | null; whatsapp: string | null }
 }
 
-/** Business units, and the contact persons / last terms used for this customer. */
+/** The contact persons / last terms used for this customer. */
 export function useSqFormOptions(customerId: number | null) {
   return useQuery({
     queryKey: [KEY, 'form-options', customerId],
@@ -154,8 +153,6 @@ export function useSqStep(id: number) {
     confirm: useMutation({ mutationFn: async (delivery_date: string | null) => (await api.post<{ data: { id: number; number: string } }>(`/api/sales-quotations/${id}/confirm`, { delivery_date })).data.data, onSuccess }),
     cancel: useMutation({ mutationFn: (reason: string | null) => post('cancel', { reason }), onSuccess }),
     send: useMutation({ mutationFn: async (d: { channel: 'email' | 'whatsapp'; to: string }) => (await api.post<{ data: SqDetail; whatsapp_url: string | null }>(`/api/sales-quotations/${id}/send`, d)).data, onSettled: onSuccess }),
-    link: useMutation({ mutationFn: (renew: boolean) => post('link', { renew }), onSuccess }),
-    revokeLink: useMutation({ mutationFn: async () => (await api.delete<{ data: SqDetail }>(`/api/sales-quotations/${id}/link`)).data.data, onSuccess }),
   }
 }
 

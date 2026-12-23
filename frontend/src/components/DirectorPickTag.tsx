@@ -1,7 +1,7 @@
+import { rupiah } from '@/lib/money'
 import { BadgeCheck, TriangleAlert } from 'lucide-react'
 import type { PoLine } from '@/features/purchasing/api'
 
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 })
 
 /** A PO line against the Direktur's vendor pick: green when it follows it, amber with the pick when it does not. */
 export function DirectorPickTag({ pick }: { pick?: PoLine['director_pick'] }) {

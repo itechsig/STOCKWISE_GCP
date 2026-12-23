@@ -271,7 +271,7 @@ export function DisassemblyDetailPage() {
   )
 
   return (
-    <DocPage back={{ to: '/disassembly/orders', label: 'Disassembly Orders' }} kind="Disassembly Order" number={o.number}
+    <DocPage back={{ to: '/disassembly/orders', label: 'Disassembly Orders' }} number={o.number}
       chatter={<Chatter type="disassembly_order" id={o.id} />}
       status={<><DsaStatusBadge status={o.status} />
         {o.status === 'DONE' && o.posts_stock && (o.accurate_recorded ? <Badge variant="success">Entered in Accurate</Badge> : <Badge variant="warning">Not in Accurate</Badge>)}
@@ -281,8 +281,6 @@ export function DisassemblyDetailPage() {
         <DocSection title="Information">
           <MetaList items={[
             { label: 'BoM', value: o.mrp_bom_id ? <Link to={`/mrp/boms/${o.mrp_bom_id}`} className="text-primary hover:underline">{bomText(o)}</Link> : 'Without BoM' },
-            { label: 'Planned', value: `${fmtQty(o.planned_qty, 2)} ${o.base_unit}` },
-            { label: 'Taken apart', value: o.done_qty !== null ? `${fmtQty(o.done_qty, 2)} ${o.base_unit}` : null, hidden: o.done_qty === null },
             { label: 'Source warehouse', value: o.source_warehouse },
             { label: 'Components go to', value: o.dest_warehouse ?? 'Same as source' },
             { label: 'Responsible', value: o.responsible_name },
@@ -290,10 +288,10 @@ export function DisassemblyDetailPage() {
             { label: 'Cancel reason', value: o.cancel_reason, hidden: !o.cancel_reason },
           ]} />
         </DocSection>
-        <DocSection title="Steps">
+        {Object.values(o.steps).some((x) => x.at) && <DocSection title="Steps">
           <MetaList items={([['confirmed', 'Confirmed'], ['started', 'Started'], ['finished', 'Finished'], ['done', 'Validated'], ['accurate_recorded', 'Entered in Accurate'], ['cancelled', 'Cancelled'], ['reversed', 'Reversed']] as const)
             .map(([k, label]) => ({ label, value: o.steps[k].at ? `${o.steps[k].by ?? '-'} · ${fmtDateTime(o.steps[k].at)}` : null, hidden: !o.steps[k].at && ['cancelled', 'reversed', 'accurate_recorded'].includes(k) }))} />
-        </DocSection>
+        </DocSection>}
       </>}>
 
       <ApprovalPanel approval={o.approval} pending={step.decide.isPending}

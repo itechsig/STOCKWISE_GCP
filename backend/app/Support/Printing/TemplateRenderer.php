@@ -116,10 +116,10 @@ final class TemplateRenderer
         };
     }
 
-    /** 1.250.000 / 1.250.000,50 */
+    /** always two decimals: 1.250.000,00 */
     public static function money(float $v): string
     {
-        return number_format($v, abs($v - round($v)) > 0.000001 ? 2 : 0, ',', '.');
+        return number_format($v, 2, ',', '.');
     }
 
     /** "{{formula}}" → its value, as safe HTML (a formula that fails shows its error, never printed on paper) */

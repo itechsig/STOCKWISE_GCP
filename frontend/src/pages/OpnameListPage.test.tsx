@@ -48,7 +48,7 @@ describe('OpnameListPage', () => {
     const get = mockApi(['opname.view', 'opname.review'])
     renderWithProviders(<OpnameListPage />)
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Per dokumen' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Per document' }))
     expect(await screen.findByText('+2 other items')).toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('/api/stock-opnames', expect.objectContaining({ params: expect.objectContaining({ source: 'accurate' }) }))
   })

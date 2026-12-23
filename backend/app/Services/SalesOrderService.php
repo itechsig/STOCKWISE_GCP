@@ -50,6 +50,12 @@ class SalesOrderService
         return SchemaCache::hasColumn('sales_orders', 'delivery_method');
     }
 
+    /** Until migration 2026_12_23_100000 has run, an order has no billing address, PIC or Terms & Condition. */
+    public static function billingReady(): bool
+    {
+        return SchemaCache::hasColumn('sales_orders', 'billing_address');
+    }
+
     /** "Dikirim lewat paket / ekspedisi (JNE)" */
     public static function deliveryText(?string $method, ?string $note): ?string
     {
@@ -482,7 +488,8 @@ class SalesOrderService
             'customer_id' => $q->customer_id, 'customer_name' => $q->customer_name, 'customer_po' => $q->po_number, 'delivery_address' => $q->delivery_address,
             'payment_terms' => $q->payment_terms, 'ppn_rate' => $q->ppn_rate, 'notes' => $q->notes, 'subtotal' => $q->subtotal, 'ppn_amount' => $q->ppn_amount, 'total' => $q->total,
             'quotation_version_id' => $q->id,
-        ] + (self::deliveryMethodReady() ? ['delivery_method' => $q->delivery_method, 'delivery_note' => $q->delivery_note] : []);
+        ] + (self::deliveryMethodReady() ? ['delivery_method' => $q->delivery_method, 'delivery_note' => $q->delivery_note] : [])
+            + (self::billingReady() ? ['billing_address' => $q->billing_address, 'contact_person' => $q->contact_person, 'terms_conditions' => $q->terms_conditions] : []);
     }
 
     /** @return list<array<string, mixed>> */
@@ -584,6 +591,9 @@ class SalesOrderService
             'payment_terms' => $this->text($data['payment_terms'] ?? null, 100), 'ppn_rate' => $ppn, 'notes' => $this->text($data['notes'] ?? null),
         ] + $this->totals($subtotal, $ppn) + (self::deliveryMethodReady() ? [
             'delivery_method' => $data['delivery_method'] ?? null, 'delivery_note' => $this->text($data['delivery_note'] ?? null, 150),
+        ] : []) + (self::billingReady() ? [
+            'billing_address' => $this->text($data['billing_address'] ?? null, 255), 'contact_person' => $this->text($data['contact_person'] ?? null, 150),
+            'terms_conditions' => $this->text($data['terms_conditions'] ?? null, 5000),
         ] : []), array_values($lines)];
     }
 
@@ -621,7 +631,7 @@ class SalesOrderService
 
     private function rp(mixed $n): string
     {
-        return 'Rp '.number_format((float) $n, 0, ',', '.');
+        return 'Rp '.number_format((float) $n, 2, ',', '.');
     }
 
     private function text(mixed $v, int $max = 2000): ?string

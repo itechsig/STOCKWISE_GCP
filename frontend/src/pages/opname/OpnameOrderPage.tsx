@@ -1,7 +1,7 @@
 import { matchesWords } from '@/lib/search'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Boxes, CalendarDays, Check, ClipboardList, Search, Users, X } from 'lucide-react'
+import { Check, ClipboardList, Search, Users, X } from 'lucide-react'
 import { useCreateOrder, useFormOptions, type OrderInput } from '@/features/opname/workflow'
 import { apiErrorMessage } from '@/lib/api'
 import { invalidTo } from '@/lib/notify'
@@ -17,17 +17,15 @@ import { Textarea } from '@/components/ui/textarea'
 
 /** Today in the user's own timezone (toISOString would give yesterday before 07:00 WIB). */
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }
-const fmtDate = (v: string) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '-')
 
-/** A numbered block of the form: step number, title, a one-line hint, then the fields. */
-function Step({ n, icon: Icon, title, hint, children }: { n: number; icon: typeof Boxes; title: string; hint?: string; children: ReactNode }) {
+/** A numbered block of the form: step number, title, then the fields. */
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <section className="space-y-4 border-b p-5 last:border-b-0 sm:p-6">
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">{n}</span>
         <div className="min-w-0">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon className="size-4 text-muted-foreground" /> {title}</h2>
-          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">{title}</h2>
         </div>
       </div>
       <div className="space-y-4 sm:pl-11">{children}</div>
@@ -72,18 +70,9 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   )
 }
 
-function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-3 py-1.5 text-sm">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 break-words text-right font-medium">{children}</span>
-    </div>
-  )
-}
-
 /**
  * Create page for a Stock Opname order, laid out like the other full-page forms (Create task): back link,
- * title and the buttons on top; the order on the left, who counts + a summary on the right. Items come from
+ * title and the buttons on top; the order on the left, who counts on the right. Items come from
  * STOCKWISE's own masters: all items of the warehouse (narrowed by location / category), or chosen ones;
  * Cycle Count picks the items not counted longest.
  */
@@ -118,10 +107,6 @@ export function OpnameOrderPage() {
   const toggleTeam = (id: number) => set({ team_ids: team.includes(id) ? team.filter((x) => x !== id) : [...team, id] })
   const busy = create.isPending
 
-  const warehouse = opt?.warehouses.find((w) => w.id === f.warehouse_id)
-  const location = locations.find((l) => l.id === f.warehouse_location_id)
-  const category = opt?.categories.find((c) => c.id === f.category_id)
-  const responsible = opt?.users.find((u) => u.id === f.responsible_id)
   const selected = f.scope === 'SELECTED'
   const cycle = f.count_method === 'CYCLE'
 
@@ -153,7 +138,7 @@ export function OpnameOrderPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_24rem]">
         {/* the order: when / where, then what */}
         <Card className="min-w-0">
-          <Step n={1} icon={CalendarDays} title="When & where" hint="The warehouse to count, optionally narrowed to one rack or category.">
+          <Step n={1} title="When & where">
             <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
               <Field id="so-date" label="Counting date" required>
                 <Input id="so-date" type="date" value={f.scheduled_date} onChange={(e) => set({ scheduled_date: e.target.value })} />
@@ -164,13 +149,13 @@ export function OpnameOrderPage() {
                   {opt?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
                 </Select>
               </Field>
-              <Field id="so-loc" label="Storage location" hint={f.warehouse_id ? 'Only items whose default location is this rack.' : 'Choose a warehouse first.'}>
+              <Field id="so-loc" label="Storage location">
                 <Select id="so-loc" value={f.warehouse_location_id ?? ''} disabled={!f.warehouse_id} onChange={(e) => set({ warehouse_location_id: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">All locations</option>
                   {locations.map((l) => <option key={l.id} value={l.id}>{l.code}{l.description ? ` — ${l.description}` : ''}</option>)}
                 </Select>
               </Field>
-              <Field id="so-cat" label="Item category" hint="Includes its sub-categories.">
+              <Field id="so-cat" label="Item category">
                 <Select id="so-cat" value={f.category_id ?? ''} onChange={(e) => set({ category_id: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">All categories</option>
                   {opt?.categories.map((c) => <option key={c.id} value={c.id}>{c.path ?? c.name}</option>)}
@@ -179,7 +164,7 @@ export function OpnameOrderPage() {
             </div>
           </Step>
 
-          <Step n={2} icon={Boxes} title="What to count" hint="Every item in scope, or only hand-picked items — then how they are counted.">
+          <Step n={2} title="What to count">
  <div className="grid gap-5 xl:grid-cols-2 xl:items-start">
             <div className="min-w-0 space-y-3">
             <Choice label="Items" value={f.scope ?? 'ALL'} onChange={(v) => set({ scope: v })} options={[
@@ -229,7 +214,7 @@ export function OpnameOrderPage() {
             </div>
           </Step>
 
-          <Step n={3} icon={ClipboardList} title="Notes" hint="Optional — visible to everyone on this order.">
+          <Step n={3} title="Notes (optional)">
             <Textarea rows={3} maxLength={2000} placeholder="e.g. Count before the monthly closing…" value={f.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} />
           </Step>
         </Card>
@@ -267,20 +252,6 @@ export function OpnameOrderPage() {
             </div>
           </Card>
 
-          <Card className="p-5">
-            <h2 className="mb-2 text-sm font-semibold">Summary</h2>
-            <div className="divide-y">
-              <SummaryRow label="Date">{fmtDate(f.scheduled_date)}</SummaryRow>
-              <SummaryRow label="Warehouse">{warehouse ? warehouse.code : <span className="text-destructive">not chosen</span>}</SummaryRow>
-              <SummaryRow label="Location">{location ? location.code : 'All'}</SummaryRow>
-              <SummaryRow label="Category">{category ? (category.path ?? category.name) : 'All'}</SummaryRow>
-              <SummaryRow label="Items">{selected ? `${items.size} selected` : 'All items'}</SummaryRow>
-              <SummaryRow label="Method">{cycle ? `Cycle · ${f.cycle_days ?? '?'} days · max ${f.cycle_limit ?? '?'}` : 'Full Count'}</SummaryRow>
-              <SummaryRow label="In charge">{responsible?.name ?? '—'}</SummaryRow>
-              <SummaryRow label="Team">{team.length ? `${team.length} people` : 'Anyone'}</SummaryRow>
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">Saved as a draft — you can still edit it and add items before confirming the order.</p>
-          </Card>
         </div>
       </div>
 

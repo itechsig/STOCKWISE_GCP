@@ -122,7 +122,7 @@ export function ItemCategoriesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Master Data · Item Categories" icon={<FolderTree className="size-5" />}
+      <PageHeader title="Item Categories" icon={<FolderTree className="size-5" />}
         subtitle="Main Category and Sub Category 1 / 2 / 3 options in the Product Master."
         actions={canManage && <Button size="sm" onClick={() => openForm(null)}><Plus className="size-4" /> Add</Button>} />
 

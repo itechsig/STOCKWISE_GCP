@@ -17,7 +17,6 @@ import { APPS_HOME, crumbsFor, visibleNav, type NavChild, type NavItem } from '@
 import { useNavCounts } from '@/lib/navCounts'
 import { usePageViewLog } from '@/lib/pageViewLog'
 import { cn } from '@/lib/utils'
-import { useCrumbTitle } from '@/lib/crumbTitle'
 import { previousLocation } from '@/lib/navHistory'
 
 /** The account: who is signed in, photo and password in its menu, and Logout beside it. */
@@ -83,16 +82,14 @@ function UserMenu({ onChangePassword }: { onChangePassword: () => void }) {
 }
 
 /**
- * Where a sub page sits, with the way back, as in Odoo: an arrow, then "Purchase Request / testtt" where every
- * part before the last is a link back, and the last is the record itself (the page names it, else "Detail").
+ * The way back of a sub page: an arrow and the pages above it. The page itself is not named here, its title does.
  * Came from that list: back steps through history (its filters and scroll come back); else it opens the list.
  */
 function Breadcrumb({ pathname }: { pathname: string }) {
   const navigate = useNavigate()
-  const named = useCrumbTitle(pathname)
   const crumbs = crumbsFor(pathname)
   if (crumbs.length < 2) return null
-  const shown = named ? [...crumbs.slice(0, -1), { label: named }] : crumbs
+  const shown = crumbs.slice(0, -1)
   const parent = [...shown].reverse().find((c) => c.to)
   const goBack = (to: string) => (e: React.MouseEvent) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -112,12 +109,12 @@ function Breadcrumb({ pathname }: { pathname: string }) {
       <ol className="flex min-w-0 items-center gap-1.5 text-sm">
         {shown.map((c, i) => (
           <Fragment key={i}>
-            {/* a phone shows the parent and the record only */}
-            {i > 0 && <li aria-hidden className={cn('text-muted-foreground/50', i < shown.length - 1 && 'max-sm:hidden')}>/</li>}
-            <li className={cn('min-w-0', i < shown.length - 1 && 'shrink-0', i < shown.length - 2 && 'max-sm:hidden')}>
+            {/* a phone shows the nearest page only */}
+            {i > 0 && <li aria-hidden className="text-muted-foreground/50 max-sm:hidden">/</li>}
+            <li className={cn('min-w-0', i < shown.length - 1 && 'shrink-0 max-sm:hidden')}>
               {c.to
                 ? <a href={c.to} onClick={goBack(c.to)} className="block truncate font-medium text-primary hover:underline">{c.label}</a>
-                : <span className={cn('block truncate', i === shown.length - 1 ? 'font-semibold text-foreground' : 'text-muted-foreground')} aria-current={i === shown.length - 1 ? 'page' : undefined}>{c.label}</span>}
+                : <span className="block truncate text-muted-foreground">{c.label}</span>}
             </li>
           </Fragment>
         ))}
@@ -135,7 +132,9 @@ const APP_BAR = '2.75rem'
  */
 function barEntries(app: LauncherApp): (NavItem | NavChild)[] {
   const menus = app.menus ?? (app.items.length === 1 && app.items[0].children?.length ? app.items[0].children : app.items)
-  return app.home ? [{ to: app.home, label: 'Dashboard', icon: app.icon }, ...menus] : menus
+  const all = app.home ? [{ to: app.home, label: 'Dashboard', icon: app.icon }, ...menus] : menus
+  // an app of one page: its name in the header says it all
+  return all.length === 1 && !('children' in all[0] && all[0].children?.length) ? [] : all
 }
 
 /** The app search of the launcher, in the navbar: it filters the icons by name (?q=). */
@@ -186,6 +185,7 @@ export function AppLayout() {
     return p === '/' ? location.pathname === '/' : location.pathname === p || location.pathname.startsWith(p + '/')
   }
   const entries = app ? barEntries(app) : []
+  const hasBar = entries.length > 0
   const flat = entries.flatMap((e) => ('children' in e && e.children?.length ? e.children.map((c) => c.to) : [e.to]))
   // the one menu entry this page belongs to: the longest path that matches
   const activeTo = flat.filter(matches).sort((a, b) => b.length - a.length)[0]
@@ -236,15 +236,15 @@ export function AppLayout() {
   // the full-page forms are portalled under <body> and open below the header
   useEffect(() => {
     const st = document.documentElement.style
-    st.setProperty('--sw-header', app && !wide ? `calc(${HEADER} + ${APP_BAR})` : HEADER)
+    st.setProperty('--sw-header', hasBar && !wide ? `calc(${HEADER} + ${APP_BAR})` : HEADER)
     return () => { st.removeProperty('--sw-header') }
-  }, [app, wide])
+  }, [hasBar, wide])
 
   const dropEntry = drop ? entries.find((e) => e.label === drop.label) : undefined
   const dropChildren = dropEntry && 'children' in dropEntry ? dropEntry.children ?? [] : []
   const AppIcon = app?.icon
 
-  const menus = app && (
+  const menus = app && hasBar && (
     <nav aria-label={`Menu ${app.label}`} className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
       {entries.map((e) => {
         const subs = 'children' in e ? e.children ?? [] : []
@@ -277,7 +277,7 @@ export function AppLayout() {
     <div className="flex min-h-screen flex-col">
       {/* no backdrop blur here: it would trap the header's fixed popups (reminders on a phone, notes) inside it */}
       <header className="sticky top-0 z-30 border-b bg-card print:hidden">
-        <div className="flex h-14 items-center gap-2 px-3 sm:px-4">
+        <div className="flex h-14 items-center gap-0.5 px-2 sm:gap-2 sm:px-4">
           {home ? (
             <Link to={APPS_HOME} aria-label="STOCKWISE" className="flex shrink-0 items-center gap-2">
               <Logo className="max-[480px]:[&>span]:hidden" />
@@ -290,18 +290,18 @@ export function AppLayout() {
                 <LayoutGrid className="size-[18px]" />
               </Link>
               {app && AppIcon ? (
-                <Link to={app.to} className="flex shrink-0 items-center gap-2 rounded-md py-1 pr-2">
-                  <span className={cn('flex size-7 items-center justify-center rounded-lg bg-gradient-to-br text-white shadow-sm', app.color)}><AppIcon className="size-4" /></span>
-                  <span className="text-[15px] font-semibold tracking-tight">{app.label}</span>
+                <Link to={app.to} className="flex min-w-0 items-center gap-2 rounded-md py-1 sm:shrink-0 sm:pr-2">
+                  <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white shadow-sm', app.color)}><AppIcon className="size-4" /></span>
+                  <span className="truncate text-[15px] font-semibold tracking-tight">{app.label}</span>
                 </Link>
               ) : (
                 <Link to={APPS_HOME} className="flex shrink-0 items-center"><Logo /></Link>
               )}
-              {app && wide && <div className="mx-1 h-6 w-px shrink-0 bg-border" />}
+              {hasBar && wide && <div className="mx-1 h-6 w-px shrink-0 bg-border" />}
             </>
           )}
 
-          <div className="flex min-w-0 flex-1 items-center">
+          <div className={cn("flex min-w-0 items-center", home || wide ? "flex-1" : "ml-auto")}>
             {home ? <AppSearch /> : wide && menus}
           </div>
 
@@ -319,7 +319,7 @@ export function AppLayout() {
           {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
         </div>
 
-        {app && !wide && <div className="flex h-11 items-center border-t px-2 sm:px-3">{menus}</div>}
+        {hasBar && !wide && <div className="flex h-11 items-center border-t px-2 sm:px-3">{menus}</div>}
       </header>
 
       {drop && dropChildren.length > 0 && (

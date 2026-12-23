@@ -63,7 +63,6 @@ function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Em
 
   return (
     <Modal form open={open} onClose={onClose} title={employee ? `Edit ${employee.name}` : 'Add Employee'} className="max-w-lg"
-      description="Company employee data: name, position, division, and STOCKWISE account (if any)."
       footer={<>
         <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
         <Button size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
@@ -160,7 +159,7 @@ export function EmployeesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Master Data · Employees" icon={<UserRound className="size-5" />}
+      <PageHeader title="Employees" icon={<UserRound className="size-5" />}
         subtitle="Company employee data: name, position, division, and STOCKWISE account."
         actions={canManage && <>
           <Button size="sm" variant="outline" onClick={downloadEmployeeTemplate}><Download className="size-4" /> Template</Button>

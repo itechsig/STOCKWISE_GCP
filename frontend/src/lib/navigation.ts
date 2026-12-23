@@ -1,4 +1,4 @@
-import { Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, Wrench, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText } from 'lucide-react'
+import { Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, Wrench, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2 } from 'lucide-react'
 
 /** One menu entry: the sidebar, the breadcrumb and the menu search all read this. */
 export interface NavItem {
@@ -173,6 +173,30 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    // Accounting step 1 (docs/accounting-flow.html); the warehouse never has these permissions
+    label: 'ACCOUNTING', tone: 'bg-sky-100 text-sky-700',
+    items: [
+      { to: '/accounting/journals', label: 'Journal Entries', icon: BookText, keywords: 'jurnal umum jurnal otomatis accounting akuntansi debit kredit balik', permissions: ['accounting.view', 'accounting.journal'] },
+      { to: '/accounting/trial-balance', label: 'Trial Balance', icon: Landmark, keywords: 'neraca saldo buku besar general ledger saldo akun laporan keuangan', permissions: ['accounting.view'] },
+      { to: '/accounting/valuation', label: 'Inventory Valuation', icon: Coins, keywords: 'nilai persediaan rata-rata bergerak harga pokok saldo awal revaluasi hpp average cost', permissions: ['accounting.view', 'accounting.setup'] },
+      { to: '/accounting/accounts', label: 'Chart of Accounts', icon: ListTree, keywords: 'bagan akun coa daftar akun perkiraan', permissions: ['accounting.view', 'accounting.setup'] },
+      { to: '/accounting/setup', label: 'Automatic Accounts', icon: Settings2, keywords: 'akun otomatis akun per kategori barang pemetaan mapping persediaan beban hpp', permissions: ['accounting.view', 'accounting.setup'] },
+    ],
+  },
+  {
+    // API & Integration (docs/api-integration-plan.md): Super Admin only
+    label: 'API & INTEGRATION', tone: 'bg-fuchsia-100 text-fuchsia-700',
+    items: [
+      { to: '/integrations/dashboard', label: 'Integration Dashboard', icon: Activity, keywords: 'api integrasi integration dashboard kesehatan trafik', permissions: ['integration.view'] },
+      { to: '/integrations', label: 'Integrations', icon: Plug, keywords: 'api integrasi koneksi sistem luar erp api key kredensial mapping', permissions: ['integration.view'] },
+      { to: '/integrations/published', label: 'Published API', icon: Globe, keywords: 'api endpoint provider publik rate limit', permissions: ['integration.view'] },
+      { to: '/integrations/webhooks', label: 'Webhooks', icon: Webhook, keywords: 'webhook event notifikasi sistem', permissions: ['integration.view'] },
+      { to: '/integrations/syncs', label: 'Synchronization', icon: RefreshCw, keywords: 'sinkronisasi sync jadwal konflik', permissions: ['integration.view'] },
+      { to: '/integrations/logs', label: 'API Logs', icon: ScrollText, keywords: 'log api request response error retry', permissions: ['integration.logs'] },
+      { to: '/integrations/docs', label: 'API Documentation', icon: FileCode2, keywords: 'dokumentasi api openapi swagger developer', permissions: ['integration.view'] },
+    ],
+  },
+  {
     label: 'SISTEM', tone: 'bg-teal-100 text-teal-700',
     items: [
       {
@@ -217,6 +241,7 @@ const EXTRA: { prefix: string; parent: string; label: string }[] = [
   { prefix: '/sales-orders/new', parent: '/sales-orders', label: 'New Sales Order' },
   { prefix: '/sales-quotations/new', parent: '/sales-quotations', label: 'New Quotation' },
   { prefix: '/stock-transfers/new', parent: '/stock-transfers', label: 'New transfer' },
+  { prefix: '/integrations/new', parent: '/integrations', label: 'New integration' },
   { prefix: '/settings/print-designs/', parent: '/settings/print-designs', label: 'Designer' },
   { prefix: '/stock-transfers/', parent: '/stock-transfers', label: 'Detail' },
   { prefix: '/stock-adjustments/new', parent: '/stock-adjustments', label: 'New adjustment' },
@@ -252,7 +277,8 @@ export function crumbsFor(pathname: string): Crumb[] {
     const trail = trailTo(g.items as Entry[], pathname)
     if (trail) return [...trail.map((e, i) => ({ label: e.label, to: i < trail.length - 1 ? e.to : undefined }))]
   }
-  const all = NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.label })))
+  // sub menus too: a Delivery Order goes back to its list
+  const all = NAV.flatMap((g) => g.items.flatMap((i): Entry[] => [i as Entry, ...((i.children ?? []) as Entry[])]))
   const extra = EXTRA.find((e) => pathname.startsWith(e.prefix) && pathname !== e.parent)
   const base = extra ? all.find((i) => i.to === extra.parent) : [...all].filter((i) => i.to !== '/' && (pathname === i.to || pathname.startsWith(i.to + '/')))
     .sort((a, b) => b.to.length - a.to.length)[0]

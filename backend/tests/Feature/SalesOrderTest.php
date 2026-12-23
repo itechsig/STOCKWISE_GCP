@@ -67,6 +67,13 @@ class SalesOrderTest extends TestCase
         ]];
     }
 
+    public function test_an_order_keeps_its_invoicing_address_pic_and_terms(): void
+    {
+        $this->actingAsRole('super_admin');
+        $this->postJson('/api/sales-orders', $this->payload(['delivery_address' => 'Jl. Kirim 1', 'billing_address' => 'Jl. Tagih 2', 'contact_person' => 'Budi', 'terms_conditions' => 'Franco gudang']))->assertSuccessful()
+            ->assertJsonPath('data.billing_address', 'Jl. Tagih 2')->assertJsonPath('data.contact_person', 'Budi')->assertJsonPath('data.terms_conditions', 'Franco gudang')->assertJsonPath('data.delivery_address', 'Jl. Kirim 1');
+    }
+
     /**
      * A Sales Order made from its quotation, as before orders stood on their own (those run on): quotation → Direktur →
      * the customer → confirmed.

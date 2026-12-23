@@ -61,7 +61,7 @@ class ItemRequestLinkController extends Controller
             'label' => ['nullable', 'string', 'max:100'],
             // which form the link opens (ATK, Maintenance General, …) — fixed for the link's life
             'form_type' => ['required', \Illuminate\Validation\Rule::in(ItemRequestForms::linkTypes())],
-        ], ['form_type.in' => 'Form ini tidak bisa dibuat sebagai link. Sales Order dibuat dari Sales Quotation; pelanggan menerima Quotation Link.']);
+        ], ['form_type.in' => 'Form ini tidak bisa dibuat sebagai link. Sales Order dibuat dari Sales Quotation.']);
         $link = ItemRequestLink::create($data + ['token' => ItemRequestLink::newToken(), 'is_active' => true, 'created_by' => $request->user()->id]);
 
         return response()->json(['data' => $this->row($link->load('creator:id,name')->loadCount('requests'))], 201);

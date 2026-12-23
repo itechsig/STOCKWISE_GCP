@@ -114,7 +114,7 @@ function MyWork({ r }: { r: IrDetail }) {
   const myWork = r.submissions.filter((s) => s.assignee_id === mine.id)
   const last = myWork[0]
   const returned = mine.status === 'REVISI' ? myWork.find((s) => s.status === 'REVISI') : undefined
-  const state = mine.status === 'SELESAI' ? 'Done' : onReview ? 'On Review' : handedIn ? (mine.status === 'DISERAHKAN_TERLAMBAT' ? 'Submitted (terlambat)' : 'Submitted')
+  const state = mine.status === 'SELESAI' ? 'Done' : onReview ? 'On Review' : handedIn ? (mine.status === 'DISERAHKAN_TERLAMBAT' ? 'Submitted (late)' : 'Submitted')
     : mine.status === 'REVISI' ? 'Needs revision' : mine.late ? 'Terlambat' : 'Ditugaskan'
 
   const submit = async () => {

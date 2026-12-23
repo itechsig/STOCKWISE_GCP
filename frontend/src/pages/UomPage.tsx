@@ -198,10 +198,10 @@ function UnitsTab({ categories, uncategorized, canManage }: { categories: UomCat
         return (
           <Card key={c.id} className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
-              <h2 className="text-sm font-semibold">{c.name}{reference && <span className="ml-2 text-xs font-normal text-muted-foreground">Reference: {reference}</span>}</h2>
+              <h2 className="text-sm font-semibold">{c.name}</h2>
               {canManage && (
                 <div className="flex gap-1">
-                  <Button size="sm" variant="ghost" className="h-8" onClick={() => setEditingUnit({ unit: null, categoryId: c.id })}>Add unit</Button>
+                  <Button size="sm" variant="ghost" className="h-8 px-2" title={`Add unit to ${c.name}`} aria-label={`Add unit to ${c.name}`} onClick={() => setEditingUnit({ unit: null, categoryId: c.id })}><Plus className="size-4" /></Button>
                   <Button size="sm" variant="ghost" className="h-8" aria-label={`Rename ${c.name}`} onClick={() => setEditingCategory(c)}><Pencil className="size-3.5" /></Button>
                   {c.units.length === 0 && <Button size="sm" variant="ghost" className="h-8 text-destructive" aria-label={`Delete ${c.name}`} onClick={() => void removeCategory(c)}><Trash2 className="size-3.5" /></Button>}
                 </div>

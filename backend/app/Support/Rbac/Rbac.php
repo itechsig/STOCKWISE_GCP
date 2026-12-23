@@ -39,6 +39,10 @@ Ubah jumlah disetujui & beri catatan
 Approval Stock Adjustment (selisih Stock Opname)"],
         'karyawan' => ['Karyawan', "Buat Request Barang / Jasa & pantau statusnya
 Dapat notifikasi saat barang siap diambil"],
+        // 2026-12-22, migration accounting_foundation
+        'keuangan' => ['Keuangan', "Bagan akun & akun per kategori barang
+Saldo awal & nilai persediaan
+Jurnal otomatis, jurnal umum & laporan"],
     ];
 
     /** group => [slug => human name] */
@@ -253,6 +257,19 @@ Dapat notifikasi saat barang siap diambil"],
             'settings.update' => 'Ubah settings',
             'print_template.manage' => 'Kelola desain cetakan (template cetak dokumen)',
         ],
+        // Accounting step 1 (docs/accounting-flow.html): values never reach the warehouse
+        'accounting' => [
+            'accounting.view' => 'Accounting: lihat bagan akun, jurnal, persediaan bernilai & laporan',
+            'accounting.setup' => 'Accounting: kelola bagan akun, akun per kategori, saldo awal & revaluasi persediaan',
+            'accounting.journal' => 'Accounting: buat jurnal umum & jurnal balik',
+        ],
+        // API & Integration (docs/api-integration-plan.md): Super Admin only
+        'integration' => [
+            'integration.view' => 'API & Integration: lihat integrasi, webhook & sinkronisasi',
+            'integration.manage' => 'API & Integration: kelola integrasi, mapping, webhook & sinkronisasi',
+            'integration.credentials' => 'API & Integration: kelola API key & kredensial',
+            'integration.logs' => 'API & Integration: lihat, ekspor & ulangi log API',
+        ],
         'important_request' => [
             'important_request.access' => 'Important Request: lihat & kerjakan tugas yang ditugaskan, berdiskusi',
             'important_request.create' => 'Important Request: buat & tugaskan instruksi, review hasil',
@@ -371,6 +388,15 @@ Dapat notifikasi saat barang siap diambil"],
             'report.stock_movement', 'report.procurement',
             'export.excel', 'export.csv', 'export.pdf',
             'audit_log.view',
+            'accounting.view',
+        ],
+
+        'keuangan' => [
+            'profile.view_own', 'profile.update_own', 'notification.view_own',
+            'important_request.access',
+            'item.view', 'inventory.view', 'stock_movement.view', 'po.view', 'ri.view', 'so.view',
+            'accounting.view', 'accounting.setup', 'accounting.journal',
+            'export.excel', 'export.csv', 'export.pdf',
         ],
     ];
 

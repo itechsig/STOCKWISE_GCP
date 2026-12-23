@@ -27,7 +27,7 @@ afterEach(() => { vi.restoreAllMocks(); localStorage.clear() })
 it('a BoM shows its leftover material, and the editor sends it with the components', async () => {
   const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { data: bom } } as never)
   renderWithProviders(<Routes><Route path="/mrp/boms/:id" element={<BomDetailPage />} /></Routes>, { route: '/mrp/boms/3' })
-  expect(await screen.findByText(/back to the warehouse · potongan/)).toBeInTheDocument()
+  expect(await screen.findByText(/ · potongan/)).toBeInTheDocument()
   expect(screen.getAllByText(/Kabel/).length).toBeGreaterThan(0)
   await userEvent.click(screen.getByRole('button', { name: /Edit/ }))
   // the leftover of a component sits on its row

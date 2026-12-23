@@ -1,12 +1,12 @@
 import { matchesWords } from '@/lib/search'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, ChevronRight, History, Info, Loader2, Lock, Printer, ScanLine, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, History, Info, Loader2, Lock, Printer, ScanLine, Search, Trash2 } from 'lucide-react'
 import {
   useFlowActions, useLineCounts, useOpnameAdjustments, useOpnameEvents,
   type FlowAction, type FlowLine, type FlowOpname,
 } from '@/features/opname/workflow'
-import { FLOW, FLOW_STEPS, FlowBadge } from '@/features/opname/status'
+import { FLOW, FLOW_STEPS } from '@/features/opname/status'
 import { api, apiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useInfiniteSlice } from '@/components/InfiniteRows'
@@ -376,19 +376,12 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
 
   return (
     <div className="space-y-4">
-      {/* breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-        <Link to="/stock-opnames/dashboard" className="hover:text-foreground">Stock Opname</Link><ChevronRight className="size-3.5" />
-        <Link to="/stock-opnames" className="hover:text-foreground">Documents</Link><ChevronRight className="size-3.5" />
-        <span className="font-medium text-foreground">{o.number}</span>
-      </nav>
-
       {/* control panel: the buttons of this status | the status bar */}
       <div className="flex flex-col gap-2 rounded-lg border bg-card p-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           {buttons}
           <Button size="sm" variant="ghost" onClick={print} disabled={printing}><Printer className="size-4" />{['DRAFT', 'CONFIRMED'].includes(status) ? 'Count Sheet' : 'Print'}</Button>
-          <TemplatePrintButton docType="OPNAME" id={o.id} />
+          <TemplatePrintButton docType="OPNAME" label="Design" id={o.id} />
         </div>
         <StatusBar status={status} />
       </div>
@@ -398,33 +391,27 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
 
       {/* the sheet */}
       <section className="rounded-lg border bg-card p-4 sm:p-5">
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">Stock Opname</div>
-            <h1 className="text-2xl font-semibold tracking-tight">{o.number}</h1>
-          </div>
-          <FlowBadge status={status} />
-        </div>
+        <h1 className="mb-3 text-xl font-semibold tracking-tight sm:text-2xl">{o.number}</h1>
         <dl className="grid gap-x-8 md:grid-cols-2">
           <div>
             <Field label="Date">{fmtDate(o.scheduled_date)}</Field>
             <Field label="Warehouse">{o.warehouse ? `${o.warehouse.code} — ${o.warehouse.name}` : '—'}</Field>
             <Field label="Location">{o.location?.code ?? 'All locations'}</Field>
             <Field label="Category">{o.category?.path ?? o.category?.name ?? 'All categories'}</Field>
-            <Field label="Items">{o.scope === 'ALL' ? 'All items' : o.scope === 'OPENING' ? 'Opening balance' : 'Selected items'} · {sm.lines} lines</Field>
+            <Field label="Items">{o.scope === 'ALL' ? 'All items' : o.scope === 'OPENING' ? 'Opening balance' : 'Selected items'}</Field>
           </div>
           <div>
             <Field label="Method">{o.count_method === 'CYCLE' ? 'Cycle Count' : 'Full Count'}</Field>
             <Field label="Person in charge">{o.responsible?.name ?? '—'}</Field>
             <Field label="Counting team">{o.team.length ? o.team.map((t) => t.name).join(', ') : 'Anyone with counting access'}</Field>
-            <Field label="Notes">{o.notes ?? '—'}</Field>
+            {o.notes && <Field label="Notes">{o.notes}</Field>}
             {o.correction_of && <Field label="Correction of"><Link className="text-primary hover:underline" to={`/stock-opnames/${o.correction_of.id}`}>{o.correction_of.number}</Link></Field>}
             {o.corrections.length > 0 && <Field label="Corrections">{o.corrections.map((c) => <Link key={c.id} className="mr-2 text-primary hover:underline" to={`/stock-opnames/${c.id}`}>{c.number}</Link>)}</Field>}
           </div>
         </dl>
 
         {status !== 'DRAFT' && (
-          <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-x-8 gap-y-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <div className="flex justify-between text-xs text-muted-foreground"><span>Counted</span><span className="tabular-nums">{sm.counted}/{sm.lines} · {pct}%</span></div>
               <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted"><div className={cn('h-full rounded-full', pct === 100 ? 'bg-emerald-500' : 'bg-primary')} style={{ width: `${pct}%` }} /></div>
@@ -476,7 +463,7 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
             <div className="ml-auto"><ExportBar dataset="stock-opname-lines" filters={{ opname_id: o.id, source: 'internal' }} filenameBase={`stock-opname-${o.number}`} viewPermission="report.opname" /></div>
           </div>
 
-          <div className="max-h-[70vh] overflow-auto rounded-lg border bg-card">
+          <div className="relative max-h-[70vh] overflow-auto rounded-lg border bg-card">
             <table className="w-full min-w-[56rem] text-sm">
               <thead className="sticky top-0 z-10 bg-muted text-left text-xs text-muted-foreground">
                 <tr>

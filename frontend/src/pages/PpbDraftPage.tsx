@@ -59,6 +59,14 @@ function SourceCell({ l }: { l: DraftLineRow }) {
       </div>
     )
   }
+  if (s.type === 'API') {
+    return (
+      <div className="leading-tight">
+        <span className="inline-block rounded bg-fuchsia-50 px-1.5 py-0.5 text-xs font-medium text-fuchsia-800">API</span>
+        <div className="mt-0.5 text-xs text-muted-foreground">{s.draft_number}{s.requester && ` · ${s.requester}`}</div>
+      </div>
+    )
+  }
   return (
     <div className="leading-tight">
       <span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">Safety stock</span>

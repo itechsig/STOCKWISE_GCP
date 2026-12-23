@@ -21,11 +21,12 @@ use Illuminate\Validation\ValidationException;
  * After the approvals a Request Barang is fulfilled from real stock, maybe in several steps:
  *
  *   prepare()   Gudang sets how much of each line it gives now (≤ what is left, ≤ the stock not taken
- *               by other requests). That becomes ONE NPBG (#1, #2 = NPBG lanjutan …) and leaves the
- *               stock at once (StockLedgerService STOCK_OUT); what cannot be given may go to a Draft PPB.
- *   confirm()   Gudang fixes how much of that NPBG it really hands over (less goes back to stock) → SIAP
+ *               by other requests). That becomes ONE NPBG (#1, #2 = NPBG lanjutan …) and the stock is
+ *               held for it (RESERVATION: still in the warehouse, no longer free); what cannot be given
+ *               may go to a Draft PPB.
+ *   confirm()   Gudang fixes how much of that NPBG it really hands over (less is released) → SIAP
  *   handover()  serah terima of that NPBG: photo, the receiver's signature and the quantities really
- *               handed over (less than prepared goes back to stock).
+ *               handed over. Only here the stock leaves (settle(): RELEASE_RESERVATION + STOCK_OUT).
  *   close()     what is left of lines is closed officially, with a reason.
  *   recompute() the request status from its lines: SELESAI only when nothing is left.
  *

@@ -55,8 +55,7 @@ const analysisColumns: Column<AnalysisRow>[] = [
   {
     key: 'recommendation',
     header: 'Recommendation',
-    cell: (r) => <span className="text-xs text-muted-foreground">{r.recommendation}</span>,
-    className: 'max-w-xs',
+    cell: (r) => <span className="line-clamp-2 min-w-[16rem] text-xs text-muted-foreground" title={r.recommendation ?? undefined}>{r.recommendation}</span>,
   },
 ]
 
@@ -688,7 +687,7 @@ export function InventoryHealthPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Inventory Analysis & Safety Stock"
+        title="Stock Health"
         subtitle="Each item stock status against its safe limit, and the Safety Stock/lead time input behind it"
         icon={<Boxes className="size-5" />}
       />

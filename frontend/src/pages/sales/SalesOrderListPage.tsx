@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useNavigate } from 'react-router-dom'
 import { Plus, TrendingUp, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
@@ -17,7 +18,6 @@ import { usePrices } from '@/auth/prices'
 
 type Scope = 'open' | 'done' | 'all'
 const SCOPE: Record<Scope, string | undefined> = { open: 'DRAFT,WAITING,CONFIRMED', done: 'DONE,CANCELLED', all: undefined }
-const rupiah = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
 
 const allColumns: Column<So>[] = [
   { key: 'number', header: 'Sales Order', cell: (o) => <span className="whitespace-nowrap font-medium">{o.number}</span> },

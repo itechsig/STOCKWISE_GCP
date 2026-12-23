@@ -72,7 +72,7 @@ class UserSeeder extends Seeder
                     ['name_normalized' => Str::upper(trim($account['name'])), 'department_id' => $department->id],
                     [
                         'name' => $account['name'],
-                        'phone' => $account['phone'] ?? null,
+                        'phone_wa' => $account['phone'] ?? null,
                         'position' => $account['position'] ?? null,
                         'site_id' => $account['site']?->id,
                         'user_id' => $user->id,

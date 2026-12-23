@@ -151,8 +151,8 @@ final class PrintCatalog
                 'label' => 'Sales Order', 'title' => 'SALES ORDER', 'permissions' => ['so.view'], 'prices' => 'sale',
                 'header' => [
                     'number' => ['No. SO', 'text'], 'date' => ['Tgl. SO', 'date'], 'delivery_date' => ['Tgl. kirim', 'date'], 'customer' => ['Customer', 'text'],
-                    'customer_po' => ['No. PO customer', 'text'], 'ship_address' => ['Alamat kirim', 'text'], 'payment_terms' => ['Syarat pembayaran', 'text'],
-                    'delivery_method' => ['Cara kirim', 'text'], 'responsible' => ['Sales', 'text'], 'notes' => ['Catatan', 'text'], 'status' => ['Status', 'text'],
+                    'customer_po' => ['No. PO customer', 'text'], 'contact_person' => ['PIC customer', 'text'], 'billing_address' => ['Alamat penagihan', 'text'], 'ship_address' => ['Alamat kirim', 'text'], 'payment_terms' => ['Syarat pembayaran', 'text'],
+                    'delivery_method' => ['Cara kirim', 'text'], 'responsible' => ['Sales', 'text'], 'notes' => ['Catatan', 'text'], 'terms' => ['Terms & conditions', 'text'], 'status' => ['Status', 'text'],
                     'subtotal' => ['Subtotal', 'money'], 'ppn_rate' => ['PPN %', 'number'], 'ppn_amount' => ['PPN', 'money'], 'total' => ['Total', 'money'],
                 ],
                 'lines' => [
@@ -492,9 +492,9 @@ final class PrintCatalog
             'unit' => $l->unit, 'price' => $l->price, 'discount' => $l->discount_pct, 'amount' => $l->line_total, 'note' => $l->note])->values()->all();
 
         return ['header' => ['number' => $o->number, 'date' => $o->order_date, 'delivery_date' => $o->delivery_date, 'customer' => $o->customer_name,
-            'customer_po' => $o->customer_po, 'ship_address' => $o->delivery_address, 'payment_terms' => $o->payment_terms,
+            'customer_po' => $o->customer_po, 'contact_person' => $o->contact_person, 'billing_address' => $o->billing_address, 'ship_address' => $o->delivery_address, 'payment_terms' => $o->payment_terms,
             'delivery_method' => \App\Services\SalesOrderService::deliveryText($o->delivery_method ?? null, $o->delivery_note ?? null),
-            'responsible' => $o->responsible?->name, 'notes' => $o->notes, 'status' => $o->status,
+            'responsible' => $o->responsible?->name, 'notes' => $o->notes, 'terms' => $o->terms_conditions, 'status' => $o->status,
             'subtotal' => $o->subtotal, 'ppn_rate' => $o->ppn_rate, 'ppn_amount' => $o->ppn_amount, 'total' => $o->total], 'lines' => $lines,
             'rel' => ['customer' => $o->customer_id, 'sales' => $o->responsible_id, 'creator' => $o->created_by, 'approver' => $o->approved_director_by]];
     }

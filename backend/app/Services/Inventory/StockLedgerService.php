@@ -4,6 +4,8 @@ namespace App\Services\Inventory;
 
 use App\Models\Inventory;
 use App\Models\StockMovement;
+use App\Services\Accounting\Accounting;
+use App\Services\Accounting\InventoryValuation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -124,7 +126,7 @@ class StockLedgerService
 
             $reference = $data['reference'] ?? null;
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'item_id' => $data['item_id'],
                 'warehouse_id' => $data['warehouse_id'],
                 'movement_type' => $type,
@@ -141,6 +143,12 @@ class StockLedgerService
                 'created_by' => $data['created_by'] ?? null,
                 'created_at' => now(),
             ]);
+            // its value in rupiah and its journal, once Keuangan started the valuation (docs/accounting-flow.html)
+            if (Accounting::ready()) {
+                app(InventoryValuation::class)->onMovement($movement, $data);
+            }
+
+            return $movement;
         });
     }
 

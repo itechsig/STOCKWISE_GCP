@@ -19,7 +19,7 @@ describe('FilterBar', () => {
       </FilterBar>,
     )
     // after the effect has read which children are filters
-    const more = await screen.findByRole('button', { name: /Filter lainnya \(1\)/ })
+    const more = await screen.findByRole('button', { name: /More filters \(1\)/ })
     expect(more).toBeInTheDocument()
     expect(box(screen.getByLabelText('f4')).className).not.toMatch(/(^| )md:hidden/)
     expect(box(screen.getByLabelText('f5')).className).toMatch(/(^| )md:hidden/)
@@ -34,6 +34,6 @@ describe('FilterBar', () => {
         <button type="button">Reset</button>
       </FilterBar>,
     )
-    expect(screen.queryByRole('button', { name: /Filter lainnya/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /More filters/ })).not.toBeInTheDocument()
   })
 })

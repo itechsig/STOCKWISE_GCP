@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { typed } from '@/lib/money'
 import type { OrderApproval } from '@/features/mrp/api'
 import type { Paginated } from '@/types/inventory'
 
@@ -27,8 +28,10 @@ export const SO_ACTIVITY: Record<string, string> = {
 }
 
 /** Another location of the same customer (one PT, several places), beside its main address. */
-export interface CustomerLocation { id?: number; name: string; address: string; contact_person: string | null; phone: string | null }
-export interface Customer { id: number; name: string; code: string | null; is_active: boolean; address?: string | null; phone?: string | null; email?: string | null; tax_no?: string | null; locations?: CustomerLocation[] }
+/** an address by column; null on a customer saved before the columns, which has the whole `address` only */
+export interface AddressColumns { country?: string | null; province?: string | null; city?: string | null; street?: string | null; postal_code?: string | null }
+export interface CustomerLocation extends AddressColumns { id?: number; name: string; /** the whole address as one text, written by the server from the columns */ address?: string | null; contact_person: string | null; phone: string | null; email?: string | null; /** false: no longer offered in SQ and SO */ is_active?: boolean }
+export interface Customer extends AddressColumns { id: number; name: string; code: string | null; is_active: boolean; contact_person?: string | null; address?: string | null; phone?: string | null; email?: string | null; tax_no?: string | null; locations?: CustomerLocation[]; /** its invoicing address is offered in SQ and SO */ address_active?: boolean; /** the default of a new SQ / SO; not sent to who sees no prices */ terms_conditions?: string | null }
 
 export interface So {
   id: number
@@ -74,6 +77,12 @@ export interface SoDetail extends So {
   customer_id: number
   customer: Customer | null
   delivery_address: string | null
+  /** false until migration 2026_12_23_100000 has run */
+  billing_ready?: boolean
+  billing_address?: string | null
+  /** PIC: who asked for it at the customer */
+  contact_person?: string | null
+  terms_conditions?: string | null
   /** how the goods reach the customer (the warehouse goes by it at the handover) */
   delivery_method?: import('@/components/sales/DeliveryMethod').DeliveryMethod | null
   delivery_note?: string | null
@@ -135,7 +144,7 @@ export async function downloadSoFile(id: number, f: SoFile) {
 }
 
 export interface SoPayload {
-  customer_id: number; customer_po: string | null; order_date: string; delivery_date: string | null; delivery_address: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
+  customer_id: number; customer_po: string | null; order_date: string; delivery_date: string | null; delivery_address: string | null; billing_address: string | null; contact_person: string | null; terms_conditions: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
   delivery_method: import('@/components/sales/DeliveryMethod').DeliveryMethod; delivery_note: string | null
   /** item_id null = typed freely: the warehouse matches it to the Product Master when verifying the Item Request */
   lines: { item_id: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null }[]
@@ -160,21 +169,21 @@ export interface SiPrice {
 export function useSiPrices(customerId: number | null) {
   return useQuery({
     queryKey: [KEY, 'prices', customerId], enabled: customerId != null,
-    queryFn: async () => { const r = (await api.get<{ data: SiPrice[]; meta: { ready: boolean } }>('/api/sales-orders/prices', { params: { customer_id: customerId } })).data; return { prices: r.data, ready: r.meta.ready } },
+    queryFn: async () => { const r = (await api.get<{ data: SiPrice[]; meta: { ready: boolean; billing_ready?: boolean } }>('/api/sales-orders/prices', { params: { customer_id: customerId } })).data; return { prices: r.data, ready: r.meta.ready, billingReady: r.meta.billing_ready !== false } },
   })
 }
 
 /** What a new quotation / order is started with from another page (router state). */
 export interface SalesPrefill {
   customer: Customer; delivery_address: string | null; delivery_method?: import('@/components/sales/DeliveryMethod').DeliveryMethod | null; delivery_note?: string | null
-  customer_po?: string | null; payment_terms?: string | null
+  customer_po?: string | null; payment_terms?: string | null; billing_address?: string | null; contact_person?: string | null; terms_conditions?: string | null
   lines: { item_id: number | null; code: string | null; description: string; unit: string | null; baseUnit: string | null; qty: string; note: string | null }[]
 }
 
 /** The quotation asking a price for the items of an order that have none yet. */
 export const quotationFor = (so: SoDetail): SalesPrefill | null => so.customer && {
-  customer: so.customer, delivery_address: so.delivery_address, delivery_method: so.delivery_method, delivery_note: so.delivery_note,
-  lines: so.lines.filter((l) => l.price_missing).map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: String(l.qty), note: l.note })),
+  customer: so.customer, delivery_address: so.delivery_address, delivery_method: so.delivery_method, delivery_note: so.delivery_note, billing_address: so.billing_address, contact_person: so.contact_person,
+  lines: so.lines.filter((l) => l.price_missing).map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: typed(l.qty), note: l.note })),
 }
 
 export function useSaveSo() {
@@ -206,6 +215,11 @@ export async function shipmentProof(order: number, shipment: number): Promise<Bl
 
 export function useCustomers(params: { search?: string; is_active?: string } = {}) {
   return useQuery({ queryKey: ['customers', params], queryFn: async () => (await api.get<{ data: Customer[] }>('/api/customers', { params: { ...params, limit: 2000 } })).data.data })
+}
+
+/** false until the server has the address columns (their migration) */
+export function useAddressReady() {
+  return useQuery({ queryKey: ['customers', 'address-ready'], queryFn: async () => (await api.get<{ address_ready?: boolean }>('/api/customers', { params: { limit: 1 } })).data.address_ready !== false }).data ?? true
 }
 
 export function useSaveCustomer() {

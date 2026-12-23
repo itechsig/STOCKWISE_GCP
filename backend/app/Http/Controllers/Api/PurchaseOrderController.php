@@ -245,7 +245,7 @@ class PurchaseOrderController extends Controller
         $purchaseOrder->load('vendor', 'items.vendor:id,name,address', 'items.item:id,code', 'items.unit:id,code');
         $vendors = $purchaseOrder->items->map(fn ($l) => $l->vendor ?? $purchaseOrder->vendor)->filter()->unique('id')->values();
         $fmtDate = fn ($d) => $d?->format('d/m/Y');
-        $fmtMoney = fn ($v) => $v !== null && (float) $v !== 0.0 ? number_format((float) $v, 0, ',', '.') : null;
+        $fmtMoney = fn ($v) => $v !== null && (float) $v !== 0.0 ? number_format((float) $v, 2, ',', '.') : null;
 
         return [
             'pageWidthMm' => 210,

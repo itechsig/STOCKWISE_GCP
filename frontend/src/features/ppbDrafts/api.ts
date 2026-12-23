@@ -136,8 +136,8 @@ export interface DraftLineRow {
   /** the same item is in the list more than once */
   same_item_lines: number
   source: {
-    /** an Item Request, what a Manufacturing Order is short of, or Safety Stock */
-    type: 'REQUEST' | 'MO' | 'RESTOCK'
+    /** an Item Request, what a Manufacturing Order is short of, Safety Stock, or another system (API) */
+    type: 'REQUEST' | 'MO' | 'RESTOCK' | 'API'
     mo?: { id: number | null; number: string } | null
     draft_id: number
     draft_number: string

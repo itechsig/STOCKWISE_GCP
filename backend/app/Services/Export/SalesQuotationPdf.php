@@ -139,8 +139,6 @@ class SalesQuotationPdf
 
     private function rp(mixed $n): string
     {
-        $n = (float) $n;
-
-        return 'Rp '.number_format($n, floor($n) === $n ? 0 : 2, ',', '.');
+        return 'Rp '.number_format((float) $n, 2, ',', '.');
     }
 }

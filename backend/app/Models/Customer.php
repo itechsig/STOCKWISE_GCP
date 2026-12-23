@@ -13,6 +13,8 @@ class Customer extends Model
 
     protected $guarded = ['id'];
 
+    protected $casts = ['address_active' => 'boolean'];
+
     /** Until migration 2026_12_16_100000 has run a customer has its one address only. */
     public static function locationsReady(): bool
     {

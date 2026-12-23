@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { LostSerials, lostLines } from '@/components/npbg/LostSerials'
 import { UomConvert } from '@/components/purchasing/UomConvert'
 import { useEffect, useMemo, useState } from 'react'
@@ -35,7 +36,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { askedQty } from '@/lib/askedText'
 import { DirectorPickTag } from '@/components/DirectorPickTag'
-import { Chatter, DiscussButton } from '@/components/documents/Chatter'
+import { Chatter } from '@/components/documents/Chatter'
 import { LastUpdate } from '@/components/purchasing/LastUpdate'
 import { LinePriceInfo, PoUnitNote } from '@/components/purchasing/LinePriceInfo'
 import { useFeed, type DocType } from '@/features/documents/api'
@@ -43,7 +44,6 @@ import { toast } from '@/lib/notify'
 import { LineImagesCell, RequestImages } from '@/components/itemRequests/RequestImages'
 
 const fmtQty = (n: number | string | null | undefined) => (n == null ? '' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 }))
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
 const fmtDate = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 /** How long a task has waited — the inbox sorts and colours by it (SAP Fiori "My Inbox" style). */
@@ -86,7 +86,7 @@ const KIND: Record<Kind, { label: string; what: string; icon: typeof FileText; t
   SO: { label: 'Sales Order', what: 'Approve the customer, prices and total of a sale', icon: TrendingUp, tone: 'bg-orange-50 text-orange-700', edge: 'border-orange-300' },
   SQ: { label: 'Sales Quotation', what: 'Approve the selling prices and commercial terms offered to a customer', icon: TrendingUp, tone: 'bg-orange-50 text-orange-700', edge: 'border-orange-300' },
 }
-/** the document a task is about: its notes, and to discuss it in Important Request */
+/** the document a task is about: its Chatter */
 const DOC: Partial<Record<Kind, DocType>> = { REQUEST: 'item_request', GUDANG: 'item_request', SHIP: 'item_request', NPBG: 'delivery_order', PPB: 'purchase_request', PI: 'price_list_draft', PO: 'purchase_order', ADJ: 'stock_opname', SO: 'sales_order' }
 const docOf = (task: Task): DocType | undefined => (task.key.startsWith('SADJ-') ? 'stock_adjustment' : task.key.startsWith('MO-') ? 'mrp_order' : task.key.startsWith('DSA-') ? 'disassembly_order' : DOC[task.kind])
 const ORDER: Kind[] = ['REQUEST', 'GUDANG', 'SHIP', 'NPBG', 'PPB', 'PI', 'PO', 'ADJ', 'RIC', 'MFG', 'SQ', 'SO']
@@ -211,26 +211,15 @@ export function ApprovalPage() {
         </div>
       </div>
 
-      {/* one card per module: what is decided there and how many wait — click to show only that module */}
+      {/* only one module's tasks */}
       {ORDER.filter((k) => counts[k]).length > 1 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" role="group" aria-label="Modules">
-          {ORDER.filter((k) => counts[k]).map((k) => {
-            const K = KIND[k]
-            const on = kind === k
-            return (
-              <button key={k} type="button" onClick={() => setKind(on ? '' : k)} aria-pressed={on}
-                className={cn('flex items-start gap-2.5 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/40', on && cn('ring-2 ring-primary/30', K.edge))}>
-                <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md', K.tone)}><K.icon className="size-4" /></span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-sm font-semibold">{K.label}</span>
-                    <span className="text-lg font-semibold tabular-nums">{counts[k]}</span>
-                  </span>
-                  <span className="block text-xs leading-snug text-muted-foreground">{K.what}</span>
-                </span>
-              </button>
-            )
-          })}
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="group" aria-label="Modules">
+          {([['', 'All', tasks.length], ...ORDER.filter((k) => counts[k]).map((k) => [k, KIND[k].label, counts[k]!])] as [Kind | '', string, number][]).map(([k, label, n]) => (
+            <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={kind === k} title={k ? KIND[k].what : undefined}
+              className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors', kind === k ? 'border-primary bg-primary font-medium text-primary-foreground' : 'bg-card hover:bg-muted')}>
+              {label} <span className={cn('text-xs tabular-nums', kind === k ? 'text-primary-foreground/80' : 'text-muted-foreground')}>{n}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -253,16 +242,16 @@ export function ApprovalPage() {
               <p className="font-medium">{tab === 'todo' ? 'All clear, nothing is waiting for you' : 'No history yet'}</p>
             </div>
           )}
-          <div className="max-h-[calc(100vh-300px)] overflow-y-auto">
+          <div className="lg:max-h-[calc(100vh-250px)] overflow-y-auto">
             {ORDER.filter((k) => shown.some((t) => t.kind === k)).map((k) => {
               const K = KIND[k]
               const rows = shown.filter((t) => t.kind === k)
               return (
                 <section key={k} aria-label={K.label}>
                   {/* the module heading: sticky while its tasks scroll */}
-                  <div className="sticky top-0 z-[1] flex items-center gap-2 border-b bg-muted/60 px-4 py-1.5 text-xs font-semibold text-foreground/80 backdrop-blur">
+                  {ORDER.filter((x) => shown.some((t) => t.kind === x)).length > 1 && <div className="sticky top-0 z-[1] flex items-center gap-2 border-b bg-muted/60 px-4 py-1.5 text-xs font-semibold text-foreground/80 backdrop-blur">
                     <K.icon className="size-3.5" /> {K.label} <span className="font-normal text-muted-foreground">· {rows.length}</span>
-                  </div>
+                  </div>}
                   <ul className="divide-y">
                     {rows.map((t) => {
                       const a = age(t.date)
@@ -271,14 +260,18 @@ export function ApprovalPage() {
                           <button type="button" onClick={() => select(t.key)}
                             className={cn('w-full px-4 py-2.5 text-left transition-colors hover:bg-muted/50', selected?.key === t.key && 'bg-primary/5 shadow-[inset_3px_0_0_hsl(var(--primary))]')}>
                             <span className="flex items-baseline justify-between gap-2">
-                              <span className="truncate text-sm font-medium">{t.number}</span>
+                              <span className="truncate text-sm font-semibold">{t.title}</span>
                               {tab === 'todo' && a.text && <span className={cn('shrink-0 text-xs', a.late ? 'font-semibold text-red-600' : 'text-muted-foreground')}>{a.text}</span>}
                             </span>
-                            <span className="block truncate text-[13px] text-muted-foreground">{t.title}{t.subtitle ? ` · ${t.subtitle}` : ''}</span>
-                            <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                              {t.request && <OriginBadge origin={t.request.origin} withNumber />}
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground/80">{t.stage}</span>
-                              {t.urgent && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">Urgent</span>}
+                            <span className="mt-0.5 flex items-baseline justify-between gap-2 text-[13px] text-muted-foreground">
+                              <span className="truncate">{t.number}</span>
+                              {t.amount != null && <span className="shrink-0 tabular-nums text-foreground">{rupiah(t.amount)}</span>}
+                            </span>
+                            {t.subtitle && <span className="block truncate text-xs text-muted-foreground">{t.subtitle}</span>}
+                            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                              <span className="font-medium text-amber-800 dark:text-amber-400">{t.stage}</span>
+                              {t.request?.origin && !isSale(t.request) && <OriginBadge origin={t.request.origin} withNumber />}
+                              {t.urgent && <span className="rounded bg-red-50 px-1.5 py-0.5 font-semibold text-red-700">Urgent</span>}
                             </span>
                           </button>
                         </li>
@@ -310,23 +303,21 @@ export function ApprovalPage() {
 /** Header of a document (SAP object header): what, who, the stage, and the actions. */
 function DetailHeader({ task, onBack, link, actions }: { task: Task; onBack: () => void; link: string; actions?: React.ReactNode }) {
   const K = KIND[task.kind]
-  const doc = docOf(task)
   return (
-    <div className="flex flex-col gap-4 border-b p-4">
+    <div className="flex flex-col gap-4 border-b p-4 sm:p-5">
       <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:hidden"><ArrowLeft className="size-4" /> Back</button>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          {/* one line: module · number · who · what · stage */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', K.tone)} title={K.what}>{K.label}</span>
-            <h2 className="text-lg font-semibold tracking-tight">{task.number}</h2>
-            <span className="text-sm text-muted-foreground">· {task.title}{task.subtitle ? ` · ${task.subtitle}` : ''}</span>
-            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">{task.stage}</span>
-            {task.urgent && <span className="rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Urgent</span>}
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className={cn('rounded px-1.5 py-0.5 font-medium', K.tone)} title={K.what}>{K.label}</span>
+            <span className="font-medium text-amber-800 dark:text-amber-400">{task.stage}</span>
+            {task.urgent && <span className="rounded bg-red-50 px-1.5 py-0.5 font-semibold text-red-700">Urgent</span>}
           </div>
+          <h2 className="text-xl font-semibold leading-tight tracking-tight">{task.title}</h2>
+          <p className="text-sm text-muted-foreground">{task.number}{task.subtitle ? ` · ${task.subtitle}` : ''}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {doc && <DiscussButton type={doc} id={task.id} number={task.number} />}
+        <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+          {task.amount != null && <div className="text-xl font-semibold tabular-nums leading-tight">{rupiah(task.amount)}</div>}
           <Link to={link} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">Open document <ExternalLink className="size-3.5" /></Link>
         </div>
       </div>
@@ -338,8 +329,9 @@ function DetailHeader({ task, onBack, link, actions }: { task: Task; onBack: () 
 /** The "Field: value" grid of an object page. */
 function Facts({ items }: { items: [string, React.ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 text-sm sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
-      {items.map(([k, v]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-medium">{v ?? ''}</dd></div>)}
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 p-4 text-sm sm:p-5 lg:grid-cols-4">
+      {/* a long text (an address) takes half the width */}
+      {items.filter(([, v]) => v != null && v !== '' && v !== '-').map(([k, v]) => <div key={k} className={cn('min-w-0', typeof v === 'string' && v.length > 40 && 'col-span-2')}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="mt-0.5 break-words font-medium">{v}</dd></div>)}
     </dl>
   )
 }
@@ -399,6 +391,8 @@ function TaskBody({ task, history, onBack, onDone }: { task: Task; history: bool
 function RequestDetail({ task, r, gudang, lines, history, onBack, onDone }: {
   task: Task; r: ApprovalRow; gudang: boolean; lines: ApprovalRow['lines']; history: boolean; onBack: () => void; onDone: () => void
 }) {
+  // the automatic note of a document's request only repeats that document (Source)
+  const purpose = r.origin && r.note?.includes(r.origin.number) ? null : r.note
   // the inbox refreshes itself (stock included): when it last did
   const live = useApprovals(history ? 'done' : 'todo')
   // Gudang: what is handed over, fixed in the table before the serah terima
@@ -428,10 +422,10 @@ function RequestDetail({ task, r, gudang, lines, history, onBack, onDone }: {
             <ApprovalActions req={r} onDone={onDone} handover={openF ? draft : undefined} />
           </div>
         )} />
-      <Facts items={[...((isSale(r) ? [['Customer', r.origin?.customer], ['Delivery address', r.origin?.address || '-'], ['Sales', r.requester_name]] : [['Requester', r.requester_name], ['Division', r.divisi]]) as [string, React.ReactNode][]), ['Source', r.origin ? <OriginBadge origin={r.origin} withNumber /> : r.source_label ?? '-'], ['Verifying admin', r.verified_step?.user_name ?? '-'], ['Needed', fmtDate(r.needed_date)]]} />
-      {(r.note || r.verify_note) && (
+      <Facts items={[...((isSale(r) ? [['Delivery address', r.origin?.address]] : []) as [string, React.ReactNode][]), ['Source', r.origin ? <OriginBadge origin={r.origin} withNumber /> : r.source_label ?? '-'], ['Verified by', r.verified_step?.user_name], ['Needed', fmtDate(r.needed_date)]]} />
+      {(purpose || r.verify_note) && (
         <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t px-4 py-3 text-sm">
-          {r.note && <><dt className="text-muted-foreground">Purpose</dt><dd className="whitespace-pre-wrap">{r.note}</dd></>}
+          {purpose && <><dt className="text-muted-foreground">Purpose</dt><dd className="whitespace-pre-wrap">{purpose}</dd></>}
           {r.verify_note && <><dt className="text-muted-foreground">Admin note</dt><dd className="whitespace-pre-wrap">{r.verify_note}</dd></>}
         </dl>
       )}
@@ -467,7 +461,7 @@ function RequestDetail({ task, r, gudang, lines, history, onBack, onDone }: {
       )) : (
         <GudangPicks r={r} lines={lines} asked={asked} keyOf={keyOf} approvedOf={approvedOf} />
       )}
-      {r.last_step && (
+      {r.last_step && !gudang && (
         <p className="border-t px-4 py-3 text-xs text-muted-foreground">Last step: {stepText(r.last_step.action, r.last_step.note, r.last_step.stage)}{isAutoApproval(r.last_step.note) ? '' : ` · ${r.last_step.user_name ?? 'System'}`}{r.last_step.note && !isAutoApproval(r.last_step.note) ? ` · ${r.last_step.note}` : ''}</p>
       )}
     </Card>
@@ -497,14 +491,13 @@ function GudangPicks({ r, lines, asked, keyOf, approvedOf, forGudang }: {
   const all = lines.map(split)
   const fromStock = round(all.reduce((n, x) => n + x.npbg, 0))
   const bought = round(all.reduce((n, x) => n + x.ppb, 0))
-  const handed = round(all.reduce((n, x) => n + x.need, 0))
 
   return (
     <div className="space-y-4 border-t px-4 py-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="text-[15px] font-semibold">{forGudang ? 'Items handed over' : 'Items'} <span className="font-normal text-muted-foreground">· {lines.length}</span></h3>
+        <h3 className="text-[15px] font-semibold">{forGudang ? 'To hand over' : 'Items'} <span className="font-normal text-muted-foreground">· {lines.length}</span></h3>
         <span className="text-xs text-muted-foreground">
-          {forGudang ? <>Handed over <b className="text-emerald-700">{fmtQty(handed)}</b></> : <>
+          {!forGudang && <>
             From stock <b className="text-emerald-700">{fmtQty(fromStock)}</b>
             {bought > 0 && <> · To buy <b className="text-indigo-700">{fmtQty(bought)}</b></>}
           </>}
@@ -527,13 +520,13 @@ function GudangPicks({ r, lines, asked, keyOf, approvedOf, forGudang }: {
                 <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', !isOpen && '-rotate-90')} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{g.name}</span>
-                  <span className="block text-xs text-muted-foreground">{g.lines.length} items{forGudang ? ' handed over' : ' picked by warehouse'}</span>
+                  {!forGudang && <span className="block text-xs text-muted-foreground">{g.lines.length} items picked by warehouse</span>}
                   {/* given less than asked on purpose: admin gudang's reason */}
                   {g.lines.find((l) => l.short_reason)?.short_reason && <span className="block text-xs text-amber-700">Reason: {g.lines.find((l) => l.short_reason)!.short_reason}</span>}
                 </span>
                 <span className="shrink-0 text-right text-sm tabular-nums">
                   <span className="font-semibold">{fmtQty(g.qty)}</span> <span className="text-xs text-muted-foreground">{g.unit ?? ''}</span>
-                  <span className={cn('block text-xs font-medium', ok ? 'text-emerald-700' : 'text-amber-700')}>{fmtQty(total)} / {fmtQty(g.qty)}{forGudang ? ' handed over' : ok ? ' ✓' : ' given less'}</span>
+                  <span className={cn('block text-xs font-medium', ok ? 'text-emerald-700' : 'text-amber-700')}>{fmtQty(total)} / {fmtQty(g.qty)}{ok ? ' ✓' : ' given less'}</span>
                 </span>
               </button>
 
@@ -736,22 +729,25 @@ function DecisionBar({ approveLabel, rejectLabel, busy, onApprove, onReject, onR
     )
   }
   return (
-    <div className="space-y-2 rounded-lg bg-muted/40 p-3">
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
       {withNote && (
         <Input value={approveNote} maxLength={1000} onChange={(e) => setApproveNote(e.target.value)} aria-label="Approval notes"
-          className="bg-card" placeholder="Notes (optional), visible to everyone" />
+          className="h-9 sm:min-w-[14rem] sm:flex-1" placeholder="Notes (optional), visible to everyone" />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex gap-2">
-        {onReturn && <Button size="sm" variant="outline" className="border-orange-300 text-orange-700 hover:bg-orange-50" disabled={busy} onClick={() => setRejecting('return')}><Undo2 className="size-4" /> Revise</Button>}
-        {onReject && <Button size="sm" variant="outline" className="border-red-300 text-red-700 hover:bg-red-50" disabled={busy} onClick={() => setRejecting('reject')}><XCircle className="size-4" /> {rejectLabel}</Button>}
-        <Button size="sm" disabled={busy} onClick={() => onApprove(withNote ? approveNote.trim() || undefined : undefined)}>
+      <div className="flex flex-wrap justify-end gap-2">
+        {onReject && <Button size="sm" variant="outline" className="h-9 text-red-700 hover:bg-red-50" disabled={busy} onClick={() => setRejecting('reject')}><XCircle className="size-4" /> {rejectLabel}</Button>}
+        {onReturn && <Button size="sm" variant="outline" className="h-9 text-orange-700 hover:bg-orange-50" disabled={busy} onClick={() => setRejecting('return')}><Undo2 className="size-4" /> Revise</Button>}
+        <Button size="sm" className="h-9" disabled={busy} onClick={() => onApprove(withNote ? approveNote.trim() || undefined : undefined)}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />} {approveLabel}
         </Button>
       </div>
-      </div>
     </div>
   )
+}
+
+/** A longer text of the document, under its own heading. */
+function TextBlock({ label, text }: { label: string; text?: string | null }) {
+  return text ? <div className="border-t px-4 py-3 text-sm sm:px-5"><div className="text-xs text-muted-foreground">{label}</div><p className="mt-0.5 whitespace-pre-wrap">{text}</p></div> : null
 }
 
 /** Stock of Master Produk; what prepared NPBG hold for other requests is said under it (it leaves with their serah terima). */
@@ -889,7 +885,7 @@ function PiDetail({ task, onBack, onDone }: { task: Task; onBack: () => void; on
                           className={cn('w-full rounded-md border px-2 py-1.5 text-right transition-colors', on ? 'border-emerald-400' : 'border-transparent hover:border-input hover:bg-muted/60')}>
                           <span className="block font-medium tabular-nums">{rupiah(price)}</span>
                           <UomConvert className="justify-end" item={cellUnit(d, i.id, v.id)} />
-                          {v.price_type !== 'NETT' && <span className="block text-[11px] tabular-nums text-muted-foreground">incl. PPN {rupiah(Math.round(paidPrice(v, price)))}</span>}
+                          {v.price_type !== 'NETT' && <span className="block text-[11px] tabular-nums text-muted-foreground">incl. PPN {rupiah(paidPrice(v, price))}</span>}
                           {low === v.id && <span className="block text-[11px] text-muted-foreground">Lowest</span>}
                           {on && <span className="flex items-center justify-end gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="size-3" /> Picked</span>}
                         </button>
@@ -961,14 +957,12 @@ function SqApproval({ task, onBack, onDone }: { task: Task; onBack: () => void; 
   return (
     <Card className="overflow-hidden">
       <DetailHeader task={task} onBack={onBack} link={`/sales-quotations/${sq.id}`} actions={<SqDecision sq={sq} onDone={onDone} />} />
-      <Facts items={[['Customer', sq.customer_name], ['Quotation date', fmtDate(sq.quotation_date)], ['Valid until', fmtDate(sq.valid_until)], ['Total', <span key="t" className="tabular-nums">{rupiah(sq.total)}</span>],
-        ...(sq.business_unit ? [['Business Unit', sq.business_unit] as [string, string]] : []), ...(sq.contact_person ? [['Contact Person', sq.contact_person] as [string, string]] : []),
-        ...(sq.billing_address ? [['Alamat Penagihan', sq.billing_address] as [string, string]] : []), ...(sq.rfq_reference ? [['Referensi RFQ', sq.rfq_reference] as [string, string]] : []),
-        ...(sq.payment_terms ? [['Payment terms', sq.payment_terms] as [string, string]] : []), ...(sq.delivery_terms ? [['Delivery terms', sq.delivery_terms] as [string, string]] : [])]} />
-      {sq.terms_conditions && <p className="border-t px-4 py-3 text-sm whitespace-pre-wrap"><span className="text-muted-foreground">Terms &amp; Condition: </span>{sq.terms_conditions}</p>}
-      {sq.notes && <p className="border-t px-4 py-3 text-sm whitespace-pre-wrap"><span className="text-muted-foreground">Notes: </span>{sq.notes}</p>}
+      <Facts items={[['Quotation date', fmtDate(sq.quotation_date)], ['Valid until', fmtDate(sq.valid_until)], ['Contact person', sq.contact_person || '-'],
+        ...([['RFQ reference', sq.rfq_reference], ['Payment terms', sq.payment_terms], ['Delivery terms', sq.delivery_terms], ['Invoicing address', sq.billing_address], ['Delivery address', sq.delivery_address]] as [string, string | null | undefined][]).filter((f): f is [string, string] => !!f[1])]} />
       {sq.previous_id && <div className="border-t p-3"><SqChanges sq={sq} /></div>}
       <div className="border-t"><SqLines sq={sq} /></div>
+      <TextBlock label="Terms & Condition" text={sq.terms_conditions} />
+      <TextBlock label="Notes" text={sq.notes} />
     </Card>
   )
 }
@@ -985,9 +979,11 @@ function SoApproval({ task, onBack, onDone }: { task: Task; onBack: () => void; 
       <DetailHeader task={task} onBack={onBack} link={`/sales-orders/${so.id}`}
         actions={so.approval?.can_decide && <DecisionBar approveLabel={`Approve (${so.approval.stage === 'MANAGER' && !so.approval.skips_manager ? 'Manager' : 'Director'})`} busy={decide.isPending} returnTo="sales" withNote
           onApprove={(n) => run('APPROVE', n)} onReturn={(n) => run('RETURN', n)} />} />
-      <Facts items={[['Customer', so.customer_name], ['Order date', fmtDate(so.order_date)], ['Delivery', fmtDate(so.delivery_date) || '-'], ...(so.total ? [['Total', <span key="t" className="tabular-nums">{rupiah(so.total)}</span>] as [string, React.ReactNode]] : [])]} />
-      <SentBy approval={so.approval} notes={[so.customer_po && `PO ${so.customer_po}`, so.payment_terms, so.notes].filter(Boolean).join(' · ') || null} activity={so.activity} />
+      <Facts items={[['Order date', fmtDate(so.order_date)], ['Delivery date', fmtDate(so.delivery_date) || '-'],
+        ...([['PIC', so.contact_person], ['Customer PO no.', so.customer_po], ['Payment terms', so.payment_terms], ['Invoicing address', so.billing_address], ['Delivery address', so.delivery_address]] as [string, string | null | undefined][]).filter((f): f is [string, string] => !!f[1])]} />
       <div className="border-t"><SoLines so={so} delivery={false} /></div>
+      <TextBlock label="Terms & Condition" text={so.terms_conditions} />
+      <SentBy approval={so.approval} notes={so.notes} activity={so.activity} />
     </Card>
   )
 }
@@ -1019,7 +1015,7 @@ function PoDetail({ task, onBack, onDone }: { task: Task; onBack: () => void; on
             onApprove={() => run('approve')} onReturn={(n) => run('reject', { note: n })} />
           {err && <p className="text-sm text-destructive">{err}</p>}
         </>} />
-      <Facts items={[['Vendor', (po.vendors?.length ?? 0) > 1 ? po.vendors!.map((v) => v.name).join(' · ') : po.vendor?.name ?? po.vendor_name], ['Date', fmtDate(po.date)], ['Estimated arrival', fmtDate(po.expected_date)], ['Total', <span className="tabular-nums">{rupiah(po.total)}</span>],
+      <Facts items={[['Vendor', (po.vendors?.length ?? 0) > 1 ? po.vendors!.map((v) => v.name).join(' · ') : po.vendor?.name ?? po.vendor_name], ['Date', fmtDate(po.date)], ['Estimated arrival', fmtDate(po.expected_date)], 
         ...(po.supplier_address ? [['Supplier address', po.supplier_address] as [string, React.ReactNode]] : []),
         ...(po.ship_to_name ? [['Ship to', [po.ship_to_name, po.ship_to_address].filter(Boolean).join(', ')] as [string, React.ReactNode]] : [])]} />
       <LinesTable head={['Item', 'Qty', 'Price', 'Subtotal']}

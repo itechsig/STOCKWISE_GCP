@@ -1,21 +1,18 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { useSetCrumbTitle } from '@/lib/crumbTitle'
 import { BackLink } from '@/components/BackLink'
 
 /**
  * The one layout of a document's detail page (PO, PPB, RI, NPBG …):
- *   header   — kind, number, status, the actions this user may take now
+ *   header   — number, status, what it is about, the actions this user may take now
  *   main     — what has to be done (workflow) and the document's content
  *   aside    — details, activity and sync: read, not worked in
  * On a phone the aside drops under the main column.
  * With a `chatter`, the right column is the Chatter alone: the aside's details move into the left column
  * (under the content) so the document stays the focus.
  */
-export function DocPage({ back, kind, number, status, subtitle, actions, children, aside, chatter }: {
+export function DocPage({ back, number, status, subtitle, actions, children, aside, chatter }: {
   back: { to: string; label: string }
-  /** e.g. "Purchase Order" */
-  kind: string
   number: ReactNode
   status?: ReactNode
   subtitle?: ReactNode
@@ -25,14 +22,11 @@ export function DocPage({ back, kind, number, status, subtitle, actions, childre
   /** the document's Chatter: a panel on the right (desktop), under the document on a small screen */
   chatter?: ReactNode
 }) {
-  // the breadcrumb names the record, as in Odoo ("Purchase Request / PPB-001")
-  useSetCrumbTitle(typeof number === 'string' && number !== '—' ? number : null)
   return (
     <div className="space-y-4">
       <BackLink to={back.to} label={back.label} />
-      <header className="flex flex-col gap-3 border-b pb-4 md:flex-row md:items-end md:justify-between">
+      <header className="flex flex-col gap-3 border-b pb-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0 space-y-1">
-          <div className="text-xs font-medium text-muted-foreground">{kind}</div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <h1 className="break-all font-mono text-xl font-semibold tracking-tight sm:text-2xl">{number}</h1>
             {status && <div className="flex flex-wrap items-center gap-1.5">{status}</div>}
@@ -94,28 +88,31 @@ export function DocSection({ title, count, actions, children, className, bodyCla
   )
 }
 
-/** Label / value pairs in the aside: one per row, label left, value right. */
+/** Nothing filled in: such a field is not shown at all, a dash says nothing. */
+const isEmpty = (v: ReactNode) => v === null || v === undefined || v === false || v === '' || v === '—' || v === '–' || v === '-'
+
+/** Label / value pairs in the aside: one per row, label left, value right. Empty ones are left out. */
 export function MetaList({ items }: { items: { label: string; value: ReactNode; hidden?: boolean }[] }) {
   return (
     <dl className="divide-y">
-      {items.filter((i) => !i.hidden).map((i) => (
+      {items.filter((i) => !i.hidden && !isEmpty(i.value)).map((i) => (
         <div key={i.label} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0">
           <dt className="shrink-0 text-muted-foreground">{i.label}</dt>
-          <dd className="min-w-0 break-words text-right">{i.value ?? '—'}</dd>
+          <dd className="min-w-0 break-words text-right">{i.value}</dd>
         </div>
       ))}
     </dl>
   )
 }
 
-/** Label over value, in a grid (main column). */
+/** Label over value, in a grid (main column). Empty ones are left out. */
 export function FieldGrid({ items, cols = 3 }: { items: { label: string; value: ReactNode; wide?: boolean; hidden?: boolean }[]; cols?: 2 | 3 }) {
   return (
     <dl className={cn('grid grid-cols-2 gap-x-6 gap-y-3', cols === 3 && 'sm:grid-cols-3')}>
-      {items.filter((i) => !i.hidden).map((i) => (
+      {items.filter((i) => !i.hidden && !isEmpty(i.value)).map((i) => (
         <div key={i.label} className={cn('min-w-0', i.wide && 'col-span-2 sm:col-span-full')}>
           <dt className="text-xs text-muted-foreground">{i.label}</dt>
-          <dd className="mt-0.5 break-words">{i.value ?? '—'}</dd>
+          <dd className="mt-0.5 break-words">{i.value}</dd>
         </div>
       ))}
     </dl>

@@ -94,35 +94,52 @@ function AuditModal({ type, id, onClose }: { type: DocType; id: number; onClose:
   )
 }
 
-/** Tracked changes show at most 3 fields; the rest is behind "View details" (the Audit trail). */
+/** Tracked changes show at most 3 fields; the rest is behind "Details" (the Audit trail). */
 const SHOWN_FIELDS = 3
+type Tracking = FeedItem & { kind: 'TRACKING' }
+/** what a reader understands: fields with a name of their own, not ids and technical columns */
+const readable = (i: Tracking) => (i.event === 'CREATED' ? [] : Object.entries(i.changes ?? {}).filter(([f, [b, a]]) => f in FIELD_LABEL && !f.endsWith('_id') && showValue(b) !== showValue(a)))
 
-function FeedEntry({ type, id, item, onAudit }: { type: DocType; id: number; item: FeedItem; onAudit: () => void }) {
+/** One save touches several records: the changes one person made in the same minute are one entry. */
+function grouped(items: FeedItem[]): (FeedItem | { group: Tracking[] })[] {
+  const out: (FeedItem | { group: Tracking[] })[] = []
+  for (const i of items) {
+    if (i.kind !== 'TRACKING') { out.push(i); continue }
+    const last = out[out.length - 1]
+    if (last && 'group' in last && last.group[0].user_name === i.user_name && last.group[0].event === i.event && fmtWhen(last.group[0].at) === fmtWhen(i.at)) last.group.push(i as Tracking)
+    else out.push({ group: [i as Tracking] })
+  }
+  return out
+}
+
+function TrackingEntry({ group, onAudit }: { group: Tracking[]; onAudit: () => void }) {
+  const first = group[0]
+  const lines = [...new Map(group.flatMap(readable).map(([f, [b, a]]) => [`${f}|${showValue(b)}|${showValue(a)}`, [f, b, a] as const])).values()]
+  const reasons = [...new Set(group.map((g) => g.reason).filter(Boolean))]
+  return (
+    <li className="flex gap-2.5">
+      <History className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <div className="text-xs text-muted-foreground"><span className="text-foreground">{first.user_name ?? 'System'}</span> · {EVENT_LABEL[first.event] ?? first.event} · {fmtWhen(first.at)}</div>
+        {lines.length > 0 && (
+          <ul className="mt-0.5 space-y-0.5 text-[13px]">
+            {lines.slice(0, SHOWN_FIELDS).map(([f, b, a], i) => (
+              <li key={i} className="break-words"><span className="text-muted-foreground">{FIELD_LABEL[f]}:</span> <span className="text-muted-foreground line-through">{showValue(b)}</span> → <span>{showValue(a)}</span></li>
+            ))}
+          </ul>
+        )}
+        {reasons.map((r) => <div key={r} className="text-xs text-muted-foreground">Reason: {r}</div>)}
+        {lines.length > SHOWN_FIELDS && <button type="button" className="mt-0.5 text-xs text-primary hover:underline" onClick={onAudit}>+{lines.length - SHOWN_FIELDS} more</button>}
+      </div>
+    </li>
+  )
+}
+
+function FeedEntry({ type, id, item }: { type: DocType; id: number; item: FeedItem }) {
   const m = useDocMutations(type, id)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(item.kind !== 'TRACKING' ? item.body ?? '' : '')
-  if (item.kind === 'TRACKING') {
-    const fields = Object.entries(item.changes ?? {})
-    return (
-      <li className="flex gap-2.5">
-        <History className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div className="text-xs text-muted-foreground"><span className="text-foreground">{item.user_name ?? 'System'}</span> · {EVENT_LABEL[item.event] ?? item.event} · {fmtWhen(item.at)}</div>
-          {fields.length > 0 && (
-            <ul className="mt-0.5 space-y-0.5 text-[13px]">
-              {fields.slice(0, SHOWN_FIELDS).map(([f, [b, a]]) => (
-                <li key={f} className="break-words"><span className="text-muted-foreground">{FIELD_LABEL[f] ?? f}:</span> {item.event !== 'CREATED' && <><span className="text-muted-foreground line-through">{showValue(b)}</span> → </>}<span>{showValue(a)}</span></li>
-              ))}
-            </ul>
-          )}
-          {item.reason && <div className="text-xs text-muted-foreground">Reason: {item.reason}</div>}
-          {fields.length > SHOWN_FIELDS && (
-            <button type="button" className="mt-0.5 text-xs text-primary hover:underline" onClick={onAudit}>+{fields.length - SHOWN_FIELDS} more · View details</button>
-          )}
-        </div>
-      </li>
-    )
-  }
+  if (item.kind === 'TRACKING') return null
   const note = item.kind === 'NOTE'
   return (
     <li className="group flex gap-2.5">
@@ -164,7 +181,7 @@ function FeedEntry({ type, id, item, onAudit }: { type: DocType; id: number; ite
 
 /**
  * Odoo-style Chatter as a narrow panel beside the document: write (Message / Note), then one timeline of messages, internal notes (staff only) and tracked changes, newest first.
- * The full Audit Trail opens from "View details" / the history icon.
+ * The full Audit Trail opens from the history icon.
  */
 /**
  * "Discuss": take this transaction to Important Request, the place to talk about anything. Opens a new topic
@@ -253,10 +270,9 @@ export function Chatter({ type, id, className }: { type: DocType; id: number; cl
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {feed.isLoading ? <p className="py-4 text-center text-xs text-muted-foreground">Loading…</p> : items.length === 0 ? <p className="py-4 text-center text-xs text-muted-foreground">Nothing here yet.</p> : (
-          <ul className="space-y-3">{items.map((i) => <FeedEntry key={i.id} type={type} id={id} item={i} onAudit={() => setAuditOpen(true)} />)}</ul>
-        )}
-        {filter === 'changes' && items.length > 0 && (
-          <button type="button" className="mt-3 text-xs text-primary hover:underline" onClick={() => setAuditOpen(true)}>View details</button>
+          <ul className="space-y-3">{grouped(items).map((i) => ('group' in i
+            ? <TrackingEntry key={i.group[0].id} group={i.group} onAudit={() => setAuditOpen(true)} />
+            : <FeedEntry key={i.id} type={type} id={id} item={i} />))}</ul>
         )}
       </div>
       {auditOpen && <AuditModal type={type} id={id} onClose={() => setAuditOpen(false)} />}

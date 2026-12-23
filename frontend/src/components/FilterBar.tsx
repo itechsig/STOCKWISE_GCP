@@ -65,7 +65,7 @@ export function FilterBar({ children, end, className }: { children: ReactNode; e
       )}
       {foldWide && (
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn(toggle, 'max-md:hidden')}>
-          <SlidersHorizontal className="size-4" /> {open ? 'Sembunyikan filter' : `Filter lainnya (${foldedWide})`} <Badge n={open ? 0 : active.wide} />
+          <SlidersHorizontal className="size-4" /> {open ? 'Hide filters' : `More filters (${foldedWide})`} <Badge n={open ? 0 : active.wide} />
         </button>
       )}
       {end && <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div>}

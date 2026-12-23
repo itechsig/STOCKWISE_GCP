@@ -1,3 +1,4 @@
+import { money, rupiah, typed } from '@/lib/money'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, ChevronDown, ChevronRight, Eye, FileText, Loader2, Lock, Pencil, Plus, Send, Trash2, TriangleAlert, Undo2, X } from 'lucide-react'
@@ -25,7 +26,6 @@ import { NewDraftModal } from '@/pages/PriceListDraftPages'
 import { PoCreateModal } from '@/components/PoCreateModal'
 import { AddDirectModal } from '@/components/purchasing/AddDirectModal'
 
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 })
 const fmtQty = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 })
 const fmtDate = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—')
 /** "1.200.000" / "1200000" / "1200,5" / "1200.5" → a number */
@@ -562,7 +562,7 @@ function QuoteModal({ l, onClose }: { l: PoDraftLine; onClose: () => void }) {
   const [eta, setEta] = useState('')
   const [note, setNote] = useState('')
   const [err, setErr] = useState<string | null>(null)
-  const fill = (q?: PoQuote) => { setPrice(q ? String(q.unit_price) : ''); setAvailability(q?.availability ?? ''); setEta(q?.eta ?? ''); setNote(q?.note ?? '') }
+  const fill = (q?: PoQuote) => { setPrice(q ? typed(q.unit_price) : ''); setAvailability(q?.availability ?? ''); setEta(q?.eta ?? ''); setNote(q?.note ?? '') }
   const save = () => {
     setErr(null)
     if (!vendorId) return invalidTo(setErr, 'Select a vendor.')
@@ -839,7 +839,7 @@ export function PoDraftPage() {
         <td key={v.id} className={cn('border-l px-2 py-1.5 text-right align-top', isPick(l, q) && 'bg-emerald-50 dark:bg-emerald-950/40')} title={tip}>
           <div className="flex items-center justify-end gap-1">
             <Input className="h-8 w-32 text-right tabular-nums" inputMode="decimal" placeholder="–" aria-label={`Price ${v.name} for ${l.description}`}
-              value={typed[key] ?? (q ? String(q.unit_price) : '')} onChange={(e) => setTyped((t) => ({ ...t, [key]: e.target.value }))} onBlur={() => save(l, v.id, key)} />
+              value={typed[key] ?? (q ? money(q.unit_price) : '')} onChange={(e) => setTyped((t) => ({ ...t, [key]: e.target.value }))} onBlur={() => save(l, v.id, key)} />
             <NoteIcon note={q?.note} label={`Note ${v.name} for ${l.description}`} onClick={() => setNoting({ line: l, vendor: v })} />
           </div>
           {q && isPick(l, q) && <PickTag />}
@@ -1027,7 +1027,7 @@ function AddItemModal({ onClose }: { onClose: () => void }) {
 function EditItemModal({ item, onClose }: { item: PoDraftLine; onClose: () => void }) {
   const act = usePoDraftActions()
   const [description, setDescription] = useState(item.description)
-  const [qty, setQty] = useState(String(item.qty))
+  const [qty, setQty] = useState(typed(item.qty))
   const [err, setErr] = useState<string | null>(null)
   const save = () => {
     setErr(null)
@@ -1064,15 +1064,15 @@ function CreatePoModal({ vendorId, vendorName, lines, left, onClose, onDone }: {
   const [unit, setUnit] = useState<Record<number, number>>({})
   const unitLists = usePoLineUnits(lines)
   const [err, setErr] = useState<string | null>(null)
-  const qtyOf = (l: PoDraftLine) => qty[l.id] ?? String(l.qty)
-  const priceOf = (l: PoDraftLine) => price[l.id] ?? String(quote(l)?.unit_price ?? '')
+  const qtyOf = (l: PoDraftLine) => qty[l.id] ?? typed(l.qty)
+  const priceOf = (l: PoDraftLine) => price[l.id] ?? typed(quote(l)?.unit_price ?? '')
   // another unit keeps the same goods and the same total: 12 PCS at 100 = 1,2 PCK at 1.000
   const changeUnit = (l: PoDraftLine, options: { unit_id: number; ratio: number }[], next: number) => {
     const from = options.find((o) => o.unit_id === (unit[l.id] ?? l.unit_id))?.ratio
     const to = options.find((o) => o.unit_id === next)?.ratio
     if (from && to) {
-      setQty((q) => ({ ...q, [l.id]: String(Math.round(((num(qtyOf(l)) || 0) * from / to) * 10000) / 10000) }))
-      setPrice((p) => ({ ...p, [l.id]: String(Math.round(((num(priceOf(l)) || 0) * to / from) * 100) / 100) }))
+      setQty((q) => ({ ...q, [l.id]: typed(Math.round(((num(qtyOf(l)) || 0) * from / to) * 10000) / 10000) }))
+      setPrice((p) => ({ ...p, [l.id]: typed(Math.round(((num(priceOf(l)) || 0) * to / from) * 100) / 100) }))
     }
     setUnit((u) => ({ ...u, [l.id]: next }))
   }

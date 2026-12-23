@@ -171,7 +171,7 @@ export function PublicItemRequestPage() {
   const me = signed.profile
   // a Sales Order link: the customer and the items, sent as a Sales Order
   if (f.type === 'SO' && form.data.so_retired) {
-    return <PublicShell label={form.data.label} title={f.label}><p className="py-6 text-sm text-muted-foreground">This Sales Order form is no longer used. Sales Orders are now made from Sales Quotations approved by the Director; customers receive a Quotation Link.</p></PublicShell>
+    return <PublicShell label={form.data.label} title={f.label}><p className="py-6 text-sm text-muted-foreground">This Sales Order form is no longer used. Sales Orders are now made from Sales Quotations approved by the Director.</p></PublicShell>
   }
   if (f.type === 'SO') {
     return <PublicShell label={form.data.label} title={f.label}><PublicSoForm token={token} session={signed.session} me={me} onSignOut={() => signOut()} onExpired={() => signOut('Session expired. Sign in again.')} /></PublicShell>

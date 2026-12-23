@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BookOpenText, Loader2, Plus, X } from 'lucide-react'
@@ -22,15 +23,14 @@ import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
 type Scope = '1' | '0' | 'all'
-const rupiah = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
 const FIELD: Record<string, string> = { kind: 'Kind', customer_id: 'Customer', item_id: 'Item', title: 'Title', content: 'Content', price: 'Price', unit: 'Unit', payment_terms: 'Payment terms', delivery_terms: 'Delivery terms', valid_from: 'Valid from', valid_until: 'Valid until', is_active: 'Active' }
 
 const columns: Column<SiRow>[] = [
   { key: 'title', header: 'Information', cell: (r) => (
-    <div className="leading-tight"><div className="font-medium">{r.title}</div>
-      <div className="text-xs text-muted-foreground">{r.sales_quotation_id
-        ? <>From <Link className="text-primary underline" to={`/sales-quotations/${r.sales_quotation_id}`} onClick={(e) => e.stopPropagation()}>{r.sales_quotation_label ?? 'quotation'}</Link> (approved)</>
-        : SI_KIND[r.kind]}</div>
+    <div className="leading-tight">{/* a price from a quotation carries its number in the title */}
+      {r.sales_quotation_id
+        ? <Link className="font-medium text-primary hover:underline" to={`/sales-quotations/${r.sales_quotation_id}`} onClick={(e) => e.stopPropagation()}>{r.title}</Link>
+        : <><div className="font-medium">{r.title}</div><div className="text-xs text-muted-foreground">{SI_KIND[r.kind]}</div></>}
     </div>
   ) },
   { key: 'customer', header: 'Customer', cell: (r) => r.customer_name ?? <span className="text-muted-foreground">All customers</span> },
@@ -85,7 +85,7 @@ function SiForm({ row, onClose }: { row: SiRow | null; onClose: () => void }) {
         <div className="space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">Item{f.kind === 'PRICE' ? ' *' : ''}</span><ItemField value={f.item_id} label={itemLabel} onChange={(id, l) => { set('item_id', id); setItemLabel(l) }} /></div>
         <label className="space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">Title *</span><Input value={f.title ?? ''} maxLength={150} onChange={text('title')} placeholder="e.g. Contract price 2026" /></label>
         {f.kind === 'PRICE' && <>
-          <label className="space-y-1"><span className="text-xs text-muted-foreground">Price *</span><Input inputMode="decimal" value={f.price ?? ''} onChange={(e) => set('price', e.target.value === '' ? null : Number(e.target.value))} /></label>
+          <label className="space-y-1"><span className="text-xs text-muted-foreground">Price *</span><Input type="number" min="0" step="0.01" inputMode="decimal" value={f.price ?? ''} onChange={(e) => set('price', e.target.value === '' ? null : Number(e.target.value))} /></label>
           <label className="space-y-1"><span className="text-xs text-muted-foreground">Per unit</span><Input value={f.unit ?? ''} maxLength={20} onChange={text('unit')} placeholder="PCS" /></label>
         </>}
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Payment terms</span><Input value={f.payment_terms ?? ''} maxLength={100} onChange={text('payment_terms')} /></label>

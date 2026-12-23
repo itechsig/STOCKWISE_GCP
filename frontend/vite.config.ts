@@ -3,6 +3,8 @@ import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const apiTarget = process.env.STOCKWISE_API_PROXY ?? 'http://127.0.0.1:8001'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -16,9 +18,10 @@ export default defineConfig({
     port: 5173,
     proxy: {
       // Dev: forward API + Sanctum routes to the Laravel backend so the SPA
-      // and API share an origin during development.
-      '/api': { target: 'http://127.0.0.1:8001', changeOrigin: true },
-      '/sanctum': { target: 'http://127.0.0.1:8001', changeOrigin: true },
+      // and API share an origin during development. Playwright points it at its own
+      // backend (e2e database) through STOCKWISE_API_PROXY, see playwright.config.ts.
+      '/api': { target: apiTarget, changeOrigin: true },
+      '/sanctum': { target: apiTarget, changeOrigin: true },
     },
   },
   test: {

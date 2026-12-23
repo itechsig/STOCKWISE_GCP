@@ -17,7 +17,7 @@ describe('the last update under a price', () => {
   it('never compares another unit, and says when there is none', () => {
     const { rerender } = render(<LastUpdate updates={updates} now={50} unit="PCS" label="Baut" />)
     expect(screen.queryByText(/%/)).toBeNull()
-    expect(screen.getByText(/1\.000 · 1 KG/)).toBeInTheDocument()
+    expect(screen.getByText(/1\.000,00 · 1 KG/)).toBeInTheDocument()
     rerender(<LastUpdate updates={[]} now={50} label="Baut" />)
     expect(screen.getByText('No earlier price')).toBeInTheDocument()
   })

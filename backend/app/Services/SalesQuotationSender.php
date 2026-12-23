@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * An approved quotation to its customer:
- *   email     by itself once the Direktur approved it (the link and the PDF), and again when Sales asks
+ *   email     by itself once the Direktur approved it (the PDF attached), and again when Sales asks
  *   WhatsApp  a message ready to send, opened by Sales: whether it was really sent is not known here
  * Nothing here can undo the approval. What happened is kept in the quotation's activity (EMAIL_SENT, EMAIL_FAILED,
  * WHATSAPP_OPENED).
@@ -26,22 +26,7 @@ class SalesQuotationSender
     /** Why this server sends no email to customers (null = it does). */
     public static function emailBlocked(): ?string
     {
-        if (! PurchaseOrderShareService::mailReady()) {
-            return 'Akun email pengirim belum dipasang di server ini.';
-        }
-
-        return self::publicAddress() ? null : 'Alamat server ini hanya bisa dibuka dari jaringan kantor, jadi customer tidak bisa membuka link-nya.';
-    }
-
-    /** Can someone outside the office open this server's address? */
-    public static function publicAddress(): bool
-    {
-        $host = (string) parse_url(self::base(), PHP_URL_HOST);
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
-        }
-
-        return str_contains($host, '.') && ! str_ends_with($host, '.local');
+        return PurchaseOrderShareService::mailReady() ? null : 'Akun email pengirim belum dipasang di server ini.';
     }
 
     /** After the approval. Never throws: the approval stands whatever happens here. */
@@ -74,12 +59,11 @@ class SalesQuotationSender
         if ($why = self::emailBlocked()) {
             throw ValidationException::withMessages(['to' => $why]);
         }
-        $link = $this->linkUrl($q, $user);
         try {
             $pdf = app(SalesQuotationPdf::class)->render($q);
             $file = preg_replace('/[^A-Za-z0-9._-]+/', '-', $q->label()).'.pdf';
             $reply = $q->responsible?->email;
-            Mail::raw($this->message($q, $link), function ($m) use ($q, $to, $pdf, $file, $reply) {
+            Mail::raw($this->message($q, true), function ($m) use ($q, $to, $pdf, $file, $reply) {
                 $m->to($to)->subject("Sales Quotation {$q->label()} - ".config('stockwise.company.name'))->attachData($pdf, $file, ['mime' => 'application/pdf']);
                 // the accounts made here end in .local: no one can answer to those
                 if ($reply && filter_var($reply, FILTER_VALIDATE_EMAIL) && ! str_ends_with(strtolower($reply), '.local')) {
@@ -107,7 +91,7 @@ class SalesQuotationSender
         if ($phone === null) {
             throw ValidationException::withMessages(['to' => 'Nomor WhatsApp tidak valid (mis. 0812… atau +62812…).']);
         }
-        $text = $this->message($q, $this->linkUrl($q, $user));
+        $text = $this->message($q, false);
         $this->keep($q, ['customer_whatsapp' => trim($to)]);
         $this->log($q, 'WHATSAPP_OPENED', $user, $phone, false);
 
@@ -127,24 +111,13 @@ class SalesQuotationSender
         }
     }
 
-    private function linkUrl(SalesQuotation $q, User $user): string
-    {
-        $this->quotations->link($q, $user);
-
-        return self::base().'/quotation/'.SalesQuotation::whereKey($q->rootId())->value('link_token');
-    }
-
-    private static function base(): string
-    {
-        return rtrim((string) (config('stockwise.share_url') ?: config('app.url')), '/');
-    }
-
-    private function message(SalesQuotation $q, string $link): string
+    private function message(SalesQuotation $q, bool $email): string
     {
         $to = $q->contact_person ? "Bapak/Ibu {$q->contact_person}\n{$q->customer_name}" : $q->customer_name;
 
-        return "Yth. {$to},\n\nBerikut Sales Quotation {$q->label()} dari PT Surya Inti Gas, berlaku sampai {$q->valid_until?->format('d/m/Y')}.\n\n"
-            ."Lihat dan jawab quotation (terima, minta perubahan, atau tolak) di sini:\n{$link}\n\nTerima kasih."
+        return "Yth. {$to},\n\nBerikut Sales Quotation {$q->label()} dari PT Surya Inti Gas, berlaku sampai {$q->valid_until?->format('d/m/Y')}."
+            .($email ? ' Dokumen quotation terlampir (PDF).' : '')
+            ."\n\nMohon konfirmasi (terima, minta perubahan, atau tolak) dengan membalas pesan ini.\n\nTerima kasih."
             .($q->sender_name ? "\n{$q->sender_name}" : '');
     }
 

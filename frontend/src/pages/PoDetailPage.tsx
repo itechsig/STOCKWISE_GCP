@@ -1,3 +1,4 @@
+import { rupiah } from '@/lib/money'
 import { DirectorPickTag } from '@/components/DirectorPickTag'
 import { Trash2 } from 'lucide-react'
 import { usePriceReference } from '@/features/priceList/api'
@@ -9,7 +10,6 @@ import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { DataTable, type Column } from '@/components/DataTable'
 import { PrintDocButton } from '@/components/PrintDocButton'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { RequestStatusBadge } from '@/components/ui/request-badge'
@@ -29,7 +29,6 @@ import { LinePriceInfo, PoUnitNote } from '@/components/purchasing/LinePriceInfo
 import { SendToVendorModal } from '@/components/purchasing/SendToVendorModal'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
 
 const lineColumns: Column<PoLine>[] = [
   { key: 'code', header: 'Code', cell: (l) => <span className="text-[13px]">{l.item_code ?? '—'}</span> },
@@ -97,7 +96,7 @@ export function PoDetailPage() {
   const lines = po.items ?? []
   // one vendor for every line: it is in the header, no column for it
   const oneVendor = new Set(lines.map((l) => l.vendor_name ?? '')).size <= 1
-  const vendors = (po.vendors?.length ?? 0) > 1 ? po.vendors!.map((v) => v.name).join(' · ') : po.vendor?.name ?? po.vendor_name ?? '—'
+  const vendors = (po.vendors?.length ?? 0) > 1 ? po.vendors!.map((v) => v.name).join(' · ') : po.vendor?.name ?? po.vendor_name ?? null
   const activity: ActivityItem[] = (po.approval_log ?? []).map((l) => ({
     id: l.id, label: LOG_TEXT[l.action] ?? l.action, who: l.user_name, at: l.created_at, note: l.note,
     tone: l.action === 'REJECT' ? 'warn' : l.action === 'DIAJUKAN' ? 'wait' : 'ok',
@@ -107,12 +106,8 @@ export function PoDetailPage() {
     <DocPage
       chatter={<Chatter type="purchase_order" id={poId} />}
       back={{ to: '/purchase-orders', label: 'Purchase Order List' }}
-      kind="Purchase Order"
       number={po.number}
-      status={<>
-        <RequestStatusBadge status={po.status} />
-        {isFromAccurate ? <Badge variant="default">Accurate</Badge> : <Badge variant="neutral">STOCKWISE</Badge>}
-      </>}
+      status={<RequestStatusBadge status={po.status} />}
       subtitle={vendors}
       actions={<>
         {!isFromAccurate && po.status === 'DRAFT' && !stockwise && hasPermission('po.approve') && (
@@ -123,7 +118,7 @@ export function PoDetailPage() {
           <Button size="sm" variant={po.status === 'APPROVED' ? 'default' : 'outline'} onClick={() => setSending(true)}>Send PO</Button>
         )}
         <PrintDocButton url={`/api/purchase-orders/${po.id}/print`} docType="po" />
-        <TemplatePrintButton docType="PO" id={po.id} />
+        <TemplatePrintButton docType="PO" label="Design" id={po.id} />
         {!isFromAccurate && !['RECEIVED', 'CLOSED', 'CANCELLED', 'PARTIAL_RECEIVED'].includes(po.status) && hasPermission('po.cancel') && (
           <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={action.isPending}
             onClick={async () => { if (await confirmDialog({ title: `Cancel ${po.number}?`, message: 'A cancelled PO cannot be processed again.', confirmLabel: 'Cancel PO', danger: true })) run('cancel', { reason: 'Cancelled from the UI' }) }}>
@@ -142,12 +137,10 @@ export function PoDetailPage() {
         <FieldGrid cols={3} items={[
           { label: 'Date', value: po.date ? new Date(po.date).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—' },
           { label: 'Estimated arrival', value: po.expected_date ? new Date(po.expected_date).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—' },
-          { label: 'Total', value: <span className="font-semibold tabular-nums">{rupiah(po.total)}</span> },
           { label: 'Created', value: new Date(po.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) },
           { label: 'Approved', value: po.approved_at ? new Date(po.approved_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—' },
           { label: 'Supplier address', value: po.supplier_address, hidden: !po.supplier_address },
           { label: 'Ship to', value: <>{po.ship_to_name}{po.ship_to_address && <div className="text-xs text-muted-foreground">{po.ship_to_address}</div>}</>, hidden: !po.ship_to_name },
-          { label: 'From Purchase Request', value: po.from_ppb_approval, hidden: !po.from_ppb_approval },
         ]} />
       </DocSection>
 
@@ -183,7 +176,7 @@ function PurchaseProof({ po, onError }: { po: PurchaseOrder; onError: (m: string
   const [opening, setOpening] = useState(false)
   const pick = (file?: File) => {
     if (!file) return
-    if (file.size > 15 * 1024 * 1024) return onError('Ukuran file maksimal 15 MB.')
+    if (file.size > 15 * 1024 * 1024) return onError('The file may be at most 15 MB.')
     onError(null)
     upload.mutate(file, { onError: (e) => onError(apiErrorMessage(e)), onSettled: () => { if (input.current) input.current.value = '' } })
   }
@@ -196,20 +189,20 @@ function PurchaseProof({ po, onError }: { po: PurchaseOrder; onError: (m: string
     <Card className={po.proof ? TONE_EDGE.ok : TONE_EDGE.info}>
       <CardContent className="flex flex-col gap-3 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="font-medium">{po.proof ? 'Purchased' : 'Upload purchase proof'}</div>
+          <div className="font-medium">Purchase proof</div>
           <div className="break-words text-xs text-muted-foreground">
             {po.proof
-              ? `Proof: ${po.proof.file_name ?? 'file'}${po.proof.at ? ` · ${new Date(po.proof.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''} — items received through Receipt.`
-              : 'The PO is approved. Upload the purchase receipt / invoice (photo or PDF); the status becomes "Purchased" automatically.'}
+              ? `${po.proof.file_name ?? 'file'}${po.proof.at ? ` · ${new Date(po.proof.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`
+              : 'Receipt or invoice, photo or PDF'}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {po.proof && <Button size="sm" variant="outline" disabled={opening} onClick={view}>{opening ? 'Opening…' : 'View proof'}</Button>}
+          {po.proof && <Button size="sm" variant="outline" disabled={opening} onClick={view}>{opening ? 'Opening…' : 'View'}</Button>}
           {po.can_upload_proof && <>
             <input ref={input} type="file" className="hidden" accept="image/png,image/jpeg,image/webp,application/pdf"
               onChange={(e) => pick(e.target.files?.[0])} />
             <Button size="sm" variant={po.proof ? 'outline' : 'default'} disabled={upload.isPending} onClick={() => input.current?.click()}>
-              {upload.isPending ? 'Uploading…' : po.proof ? 'Change proof' : 'Upload purchase proof'}
+              {upload.isPending ? 'Uploading…' : po.proof ? 'Change' : 'Upload'}
             </Button>
           </>}
         </div>
@@ -226,6 +219,8 @@ function DirectorApproval({ po, onError }: { po: PurchaseOrder; onError: (m: str
   const [note, setNote] = useState('')
   const waitingEntry = po.status === 'MENUNGGU_PO'
   const meta = po.approval_status ? PO_APPROVAL[po.approval_status] : null
+  // nothing to do here: the status beside the number already says where it is
+  if (!po.can_complete && !po.can_approve) return null
   const run = (name: string, body?: unknown) => action.mutate({ action: name, body }, { onSuccess: () => { setRejecting(false); setNote('') }, onError: (e) => onError(apiErrorMessage(e)) })
 
   return (
@@ -233,10 +228,7 @@ function DirectorApproval({ po, onError }: { po: PurchaseOrder; onError: (m: str
       <CardContent className="space-y-3 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-medium">{waitingEntry ? 'Waiting for PO — its items are in Draft PO' : meta?.label ?? 'PO STOCKWISE'}</div>
-            <div className="text-xs text-muted-foreground">
-              {po.from_ppb_approval ? `From Purchase Request ${po.from_ppb_approval} already approved. ` : ''}STOCKWISE POs are approved by the Director before being sent to the vendor.
-            </div>
+            <div className="font-medium">{waitingEntry ? 'Waiting for PO — its items are in Draft PO' : meta?.label}</div>
           </div>
           <div className="flex flex-wrap gap-2">
             {po.can_complete && (waitingEntry

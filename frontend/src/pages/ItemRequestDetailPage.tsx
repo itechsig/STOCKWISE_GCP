@@ -997,10 +997,10 @@ export function ItemRequestDetailPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className=" text-sm font-semibold">{req.number}</span>
-              <OriginBadge origin={req.origin} withNumber />
+              <OriginBadge origin={req.origin} withNumber={!isSale(req)} />
               <RequestStatusBadge status={req.status} label={req.status_label} />
               {req.urgency === 'URGENT' && <span className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200"><AlertTriangle className="size-3.5" />Urgent</span>}
-              <span className="text-xs text-muted-foreground">{req.form_label}{req.form_detail_label && req.form_detail ? ` · ${req.form_detail_label}: ${req.form_detail}` : ''}</span>
+              <span className="text-xs text-muted-foreground">{req.origin ? '' : req.form_label}{req.form_detail_label && req.form_detail ? ` · ${req.form_detail_label}: ${req.form_detail}` : ''}</span>
             </div>
           </div>
           {/* like Classroom's "Tenggat" */}
@@ -1054,7 +1054,7 @@ export function ItemRequestDetailPage() {
                     <CheckCircle2 className={cn('mt-0.5 size-4 shrink-0', req.status === 'SELESAI' ? 'text-emerald-600' : 'text-muted-foreground')} />
                     <div>
                       <div className="font-medium">{req.status === 'SELESAI' ? (isSale(req) ? 'Done — shipped to the customer' : 'Done — items received') : 'Nothing for you to do'}</div>
-                      <p className="text-xs text-muted-foreground">{info ? `Now: ${info.who ? `${info.who} — ` : ''}${req.status_label}` : req.status_label}</p>
+                      {info?.who && <p className="text-xs text-muted-foreground">Now: {info.who}</p>}
                     </div>
                   </div>
                 )}
@@ -1098,8 +1098,8 @@ export function ItemRequestDetailPage() {
             <section className="rounded-lg border border-orange-200 bg-orange-50/60 px-4 py-3 text-sm dark:border-orange-900 dark:bg-orange-950/20" aria-label="Shipment">
               <div className="flex items-center gap-2 font-medium"><Truck className="size-4 text-orange-700" /> Shipment for <Link to={`/sales-orders/${req.origin.id}`} className="text-primary hover:underline">{req.origin.number}</Link></div>
               <dl className="mt-2 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-                {([['Customer', req.origin.customer], ['Customer PO no.', req.origin.customer_po], ['Delivery address', req.origin.address], ['Delivery date', req.origin.delivery_date ? fmtDate(req.origin.delivery_date) : null]] as const).map(([k, v]) => (
-                  <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd>{v || '-'}</dd></div>
+                {([['Customer PO no.', req.origin.customer_po], ['Delivery address', req.origin.address], ['Delivery date', req.origin.delivery_date && req.origin.delivery_date !== req.needed_date ? fmtDate(req.origin.delivery_date) : null]] as const).filter(([, v]) => v).map(([k, v]) => (
+                  <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd>{v}</dd></div>
                 ))}
               </dl>
             </section>
@@ -1114,8 +1114,9 @@ export function ItemRequestDetailPage() {
             </div>
           )}
 
-          {req.note && (
-            <div className="whitespace-pre-wrap rounded-lg bg-muted/40 px-4 py-3 text-sm"><span className="mb-0.5 block text-xs text-muted-foreground">{req.origin ? 'Made for' : 'Requester notes'}</span>{req.note}</div>
+          {/* the automatic note of a document's request only repeats that document */}
+          {req.note && !(req.origin && req.note.includes(req.origin.number)) && (
+            <div className="whitespace-pre-wrap rounded-lg bg-muted/40 px-4 py-3 text-sm"><span className="mb-0.5 block text-xs text-muted-foreground">Requester notes</span>{req.note}</div>
           )}
           {req.verify_note && (
             <div className="whitespace-pre-wrap rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950"><span className="mb-0.5 block text-xs text-blue-700">Warehouse admin notes</span>{req.verify_note}</div>
@@ -1139,9 +1140,8 @@ export function ItemRequestDetailPage() {
           {open.length > 0 && (
             <section id="verifikasi" className="scroll-mt-20 space-y-2">
               <div className="flex items-center justify-between gap-2 px-1">
-                <h2 className="text-[15px] font-medium">Item verification{selected ? <span className="font-normal text-muted-foreground"> · {selectedIdx + 1} from {open.length}</span> : null}</h2>
+                <h2 className="text-[15px] font-medium">Item verification{selected ? <span className="font-normal text-muted-foreground"> · {selectedIdx + 1} of {open.length}</span> : null}</h2>
                 <div className="flex items-center gap-1">
-                  <span className="mr-1 text-xs text-muted-foreground">{matched} from {open.length} matched</span>
                   <Button type="button" variant="outline" size="sm" className="h-8 px-2" aria-label="Previous item" disabled={selectedIdx <= 0} onClick={() => setSelectedLineId(open[selectedIdx - 1].id)}><ChevronLeft className="size-4" /></Button>
                   <Button type="button" variant="outline" size="sm" className="h-8 px-2" aria-label="Next item" disabled={selectedIdx < 0 || selectedIdx >= open.length - 1} onClick={() => setSelectedLineId(open[selectedIdx + 1].id)}><ChevronRight className="size-4" /></Button>
                 </div>
@@ -1178,10 +1178,8 @@ function InfoList({ req }: { req: ItemRequestDetail }) {
     <>
       <div className="border-b px-4 py-3 text-[15px] font-medium">Information</div>
       <dl className="divide-y px-4 text-sm">
-        {isSale(req) && <Row label="Customer">{req.origin?.customer ?? '-'}</Row>}
-        <Row label={isSale(req) ? 'Sales' : 'Requester'}>{req.requester_name ?? '-'}</Row>
         {req.requester_contact && <Row label="Contact">{req.requester_contact}</Row>}
-        <Row label="Division">{req.divisi || '-'}</Row>
+        {isSale(req) && req.divisi && <Row label="Division">{req.divisi}</Row>}
         <Row label="Sent via">{req.origin ? req.source_label : req.source === 'LINK' ? 'Form links' : 'Application'}</Row>
         {req.requester_location && <Row label="Network"><span className={req.requester_location === 'Outside Office' ? 'text-amber-700' : ''}>{req.requester_location}</span></Row>}
         <Row label="Verified">{req.processed_at ? `${fmtDateTime(req.processed_at)}${req.processed_by_name ? ` · ${req.processed_by_name}` : ''}` : 'Not yet'}</Row>

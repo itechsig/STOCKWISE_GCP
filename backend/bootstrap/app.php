@@ -37,6 +37,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'permission' => CheckPermission::class,
+            // /api/v1 for other systems (API key), and the screens that manage it
+            'integration.api' => \App\Http\Middleware\IntegrationGateway::class,
+            'integration.ready' => \App\Http\Middleware\IntegrationReady::class,
             // Sanctum token abilities (distinct from human RBAC's `permission:` alias above).
             'abilities' => CheckAbilities::class,
         ]);

@@ -39,11 +39,6 @@ export function PrintTemplateListPage() {
         title="Print Designs"
         actions={<Button size="sm" onClick={() => setAdding(true)} disabled={!catalog.data}><Plus className="size-4" /> New design</Button>}
       />
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        Templates for printing documents on plain paper (A3, A4, A5 or a custom size). Each document type can have several designs;
-        the <b>default</b> one is offered first when printing. Leave <i>Who can print</i> empty to let everyone who sees the document use it.
-      </p>
-
       <div className="flex flex-wrap items-center gap-2">
         <Select className="h-9 w-64" value={type} onChange={(e) => setType(e.target.value as DocType | '')}>
           <option value="">All document types</option>

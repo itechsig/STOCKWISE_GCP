@@ -1,3 +1,4 @@
+import { rupiah as fullRupiah } from '@/lib/money'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, Loader2 } from 'lucide-react'
@@ -33,7 +34,7 @@ function Counts({ s }: { s: ModuleStats }) {
         const body = (
           <>
             <div className="text-xs font-medium text-muted-foreground">{k.label}</div>
-            <div className={cn('mt-0.5 truncate text-lg font-semibold tabular-nums', k.tone ? TONE[k.tone] : 'text-foreground')} title={k.format === 'rupiah' ? 'Rp ' + num(k.value) : undefined}>{k.format === 'rupiah' ? rupiah(k.value) : num(k.value)}</div>
+            <div className={cn('mt-0.5 truncate text-lg font-semibold tabular-nums', k.tone ? TONE[k.tone] : 'text-foreground')} title={k.format === 'rupiah' ? fullRupiah(k.value) : undefined}>{k.format === 'rupiah' ? rupiah(k.value) : num(k.value)}</div>
           </>
         )
         return k.to

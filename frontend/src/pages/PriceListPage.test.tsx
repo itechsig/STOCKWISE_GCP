@@ -45,12 +45,12 @@ describe('PriceListPage', () => {
 
     expect(await screen.findByRole('columnheader', { name: 'PT Vendor A' })).toBeInTheDocument()
     const bearing = screen.getByText('BRG.6204').closest('tr')!
-    expect(within(bearing).getByText('Rp25.000')).toBeInTheDocument()
+    expect(within(bearing).getByText('Rp 25.000,00')).toBeInTheDocument()
     expect(within(bearing).getByText(/Lowest/)).toBeInTheDocument()
     // green is the Direktur's pick, not the lowest price
-    expect(within(bearing).getByText('Pick').closest('button')).toBe(within(bearing).getByText('Rp25.000').closest('button'))
-    expect(within(bearing).getByText('Rp25.000').closest('button')).toHaveClass('bg-emerald-50')
-    expect(within(bearing).getByText('Rp23.500').closest('button')).not.toHaveClass('bg-emerald-50')
+    expect(within(bearing).getByText('Pick').closest('button')).toBe(within(bearing).getByText('Rp 25.000,00').closest('button'))
+    expect(within(bearing).getByText('Rp 25.000,00').closest('button')).toHaveClass('bg-emerald-50')
+    expect(within(bearing).getByText('Rp 23.500,00').closest('button')).not.toHaveClass('bg-emerald-50')
     expect(within(screen.getByText('REG.GAS').closest('tr')!).getByText(/Expired/)).toBeInTheDocument()
     const kabel = screen.getByText('KBL.NYA').closest('tr')!
     expect(within(kabel).getByText('No price yet')).toBeInTheDocument()
@@ -61,15 +61,15 @@ describe('PriceListPage', () => {
     mockApi()
     renderWithProviders(<PriceListPage />)
 
-    await userEvent.click(await screen.findByText('Rp25.000'))
+    await userEvent.click(await screen.findByText('Rp 25.000,00'))
     expect(await screen.findByRole('heading', { name: 'BRG.6204 · PT Vendor A' })).toBeInTheDocument()
     expect(await screen.findByDisplayValue('25000')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Price History/ }))
     expect(await screen.findByText('“Harga naik”')).toBeInTheDocument()
     // 24.000 → 25.000, and the first price 24.000
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getAllByText('Rp24.000')).toHaveLength(2)
-    expect(within(dialog).getByText('Rp25.000')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('Rp 24.000,00')).toHaveLength(2)
+    expect(within(dialog).getByText('Rp 25.000,00')).toBeInTheDocument()
   })
 
   it('switches to the List view and remembers it', async () => {

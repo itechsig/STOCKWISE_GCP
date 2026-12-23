@@ -1,6 +1,6 @@
 import {
   BarChart3, Building2, Calculator, BookOpen, ClipboardPen, Factory, FileText, FolderKanban, Handshake,
-  type LucideIcon, Settings, ShieldCheck, ShoppingCart, TrendingUp, Warehouse,
+  type LucideIcon, Plug, Settings, ShieldCheck, ShoppingCart, TrendingUp, Warehouse,
 } from 'lucide-react'
 import { type NavChild, type NavGroup, type NavItem } from '@/lib/navigation'
 
@@ -102,6 +102,17 @@ const LAUNCHER: LauncherDef[] = [
     ],
   },
   {
+    // step 1 (2026-12-22): chart of accounts, stock valuation, journals and the trial balance; payables / receivables follow
+    key: 'accounting', category: 'ops', label: 'Accounting', icon: Calculator, color: 'from-sky-600 to-blue-700', description: 'Bagan akun, nilai persediaan, jurnal otomatis dan neraca saldo',
+    targets: ['Journal Entries', 'Trial Balance', 'Inventory Valuation', 'Chart of Accounts', 'Automatic Accounts'],
+    menus: [
+      { label: 'Journals', pages: ['Journal Entries'] },
+      { label: 'Inventory', pages: ['Inventory Valuation'] },
+      { label: 'Reporting', pages: ['Trial Balance'] },
+      { label: 'Configuration', pages: ['Chart of Accounts', 'Automatic Accounts'] },
+    ],
+  },
+  {
     key: 'tracking', category: 'field', label: 'Tracking', icon: Handshake, color: 'from-emerald-500 to-green-700', description: 'Lending, external borrow, STPP, ban luar, maintenance, barang bekas',
     targets: ['Tracking'],
     menus: [
@@ -120,7 +131,16 @@ const LAUNCHER: LauncherDef[] = [
       { label: 'System', pages: ['Update Alert', 'Auto Refresh', 'Print Designs'] },
     ],
   },
-  { key: 'accounting', category: 'soon', label: 'Accounting', icon: Calculator, color: 'from-sky-600 to-blue-700', description: 'Jurnal, hutang piutang dan laporan keuangan', comingSoon: true },
+  {
+    key: 'integration', category: 'admin', label: 'API & Integration', icon: Plug, color: 'from-fuchsia-500 to-purple-700', description: 'Koneksi ke sistem lain: API, webhook, sinkronisasi dan log',
+    targets: ['Integration Dashboard', 'Integrations', 'Published API', 'Webhooks', 'Synchronization', 'API Logs', 'API Documentation'],
+    menus: [
+      { label: 'Integrations', pages: ['Integration Dashboard', 'Integrations'] },
+      { label: 'Data Exchange', pages: ['Synchronization', 'Webhooks'] },
+      { label: 'Published API', pages: ['Published API', 'API Documentation'] },
+      { label: 'Logs', pages: ['API Logs'] },
+    ],
+  },
   { key: 'assets', category: 'soon', label: 'Assets', icon: Building2, color: 'from-stone-500 to-stone-700', description: 'Daftar aset, penyusutan dan penempatan', comingSoon: true },
   { key: 'documents', category: 'soon', label: 'Documents', icon: FileText, color: 'from-amber-500 to-orange-600', description: 'Arsip dokumen dan berkas perusahaan', comingSoon: true },
   { key: 'projects', category: 'soon', label: 'Projects', icon: FolderKanban, color: 'from-violet-500 to-purple-700', description: 'Proyek, tahapan dan tugas tim', comingSoon: true },

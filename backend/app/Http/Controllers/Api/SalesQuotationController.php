@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\ItemAlias;
 use App\Models\Customer;
+use App\Models\ItemAlias;
 use App\Models\SalesInformation;
 use App\Models\SalesQuotation;
 use App\Services\Mrp\MrpQty;
@@ -82,7 +82,6 @@ class SalesQuotationController extends Controller
             $q->load('workshop:id,name');
         }
         $user = $request->user();
-        $root = SalesQuotation::find($q->rootId());
         $order = $this->service->order($q);
         $names = DB::table('users')->whereIn('id', array_filter([$q->submitted_by, $q->decided_by, $q->approved_by, $q->po_checked_by, $q->confirmed_by, $q->cancelled_by]))->pluck('name', 'id');
         $step = fn (string $s, string $by) => $q->{"{$s}_at"} ? ['at' => $this->iso($q->{"{$s}_at"}), 'by' => $names[$q->{$by}] ?? null] : null;
@@ -111,7 +110,6 @@ class SalesQuotationController extends Controller
             'customer_response' => $q->customer_response ? ['value' => $q->customer_response, 'name' => $q->customer_response_name, 'note' => $q->customer_response_note, 'at' => $this->iso($q->customer_responded_at)] : null,
             'po' => ['number' => $q->po_number, 'date' => $q->po_date?->toDateString(), 'status' => $q->po_status, 'checked' => $step('po_checked', 'po_checked_by'),
                 'differences' => $q->po_mismatch ? json_decode($q->po_mismatch, true) : []],
-            'link' => $root?->link_token ? ['path' => "/quotation/{$root->link_token}", 'created_at' => $this->iso($root->link_created_at), 'viewed_at' => $this->iso($root->link_viewed_at)] : null,
             'lines' => $q->lines()->with('item:id,product_kind')->get()->map(fn ($l) => [
                 'id' => $l->id, 'line_type' => $l->line_type, 'item_id' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'kind' => $l->item?->product_kind ?? ($l->line_type === 'ITEM' ? 'BARANG' : $l->line_type),
                 'qty' => MrpQty::num($l->qty), 'unit' => $l->unit, 'base_qty' => MrpQty::num($l->base_qty), 'base_unit' => $l->base_unit,
@@ -138,7 +136,6 @@ class SalesQuotationController extends Controller
                 'confirm' => $create && $blockers === [] && ($order || ! SalesOrderService::standalone()),
                 'order' => SalesOrderService::standalone() && $user->hasPermission('so.create') && $q->status === 'APPROVED' && $q->isAccepted() && ! $order && ! $open,
                 'confirm_applies' => $applies,
-                'link' => $create && in_array($q->status, ['APPROVED', 'CONFIRMED'], true),
                 'send' => $create && app(SalesQuotationSender::class)->sendable($q),
                 'cancel' => $create && ! $q->isClosed() && in_array($q->status, ['DRAFT', 'WAITING', 'REVISION', 'APPROVED', 'REJECTED'], true),
                 'files' => $create && ! in_array($q->status, ['CANCELLED', 'SUPERSEDED'], true),
@@ -164,7 +161,7 @@ class SalesQuotationController extends Controller
             'form_ready' => $ready,
             'business_units' => SalesQuotation::BUSINESS_UNITS,
             'billing_ready' => SalesQuotation::billingReady(),
-            'contacts' => $customer && $past ? $past->orderByDesc('id')->pluck('contact_person')->unique()->take(20)->values() : [],
+            'contacts' => $customer && $past ? $past->orderByDesc('id')->pluck('contact_person')->prepend(Customer::find($customer)?->contact_person)->filter()->unique()->take(20)->values() : [],
             'contact_ready' => SalesQuotation::contactReady(), 'email_blocked' => SalesQuotationSender::emailBlocked(),
             'send_to' => $this->contactOf($customer),
             'last_terms' => $ready ? SalesQuotation::query()->whereNotNull('terms_conditions')->when($customer, fn ($x) => $x->where('customer_id', $customer))->orderByDesc('id')->value('terms_conditions') : null,
@@ -228,13 +225,6 @@ class SalesQuotationController extends Controller
         return $this->show($request, $this->service->cancel($quotation, $request->user(), $data['reason'] ?? null));
     }
 
-    public function link(Request $request, SalesQuotation $quotation): JsonResponse
-    {
-        abort_unless(in_array($quotation->status, ['APPROVED', 'CONFIRMED'], true), 422, 'Link pelanggan dibuat setelah quotation disetujui Direktur.');
-
-        return $this->show($request, $this->service->link($quotation, $request->user(), $request->boolean('renew')));
-    }
-
     /** {channel: email|whatsapp, to}: an approved quotation to its customer, see SalesQuotationSender. */
     public function send(Request $request, SalesQuotation $quotation, SalesQuotationSender $sender): JsonResponse
     {
@@ -247,11 +237,6 @@ class SalesQuotationController extends Controller
         }
 
         return response()->json(['data' => $this->show($request, $quotation->refresh())->getData(true)['data'], 'whatsapp_url' => $url]);
-    }
-
-    public function revokeLink(Request $request, SalesQuotation $quotation): JsonResponse
-    {
-        return $this->show($request, $this->service->revokeLink($quotation, $request->user()));
     }
 
     // ------------------------------------------------------------------ documents (shared by all versions)
@@ -317,7 +302,7 @@ class SalesQuotationController extends Controller
             ? ['status' => $e->action, 'to' => $e->note, 'at' => $this->iso($e->created_at)] : null;
 
         return ['email' => $last(['EMAIL_SENT', 'EMAIL_FAILED']), 'whatsapp' => $last(['WHATSAPP_OPENED']),
-            'email_blocked' => SalesQuotationSender::emailBlocked(), 'public' => SalesQuotationSender::publicAddress()];
+            'email_blocked' => SalesQuotationSender::emailBlocked()];
     }
 
     /** Where this customer's quotations go: its last one, else Master Customer (a landline is no WhatsApp number). */

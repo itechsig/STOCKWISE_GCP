@@ -44,7 +44,6 @@ function VendorForm({ open, vendor, onClose }: { open: boolean; vendor: Vendor |
 
   return (
     <Modal form open={open} onClose={onClose} title={vendor ? `Edit ${vendor.name}` : 'Add Vendor / Supplier'} className="max-w-lg"
-      description="One master for vendors and suppliers: used in PO, Receipt, and Return."
       footer={<>
         <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
         <Button size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
@@ -106,7 +105,7 @@ export function VendorsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Master Data · Vendors & Suppliers" icon={<Building2 className="size-5" />}
+      <PageHeader title="Vendors & Suppliers" icon={<Building2 className="size-5" />}
         subtitle="One master for vendors and suppliers: from Accurate and added in STOCKWISE."
         actions={canManage && <Button size="sm" onClick={() => { setEditing(null); setFormOpen(true) }}><Plus className="size-4" /> Add</Button>} />
 

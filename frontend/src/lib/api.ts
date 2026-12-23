@@ -36,7 +36,8 @@ export function setToken(token: string | null) {
 export const AUTH_EXPIRED_EVENT = 'stockwise:auth-expired'
 
 api.interceptors.response.use((res) => {
-  if (res.data && typeof res.data === 'object' && !(res.data instanceof Blob)) englishLabels(res.data)
+  // the data of other systems (API & Integration) is shown as it came
+  if (res.data && typeof res.data === 'object' && !(res.data instanceof Blob) && !res.config.url?.startsWith('/api/integrations')) englishLabels(res.data)
   return res
 })
 

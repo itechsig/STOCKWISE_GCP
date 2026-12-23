@@ -80,7 +80,7 @@ export function AutoRefreshPage() {
   const { data } = useAutoRefresh()
   return (
     <div className="space-y-4">
-      <PageHeader title="Settings · Auto Refresh" />
+      <PageHeader title="Auto Refresh" />
       {data && <AutoRefreshForm saved={data} />}
     </div>
   )

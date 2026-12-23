@@ -1,9 +1,9 @@
+import { rupiah } from '@/lib/money'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import type { PoLine } from '@/features/purchasing/api'
 
-const rupiah = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 function Rows({ title, empty, rows }: { title: string; empty: string; rows: { head: string; sub: string; note?: string | null; price: number; unit?: string | null }[] }) {

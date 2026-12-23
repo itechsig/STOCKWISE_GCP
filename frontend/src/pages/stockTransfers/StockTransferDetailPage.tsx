@@ -37,7 +37,7 @@ export function StockTransferDetailPage() {
 
   return (
     <DocPage
-      back={{ to: '/stock-transfers', label: 'Stock Transfer' }} kind="Stock Transfer" number={d.number}
+      back={{ to: '/stock-transfers', label: 'Stock Transfer' }} number={d.number}
       status={<TransferStatusBadge status={d.status} />}
       subtitle={<span className="inline-flex flex-wrap items-center gap-2"><Route t={d} /> · {fmtDate(d.date)}</span>}
       actions={<>{d.can.reverse && <Button size="sm" variant="outline" onClick={() => { setReason(''); setAsking(true) }}><RotateCcw className="size-4" /> Cancel transfer</Button>}<TemplatePrintButton docType="TRANSFER" id={d.id} /></>}
@@ -45,11 +45,10 @@ export function StockTransferDetailPage() {
       {d.status === 'REVERSED' && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm"><b>Cancelled by {d.reversed_by} ({fmtAt(d.reversed_at)}):</b> {d.reverse_reason}. The goods went back to {d.from?.code}.</p>}
       <DocSection title="Information">
         <FieldGrid cols={3} items={[
-          { label: 'Date', value: fmtDate(d.date) },
-          { label: 'From warehouse', value: d.from ? `${d.from.code}${d.from.name !== d.from.code ? ` — ${d.from.name}` : ''}` : '–' },
-          { label: 'To warehouse', value: d.to ? `${d.to.code}${d.to.name !== d.to.code ? ` — ${d.to.name}` : ''}` : '–' },
+          // the route and the date are in the header: here only the warehouses' full names
+          { label: 'From', value: d.from?.name, hidden: d.from?.name === d.from?.code },
+          { label: 'To', value: d.to?.name, hidden: d.to?.name === d.to?.code },
           { label: 'Created by', value: `${d.created_by ?? '–'} · ${fmtAt(d.created_at)}` },
-          { label: 'Items', value: d.lines.length },
         ]} />
         {d.notes && <p className="mt-3 whitespace-pre-wrap border-t pt-3"><span className="text-muted-foreground">Notes: </span>{d.notes}</p>}
       </DocSection>

@@ -42,7 +42,6 @@ const columns: Column<PoListRow>[] = [
           <Link to={`/purchase-orders/${r.po_id}`} onClick={(e) => e.stopPropagation()} className="text-[13px] font-medium text-primary hover:underline">
             {r.po_number}
           </Link>
-          {r.is_manual && <Badge variant="neutral">Manual</Badge>}
         </span>
       </DocCell>
     ),
@@ -157,7 +156,6 @@ export function PoListPage() {
       />
 
       <FilterBar className="grid gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end" end={<>
-        {data && <span className="text-xs text-muted-foreground">{data.meta.total.toLocaleString('id-ID')} items</span>}
         <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={ALWAYS_VISIBLE} />
       </>}>
         <div className="relative sm:col-span-2 lg:w-80">

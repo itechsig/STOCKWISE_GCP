@@ -1,8 +1,7 @@
 import { Fragment, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Ban, CheckCircle2, Copy, GitBranch, Link2, Loader2, Mail, MessageCircle, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, GitBranch, Loader2, Mail, MessageCircle, MessageSquareReply, Paperclip, Pencil, Send, ShoppingBag, Undo2, XCircle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
@@ -19,57 +18,64 @@ import { fmtDate, fmtDateTime, fmtQty } from '@/features/mrp/api'
 import { NoteModal } from '@/components/mrp/OrderParts'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
-import { Activity, DocPage, DocSection, FieldGrid, MetaList } from '@/components/doc/DocLayout'
+import { Activity, DocPage, DocSection, MetaList } from '@/components/doc/DocLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { confirmDialog } from '@/components/ui/confirm'
-import { rupiah } from './SalesOrderDetailPage'
+import { rupiah, typed } from '@/lib/money'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
 /** The lines with their prices, and what the customer's PO said once it was checked. */
 export function SqLines({ sq }: { sq: SqDetail }) {
   const po = sq.po.status !== null
+  const discount = sq.lines.some((l) => l.discount_pct)
+  const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
+  const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-[13px]">
-        <thead className="bg-slate-100 text-left text-xs text-slate-600 dark:bg-muted dark:text-muted-foreground"><tr>
-          <th className="px-3 py-2">Item / description</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Price</th><th className="px-3 py-2 text-right">Disc.</th><th className="px-3 py-2 text-right">Subtotal</th>
-          {po && <><th className="px-3 py-2 text-right">PO qty</th><th className="px-3 py-2 text-right">PO price</th></>}
-        </tr></thead>
-        <tbody>
-          {sq.lines.map((l, i) => {
-            const qtyOff = po && l.po_qty !== null && l.po_qty !== l.qty
-            const priceOff = po && l.po_price !== null && l.po_price !== l.price
-            // a section header where the section changes (lines are saved section by section)
-            const head = !!l.section && l.section !== (i > 0 ? sq.lines[i - 1].section ?? null : null)
-            return (
-              <Fragment key={l.id}>
-              {head && <tr className="border-t bg-muted/30"><td colSpan={po ? 7 : 5} className="px-3 py-1.5 text-xs font-semibold">{l.section}</td></tr>}
-              <tr className="border-t">
-                <td className="px-3 py-2"><div className="font-medium">{l.description}</div><div className="text-xs text-muted-foreground">{l.line_type === 'TEXT' ? 'Text line · no stock' : l.line_type === 'FREE' ? 'Nama bebas · item dipilih admin gudang' : `${l.item_code}${l.kind === 'LIQUID' ? ' · Liquid' : l.kind === 'JASA' ? ' · Jasa' : ''}`}{l.note ? ` · ${l.note}` : ''}</div></td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{fmtQty(l.qty)} {l.unit}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(l.price)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : ''}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">{rupiah(l.line_total)}</td>
-                {po && <>
-                  <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', qtyOff && 'font-semibold text-red-700')}>{l.po_qty === null ? '-' : `${fmtQty(l.po_qty)} ${l.unit ?? ''}`}</td>
-                  <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', priceOff && 'font-semibold text-red-700')}>{l.po_price === null ? '-' : rupiah(l.po_price)}</td>
-                </>}
-              </tr>
-              </Fragment>
-            )
-          })}
-        </tbody>
-        <tfoot className="border-t text-right">
-          <tr><td colSpan={4} className="px-3 pt-2 text-muted-foreground">Subtotal</td><td className="whitespace-nowrap px-3 pt-2 tabular-nums">{rupiah(sq.subtotal)}</td></tr>
-          <tr><td colSpan={4} className="px-3 text-muted-foreground">{sq.ppn_rate ? `PPN ${fmtQty(sq.ppn_rate)}%` : 'No PPN'}</td><td className="whitespace-nowrap px-3 tabular-nums">{rupiah(sq.ppn_amount)}</td></tr>
-          <tr className="font-semibold"><td colSpan={4} className="px-3 pb-2">Total</td><td className="whitespace-nowrap px-3 pb-2 tabular-nums">{rupiah(sq.total)}</td></tr>
-        </tfoot>
-      </table>
-    </div>
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[13px]">
+          <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
+            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th><th className={cn(th, 'text-right')}>Qty</th><th className={cn(th, 'text-right')}>Price</th>
+            {discount && <th className={cn(th, 'text-right')}>Disc.</th>}<th className={cn(th, 'text-right')}>Subtotal</th>
+            {po && <><th className={cn(th, 'text-right')}>PO qty</th><th className={cn(th, 'text-right')}>PO price</th></>}
+          </tr></thead>
+          <tbody className="divide-y">
+            {sq.lines.map((l, i) => {
+              const qtyOff = po && l.po_qty !== null && l.po_qty !== l.qty
+              const priceOff = po && l.po_price !== null && l.po_price !== l.price
+              // a section header where the section changes (lines are saved section by section)
+              const head = !!l.section && l.section !== (i > 0 ? sq.lines[i - 1].section ?? null : null)
+              return (
+                <Fragment key={l.id}>
+                  {head && <tr className="bg-muted/30"><td colSpan={5 + (discount ? 1 : 0) + (po ? 2 : 0)} className="px-4 py-1.5 text-xs font-semibold">{l.section}</td></tr>}
+                  <tr className="align-top">
+                    <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{i + 1}</td>
+                    <td className="px-4 py-3"><div className="font-medium leading-snug">{l.description}</div><div className="mt-0.5 text-xs text-muted-foreground">{l.line_type === 'TEXT' ? 'Text line · no stock' : l.line_type === 'FREE' ? 'Free name · matched by the warehouse' : `${l.item_code}${l.kind === 'LIQUID' ? ' · Liquid' : l.kind === 'JASA' ? ' · Jasa' : ''}`}{l.note ? ` · ${l.note}` : ''}</div></td>
+                    <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}<span className="text-xs font-normal text-muted-foreground"> {l.unit}</span></td>
+                    <td className={num}>{rupiah(l.price)}</td>
+                    {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}
+                    <td className={cn(num, 'font-medium')}>{rupiah(l.line_total)}</td>
+                    {po && <>
+                      <td className={cn(num, qtyOff && 'font-semibold text-red-700')}>{l.po_qty === null ? '-' : `${fmtQty(l.po_qty)} ${l.unit ?? ''}`}</td>
+                      <td className={cn(num, priceOff && 'font-semibold text-red-700')}>{l.po_price === null ? '-' : rupiah(l.po_price)}</td>
+                    </>}
+                  </tr>
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <dl className="ml-auto w-full space-y-1.5 border-t px-4 py-3 text-[13px] tabular-nums sm:max-w-xs sm:border-t-0">
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Subtotal</dt><dd>{rupiah(sq.subtotal)}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{sq.ppn_rate ? `PPN ${fmtQty(sq.ppn_rate)}%` : 'No PPN'}</dt><dd>{rupiah(sq.ppn_amount)}</dd></div>
+        <div className="flex justify-between gap-4 border-t pt-2 text-base font-semibold"><dt>Total</dt><dd>{rupiah(sq.total)}</dd></div>
+      </dl>
+    </>
   )
 }
 
@@ -108,19 +114,18 @@ export function SqDecision({ sq, onDone }: { sq: SqDetail; onDone?: () => void }
     })
   }
   return (
-    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/60 p-3 dark:bg-amber-950/30">
-      <div className="text-sm font-medium">Director approval · selling prices and commercial terms of {sq.label}</div>
-      <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} aria-label="Decision note" className="bg-card"
-        placeholder={mode === 'REJECT' ? 'Why is it rejected? (required)' : mode === 'REVISION' ? 'What must Sales revise? (required)' : 'Note (optional)'} />
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+      <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} aria-label="Decision note" className="h-9 sm:min-w-[14rem] sm:flex-1"
+        placeholder={mode === 'REJECT' ? 'Why is it rejected? (required)' : mode === 'REVISION' ? 'What must Sales revise? (required)' : 'Notes (optional)'} />
       <div className="flex flex-wrap justify-end gap-2">
         {mode ? <>
-          <Button size="sm" variant="ghost" onClick={() => setMode(null)}>Back</Button>
-          <Button size="sm" disabled={step.decide.isPending} className={mode === 'REJECT' ? 'bg-red-600 text-white hover:bg-red-700' : undefined} onClick={() => run(mode)}>
+          <Button size="sm" variant="ghost" className="h-9" onClick={() => setMode(null)}>Cancel</Button>
+          <Button size="sm" disabled={step.decide.isPending} className={cn('h-9', mode === 'REJECT' && 'bg-red-600 text-white hover:bg-red-700')} onClick={() => run(mode)}>
             {mode === 'REJECT' ? <><XCircle className="size-4" /> Reject</> : <><Undo2 className="size-4" /> Send back for revision</>}</Button>
         </> : <>
-          <Button size="sm" variant="outline" className="border-orange-300 text-orange-700" onClick={() => setMode('REVISION')}><Undo2 className="size-4" /> Request revision</Button>
-          <Button size="sm" variant="outline" className="border-red-300 text-red-700" onClick={() => setMode('REJECT')}><XCircle className="size-4" /> Reject</Button>
-          <Button size="sm" disabled={step.decide.isPending} onClick={() => run('APPROVE')}>{step.decide.isPending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />} Approve</Button>
+          <Button size="sm" variant="outline" className="h-9 text-red-700 hover:bg-red-50" onClick={() => setMode('REJECT')}><XCircle className="size-4" /> Reject</Button>
+          <Button size="sm" variant="outline" className="h-9 text-orange-700 hover:bg-orange-50" onClick={() => setMode('REVISION')}><Undo2 className="size-4" /> Request revision</Button>
+          <Button size="sm" className="h-9" disabled={step.decide.isPending} onClick={() => run('APPROVE')}>{step.decide.isPending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />} Approve</Button>
         </>}
       </div>
     </div>
@@ -153,8 +158,8 @@ function FlowSteps({ sq }: { sq: SqDetail }) {
 
 /** A new Sales Order started with what this quotation says; its prices come from Sales Information. */
 const orderFrom = (sq: SqDetail): SalesPrefill => ({
-  customer: sq.customer!, delivery_address: sq.delivery_address, delivery_method: sq.delivery_method, delivery_note: sq.delivery_note, customer_po: sq.po.number, payment_terms: sq.payment_terms,
-  lines: sq.lines.map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: String(l.qty), note: l.note })),
+  customer: sq.customer!, billing_address: sq.billing_address, contact_person: sq.contact_person, delivery_address: sq.delivery_address, delivery_method: sq.delivery_method, delivery_note: sq.delivery_note, customer_po: sq.po.number, payment_terms: sq.payment_terms,
+  lines: sq.lines.map((l) => ({ item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit, baseUnit: l.base_unit, qty: typed(l.qty), note: l.note })),
 })
 
 /** The customer's answer, recorded by Sales (phone, e-mail …). */
@@ -240,7 +245,6 @@ function SendToCustomer({ sq }: { sq: SqDetail }) {
             <Button variant="outline" className="shrink-0" disabled={busy} onClick={() => send('whatsapp')}><MessageCircle className="size-4" /> Open WhatsApp</Button>
           </div>
           {s.whatsapp && <p className="text-xs text-muted-foreground">Opened · {s.whatsapp.to} · {fmtDateTime(s.whatsapp.at)}</p>}
-          {!s.public && <p className="text-xs text-amber-700 dark:text-amber-300">Link dari server ini hanya bisa dibuka di jaringan kantor.</p>}
         </div>
       </div>
     </DocSection>
@@ -286,22 +290,16 @@ function SqDocuments({ sq }: { sq: SqDetail }) {
 export function SalesQuotationDetailPage() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
-  const { hasPermission: can } = useAuth()
   const { data: sq, isLoading } = useSq(id)
   const step = useSqStep(id)
   const [ask, setAsk] = useState<'submit' | 'revise' | 'cancel' | 'respond' | 'confirm' | null>(null)
   const onError = (e: unknown) => toast.fromError(e, apiErrorMessage(e))
   if (isLoading || !sq) return <div className="space-y-4"><BackLink to="/sales-quotations" label="Sales Quotations" /><DetailFallback loading={isLoading} /></div>
   const done = (msg: string) => ({ onSuccess: () => { toast.success(msg); setAsk(null) }, onError })
-  const linkUrl = sq.link ? `${window.location.origin}${sq.link.path}` : null
-  const copyLink = async (url: string) => { try { await navigator.clipboard.writeText(url); toast.success('Quotation link copied.') } catch { toast.info(url) } }
 
   const actions = <>
     {sq.can.edit && <Button size="sm" variant="outline" onClick={() => navigate(`/sales-quotations/${sq.id}/edit`)}><Pencil className="size-4" /> Edit</Button>}
     {sq.can.submit && <Button size="sm" onClick={() => setAsk('submit')}><Send className="size-4" /> Send to Director</Button>}
-    {sq.can.link && (linkUrl
-      ? <Button size="sm" variant="outline" onClick={() => void copyLink(linkUrl)}><Copy className="size-4" /> Copy customer link</Button>
-      : <Button size="sm" variant="outline" disabled={step.link.isPending} onClick={() => step.link.mutate(false, { onSuccess: (d) => { if (d.link) void copyLink(`${window.location.origin}${d.link.path}`) }, onError })}><Link2 className="size-4" /> Customer link</Button>)}
     {sq.can.respond && <Button size="sm" variant="outline" onClick={() => setAsk('respond')}><MessageSquareReply className="size-4" /> Customer answer</Button>}
     {sq.can.confirm && <Button size="sm" onClick={() => setAsk('confirm')}><ShoppingBag className="size-4" /> {sq.can.confirm_applies ? 'Apply to Sales Order' : 'Confirm → Sales Order'}</Button>}
     {sq.can.order && sq.customer && <Button size="sm" onClick={() => navigate('/sales-orders/new', { state: orderFrom(sq) })}><ShoppingBag className="size-4" /> Create Sales Order</Button>}
@@ -312,12 +310,12 @@ export function SalesQuotationDetailPage() {
   const showBlockers = !sq.order_apart && (sq.status === 'APPROVED' || sq.status === 'EXPIRED')
 
   return (
-    <DocPage back={{ to: '/sales-quotations', label: 'Sales Quotations' }} kind="Sales Quotation" number={sq.label} subtitle={sq.customer_name} actions={actions}
+    <DocPage back={{ to: '/sales-quotations', label: 'Sales Quotations' }} number={sq.label} subtitle={sq.customer_name} actions={actions}
       status={<><Badge variant={SQ_STATUS[sq.status].variant}>{SQ_STATUS[sq.status].label}</Badge>
         {sq.customer_response && <Badge variant={RESPONSE[sq.customer_response.value].variant}>{RESPONSE[sq.customer_response.value].label}</Badge>}
         {sq.po.status && <Badge variant={sq.po.status === 'VERIFIED' ? 'success' : 'danger'}>{sq.po.status === 'VERIFIED' ? 'PO verified' : 'PO differs'}</Badge>}</>}
       aside={<>
-        <DocSection title="Versions" count={sq.versions.length}>
+        {sq.versions.length > 1 && <DocSection title="Versions" count={sq.versions.length}>
           <ul className="space-y-1.5 text-sm">
             {sq.versions.map((v) => (
               <li key={v.id} className={cn('flex items-start justify-between gap-2', v.id === sq.id && 'font-semibold')}>
@@ -328,22 +326,15 @@ export function SalesQuotationDetailPage() {
               </li>
             ))}
           </ul>
-        </DocSection>
+        </DocSection>}
         <DocSection title="Information">
           <MetaList items={[
             { label: 'Sales', value: sq.responsible_name },
-            { label: 'Created', value: `${sq.created_by_name ?? '-'} · ${fmtDateTime(sq.created_at)}` },
-            { label: 'Sent to Director', value: sq.submitted ? `${sq.submitted.by ?? '-'} · ${fmtDateTime(sq.submitted.at)}` : null, hidden: !sq.submitted },
-            { label: 'Approved', value: sq.approved ? `${sq.approved.by ?? '-'} · ${fmtDateTime(sq.approved.at)}` : null, hidden: !sq.approved },
+            // who made, sent and approved it, and when, is in the Activity below
             { label: 'Director decision', value: sq.decision ? `${sq.decision.value.toLowerCase()} · ${sq.decision.by ?? '-'}${sq.decision.note ? ` · "${sq.decision.note}"` : ''}` : null, hidden: !sq.decision || sq.decision.value === 'APPROVED' },
-            { label: 'Customer link', value: sq.link ? `made ${fmtDate(sq.link.created_at)}${sq.link.viewed_at ? ` · opened ${fmtDateTime(sq.link.viewed_at)}` : ' · not opened yet'}` : null, hidden: !sq.link },
             { label: 'Sales Order', value: sq.order ? <Link className="text-primary hover:underline" to={`/sales-orders/${sq.order.id}`}>{sq.order.number}</Link> : null, hidden: !sq.order },
             { label: 'Cancel reason', value: sq.cancel_reason, hidden: !sq.cancel_reason },
           ]} />
-          {sq.link && sq.can.link && <div className="mt-2 flex gap-2">
-            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => step.link.mutate(true, { onSuccess: () => toast.success('New link made; the old one no longer opens.'), onError })}>Renew link</Button>
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive" onClick={() => step.revokeLink.mutate(undefined, { onSuccess: () => toast.success('Link revoked.'), onError })}>Revoke</Button>
-          </div>}
         </DocSection>
         <DocSection title="Activity"><Activity items={sq.activity.map((a) => ({ id: a.id, label: `${SQ_ACTIVITY[a.action] ?? a.action}${a.revision ? ` · Rev.${a.revision}` : ''}`, who: a.user_name, at: a.at, note: a.note,
           tone: ['CANCELLED', 'REJECTED', 'PO_MISMATCH', 'CUSTOMER_DECLINED'].includes(a.action) ? 'bad' : ['REVISION_REQUESTED', 'CUSTOMER_CHANGES', 'REVISED'].includes(a.action) ? 'warn' : ['APPROVED', 'PO_VERIFIED', 'CONFIRMED', 'CUSTOMER_ACCEPTED', 'REVISION_APPLIED'].includes(a.action) ? 'ok' : 'info' }))} /></DocSection>
@@ -367,25 +358,33 @@ export function SalesQuotationDetailPage() {
           {sq.can.revise && <p className="mt-2 text-sm">Revise the quotation to what the customer ordered and send it to the Director again, or ask the customer to correct the PO.</p>}
         </DocSection>
       )}
-      <DocSection title="Quotation">
-        <FieldGrid items={[
-          { label: 'Business Unit', value: sq.business_unit, hidden: !sq.business_unit }, { label: 'Contact Person', value: sq.contact_person, hidden: !sq.contact_person },
-          { label: 'Alamat Penagihan', value: sq.billing_address, hidden: !sq.billing_address }, { label: 'Pengirim', value: sq.sender_name, hidden: !sq.sender_name },
-          { label: 'Referensi RFQ', value: sq.rfq_reference, hidden: !sq.rfq_reference },
-          { label: 'Customer', value: sq.customer_name }, { label: 'Quotation date', value: fmtDate(sq.quotation_date) }, { label: 'Valid until', value: fmtDate(sq.valid_until) },
-          { label: 'Payment terms', value: sq.payment_terms, hidden: !sq.payment_terms }, { label: 'Delivery terms', value: sq.delivery_terms, hidden: !sq.delivery_terms }, { label: 'Delivery', value: deliveryText(sq.delivery_method, sq.delivery_note), hidden: !sq.delivery_method && !sq.delivery_note },
-          { label: 'Delivery address', value: sq.delivery_address, hidden: !sq.delivery_address, wide: true },
-          { label: 'Customer PO', value: sq.po.number ? `${sq.po.number} · ${fmtDate(sq.po.date)}${sq.po.checked ? ` · checked by ${sq.po.checked.by}` : ''}` : null, hidden: !sq.po.number },
-          { label: 'Customer answer', value: sq.customer_response ? `${RESPONSE[sq.customer_response.value].label} · ${sq.customer_response.name ?? ''}${sq.customer_response.note ? ` · "${sq.customer_response.note}"` : ''}` : null, hidden: !sq.customer_response, wide: true },
-          { label: 'Terms & Condition', value: sq.terms_conditions, hidden: !sq.terms_conditions, wide: true },
-          { label: 'Notes', value: sq.notes, wide: true },
-        ]} />
-      </DocSection>
+      <div className="grid gap-4 md:grid-cols-2">
+        <DocSection title="Customer">
+          <MetaList items={[
+            { label: 'Contact person', value: sq.contact_person || '—' },
+            { label: 'Billing address', value: sq.billing_address || '—' }, { label: 'Delivery address', value: sq.delivery_address || '—' },
+            { label: 'Customer answer', value: sq.customer_response ? [sq.customer_response.name, sq.customer_response.note && `"${sq.customer_response.note}"`].filter(Boolean).join(' · ') : null, hidden: !sq.customer_response },
+            { label: 'Customer PO', value: sq.po.number ? `${sq.po.number} · ${fmtDate(sq.po.date)}${sq.po.checked ? ` · checked by ${sq.po.checked.by}` : ''}` : null, hidden: !sq.po.number },
+          ]} />
+        </DocSection>
+        <DocSection title="Quotation">
+          <MetaList items={[
+            { label: 'Date', value: fmtDate(sq.quotation_date) }, { label: 'Valid until', value: fmtDate(sq.valid_until) },
+            { label: 'RFQ reference', value: sq.rfq_reference || '—' },
+            { label: 'Sender', value: sq.sender_name, hidden: !sq.sender_name },
+            { label: 'Payment terms', value: sq.payment_terms, hidden: !sq.payment_terms }, { label: 'Delivery terms', value: sq.delivery_terms, hidden: !sq.delivery_terms },
+            { label: 'Delivery', value: deliveryText(sq.delivery_method, sq.delivery_note), hidden: !sq.delivery_method && !sq.delivery_note },
+          ]} />
+        </DocSection>
+      </div>
+      <DocSection title="Items" count={sq.lines.length} flush><SqLines sq={sq} /></DocSection>
       <SqChanges sq={sq} />
-      <DocSection title="Lines" count={sq.lines.length} flush><SqLines sq={sq} /></DocSection>
-      {can('si.view') && sq.references.length > 0 && (
-        <DocSection title="Sales Information (reference)" count={sq.references.length}>
-          <ul className="space-y-1 text-sm">{sq.references.map((r) => <li key={r.id}><span className="font-medium">{r.kind_label}: {r.title}</span><span className="text-muted-foreground">{[r.item_code, r.price != null ? `${rupiah(r.price)}${r.unit ? ` / ${r.unit}` : ''}` : null, r.payment_terms, r.delivery_terms, r.content].filter(Boolean).map((x) => ` · ${x}`)}</span></li>)}</ul>
+      {(sq.terms_conditions || sq.notes) && (
+        <DocSection title="Terms and notes">
+          <dl className="grid gap-4 sm:grid-cols-2">
+            {sq.terms_conditions && <div className={cn(!sq.notes && 'sm:col-span-2')}><dt className="text-xs text-muted-foreground">Terms &amp; Condition</dt><dd className="mt-1 whitespace-pre-wrap break-words">{sq.terms_conditions}</dd></div>}
+            {sq.notes && <div className={cn(!sq.terms_conditions && 'sm:col-span-2')}><dt className="text-xs text-muted-foreground">Notes</dt><dd className="mt-1 whitespace-pre-wrap break-words">{sq.notes}</dd></div>}
+          </dl>
         </DocSection>
       )}
       <SqDocuments sq={sq} />

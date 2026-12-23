@@ -36,7 +36,7 @@ describe('PriceListDraftPage', () => {
     page()
     expect(await screen.findByRole('heading', { name: 'PL/26/XI/001' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /Sinar/ })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Price Sinar for Bearing' })).toHaveValue('25.000') // shown with thousands; the number itself when typing in it
+    expect(screen.getByRole('textbox', { name: 'Price Sinar for Bearing' })).toHaveValue('25.000,00') // shown with thousands; the number itself when typing in it
     const empty = screen.getByRole('textbox', { name: 'Price Jaya for Kabel' })
     expect(empty).toHaveAttribute('placeholder', '–')
 
@@ -92,7 +92,7 @@ describe('PriceListDraftPage', () => {
     page()
     const table = await screen.findByRole('table')
     expect(within(table).queryByRole('textbox')).not.toBeInTheDocument()
-    expect(within(table).getByText('Rp 25.000')).toBeInTheDocument()
+    expect(within(table).getByText('Rp 25.000,00')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Set Harga/ })).not.toBeInTheDocument()
     draft.status = 'DRAFT'
   })

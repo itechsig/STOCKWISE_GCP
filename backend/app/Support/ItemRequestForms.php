@@ -60,7 +60,7 @@ class ItemRequestForms
 
     /**
      * The forms a new share link may open. Once Sales Quotations exist a Sales Order is never sent from a link (it is
-     * made from a quotation the Direktur approved; the customer gets a Quotation Link instead): no new SO link.
+     * made from a quotation the Direktur approved): no new SO link.
      *
      * @return list<string>
      */

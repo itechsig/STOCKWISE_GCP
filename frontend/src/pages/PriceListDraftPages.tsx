@@ -1,3 +1,4 @@
+import { money } from '@/lib/money'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { BadgeCheck, Loader2, PenLine, Plus, Search, Send, Star, Trash2, Undo2, X } from 'lucide-react'
@@ -197,7 +198,7 @@ export function NewDraftModal({ open, onClose, initialItems }: { open: boolean; 
     onError: fail,
   })
   return (
-    <Modal open={open} onClose={onClose} title="New Draft Purchase Information" description="Pick the items and the vendors to price: they become one matrix." className="max-w-2xl"
+    <Modal open={open} onClose={onClose} title="New Draft Purchase Information" className="max-w-2xl"
       footer={<>
         <Button variant="outline" onClick={onClose}>Cancel</Button>
         <Button disabled={!items.length || !vendors.length || act.create.isPending} onClick={create}>{act.create.isPending && <Loader2 className="size-4 animate-spin" />}Create draft</Button>
@@ -467,12 +468,12 @@ export function PriceListDraftPage() {
                               <div className="relative">
                                 <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Rp</span>
                                 <Input className="h-9 w-full pl-8 text-right tabular-nums" inputMode="decimal" placeholder="–" aria-label={`Price ${v.name} for ${i.description}`}
-                                  value={typed[key] ?? (price != null ? fmtNum(price) : '')} onFocus={() => price != null && typed[key] === undefined && setTyped((t) => ({ ...t, [key]: String(price) }))}
+                                  value={typed[key] ?? (price != null ? money(price) : '')} onFocus={() => price != null && typed[key] === undefined && setTyped((t) => ({ ...t, [key]: String(price) }))}
                                   onChange={(e) => setTyped((t) => ({ ...t, [key]: e.target.value }))} onBlur={() => save(i.id, v.id)}
                                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
                               </div>
                             ) : (
-                              <div className="text-right text-[15px] font-semibold tabular-nums">{price != null ? `Rp ${fmtNum(price)}` : <span className="font-normal text-muted-foreground">–</span>}</div>
+                              <div className="text-right text-[15px] font-semibold tabular-nums">{price != null ? `Rp ${money(price)}` : <span className="font-normal text-muted-foreground">–</span>}</div>
                             )}
                             {/* the vendor's unit (the price is per it) -> the warehouse's stock unit: 1 KG -> 20 PCS */}
                             {(() => {

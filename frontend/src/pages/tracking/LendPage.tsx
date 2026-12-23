@@ -125,7 +125,7 @@ export function LendPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Lending (Lend)"
+        title="Lending"
  subtitle="As in the Borrow & Lend Tracking Excel, Lend sheet: SIG items on loan. Type directly in the table; it saves automatically."
         icon={<Handshake className="size-5" />}
       />

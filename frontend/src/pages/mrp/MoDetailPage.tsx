@@ -221,7 +221,7 @@ export function MoDetailPage() {
   const progress = mo.planned_qty > 0 ? Math.min(100, (mo.output_qty / mo.planned_qty) * 100) : 0
 
   return (
-    <DocPage back={{ to: '/mrp/orders', label: 'Manufacturing Orders' }} kind="Manufacturing Order" number={mo.number}
+    <DocPage back={{ to: '/mrp/orders', label: 'Manufacturing Orders' }} number={mo.number}
       chatter={<Chatter type="mrp_order" id={mo.id} />}
       status={<><MoStatusBadge status={mo.status} />{mo.priority === 'URGENT' && <Badge variant="danger">Urgent</Badge>}
         {mo.status === 'DONE' && mo.posts_stock && (mo.accurate_recorded ? <Badge variant="success">Entered in Accurate</Badge> : <Badge variant="warning">Not in Accurate</Badge>)}
@@ -231,7 +231,6 @@ export function MoDetailPage() {
         <DocSection title="Information">
           <MetaList items={[
             { label: 'BoM', value: mo.mrp_bom_id ? <Link to={`/mrp/boms/${mo.mrp_bom_id}`} className="text-primary hover:underline">{bomText(mo)}</Link> : 'Without BoM' },
-            { label: 'Planned', value: `${fmtQty(mo.planned_qty, 2)} ${mo.base_unit}` },
             { label: 'Planned dates', value: `${fmtDate(mo.planned_start)} – ${fmtDate(mo.planned_finish)}` },
             { label: 'Responsible', value: mo.responsible_name },
             { label: 'Created', value: `${mo.created_by_name ?? '-'} · ${fmtDateTime(mo.created_at)}` },
@@ -239,10 +238,10 @@ export function MoDetailPage() {
             { label: 'Cancel reason', value: mo.cancel_reason, hidden: !mo.cancel_reason },
           ]} />
         </DocSection>
-        <DocSection title="Steps">
+        {Object.values(mo.steps).some((x) => x.at) && <DocSection title="Steps">
           <MetaList items={([['confirmed', 'Confirmed'], ['started', 'Started'], ['finished', 'Finished'], ['done', 'Validated'], ['accurate_recorded', 'Entered in Accurate'], ['cancelled', 'Cancelled'], ['reversed', 'Reversed']] as const)
             .map(([k, label]) => ({ label, value: mo.steps[k].at ? `${mo.steps[k].by ?? '-'} · ${fmtDateTime(mo.steps[k].at)}` : null, hidden: !mo.steps[k].at && ['cancelled', 'reversed', 'accurate_recorded'].includes(k) }))} />
-        </DocSection>
+        </DocSection>}
       </>}>
 
       <ApprovalPanel approval={mo.approval} pending={step.decide.isPending}
@@ -296,8 +295,6 @@ export function MoDetailPage() {
             { label: 'Planned', value: <span className="tabular-nums">{fmtQty(mo.planned_qty, 2)} {mo.base_unit}</span> },
             { label: 'Good output', value: <span className="font-semibold tabular-nums">{fmtQty(mo.output_qty, 2)} {mo.base_unit}</span> },
             { label: 'Rejected product', value: <span className="tabular-nums">{fmtQty(mo.scrap_product_qty, 2)} {mo.base_unit}</span> },
-            { label: 'Component lines', value: mo.components.length },
-            { label: 'Entries', value: mo.entries.filter((e) => !e.voided_at).length },
             { label: 'Stock posted', value: mo.status === 'DONE' || mo.reversed ? fmtDateTime(mo.steps.done.at) : 'Not yet (at validation)' },
             { label: 'Notes', value: mo.notes, wide: true },
           ]} />

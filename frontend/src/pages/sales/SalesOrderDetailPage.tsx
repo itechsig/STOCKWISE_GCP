@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { rupiah } from '@/lib/money'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Ban, CheckCircle2, Loader2, PackageCheck, PackagePlus, Pencil, Send } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
@@ -27,8 +28,6 @@ import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { confirmDialog } from '@/components/ui/confirm'
 import { usePrices } from '@/auth/prices'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
-
-export const rupiah = (n: number | null) => (n == null ? '' : 'Rp ' + n.toLocaleString('id-ID'))
 
 /**
  * The items (the document and its approval): what is ordered, how far the warehouse is, then the money with the totals
@@ -74,9 +73,9 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                       <td className={cn(num, l.issued >= l.base_qty ? 'text-emerald-700 dark:text-emerald-400' : l.issued > 0 && 'text-amber-700 dark:text-amber-400')}>{fmtQty(l.issued)}{unit(l.base_unit)}</td>
                       <td className={num}>{fmtQty(Math.max(l.base_qty - l.issued, 0))}{unit(l.base_unit)}</td></>}
                   </>)}
-                  {sale && <td className={num}>{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{l.price_source && <div className="ml-auto max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>}
+                  {sale && <td className={num}>{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{delivery && l.price_source && <div className="ml-auto max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>}
                   {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}
-                  {sale && <td className={cn(num, 'font-medium')}>{rupiah(l.line_total)}</td>}
+                  {sale && <td className={cn(num, 'font-medium')}>{l.price_missing ? '—' : rupiah(l.line_total)}</td>}
                 </tr>
               )
             })}
@@ -174,14 +173,13 @@ export function SalesOrderDetailPage() {
   </>
 
   return (
-    <DocPage back={{ to: '/sales-orders', label: 'Sales Orders' }} kind="Sales Order" number={so.number} subtitle={so.customer_name} actions={actions}
+    <DocPage back={{ to: '/sales-orders', label: 'Sales Orders' }} number={so.number} subtitle={so.customer_name} actions={actions}
       chatter={<Chatter type="sales_order" id={so.id} />}
       status={<><Badge variant={SO_STATUS[so.status].variant}>{SO_STATUS[so.status].label}</Badge>{['CONFIRMED', 'DONE'].includes(so.status) && so.delivery && <Badge variant={DELIVERY[so.delivery].variant}>{DELIVERY[so.delivery].label}</Badge>}</>}
       aside={<>
         <DocSection title="Information">
           <MetaList items={[
             { label: 'Sales', value: so.responsible_name },
-            { label: 'Created', value: `${so.created_by_name ?? '-'} · ${fmtDateTime(so.created_at)}` },
             { label: 'Closed because', value: so.close_reason, hidden: !so.close_reason },
             { label: 'Cancel reason', value: so.cancel_reason, hidden: !so.cancel_reason },
           ]} />
@@ -194,9 +192,9 @@ export function SalesOrderDetailPage() {
         {so.quotation.current_id !== so.quotation.id && so.quotation.current_label && <> · now on <Link className="text-primary hover:underline" to={`/sales-quotations/${so.quotation.current_id}`}>{so.quotation.current_label}</Link></>}
         {so.quotation.approved_by && <span className="text-muted-foreground"> · prices approved by {so.quotation.approved_by} {fmtDate(so.quotation.approved_at)}</span>}</div>}
       {so.status === 'DRAFT' && so.lines.some((l) => l.price_missing) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">
+        <div className="flex flex-col items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between dark:bg-amber-950/30">
           <span>{so.lines.filter((l) => l.price_missing).length} item(s) have no price in Sales Information for this customer. Make a quotation first; once the Direktur and the customer agree, send this order to approval and the price is filled in.</span>
-          {can('sq.create') && so.customer && <Button size="sm" onClick={() => navigate('/sales-quotations/new', { state: quotationFor(so) })}>Create Quotation</Button>}
+          {can('sq.create') && so.customer && <Button size="sm" className="shrink-0" onClick={() => navigate('/sales-quotations/new', { state: quotationFor(so) })}>Create Quotation</Button>}
         </div>
       )}
       {so.legacy && <div className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-muted-foreground dark:bg-muted">Legacy Sales Order: made by hand before quotations, without a quotation reference.</div>}
@@ -205,19 +203,21 @@ export function SalesOrderDetailPage() {
       <div className="grid gap-4 md:grid-cols-2">
         <DocSection title="Order">
           <MetaList items={[
-            { label: 'Customer', value: <span className="font-medium">{so.customer_name}</span> }, { label: 'Customer PO no.', value: so.customer_po || '—' },
-            { label: 'Order date', value: fmtDate(so.order_date) }, { label: 'Payment terms', value: so.payment_terms || '—', hidden: !sale },
+            { label: 'PIC (requested by)', value: so.contact_person },
+            { label: 'Customer PO no.', value: so.customer_po },
+            { label: 'Date', value: fmtDate(so.order_date) }, { label: 'Payment terms', value: so.payment_terms || '—', hidden: !sale },
           ]} />
         </DocSection>
         <DocSection title="Delivery">
           <MetaList items={[
-            { label: 'Delivery date', value: so.delivery_date ? fmtDate(so.delivery_date) : '—' }, { label: 'Method', value: deliveryText(so.delivery_method, null) ?? '—' },
+            { label: 'Date', value: so.delivery_date ? fmtDate(so.delivery_date) : '—' }, { label: 'Method', value: deliveryText(so.delivery_method, null) ?? '—' },
             { label: so.delivery_method === 'COURIER' ? 'Courier' : so.delivery_method === 'PICKUP' ? 'Picked up by' : 'Driver / vehicle', value: so.delivery_note, hidden: !so.delivery_note },
-            { label: 'Address', value: so.delivery_address || '—' },
+            { label: 'Delivery address', value: so.delivery_address }, { label: 'Invoicing address', value: so.billing_address },
           ]} />
         </DocSection>
       </div>
       <DocSection title="Items" count={so.lines.length} flush><SoLines so={so} /></DocSection>
+      {so.terms_conditions && <DocSection title="Terms & Condition"><p className="whitespace-pre-wrap">{so.terms_conditions}</p></DocSection>}
       {so.notes && <DocSection title="Notes"><p className="whitespace-pre-wrap">{so.notes}</p></DocSection>}
       {(approvedOnce || so.requests.length > 0) && (
         <DocSection title="Warehouse documents">

@@ -1,3 +1,4 @@
+import { rupiah as fmtRupiah } from '@/lib/money'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 
@@ -193,7 +194,7 @@ export function usePriceActions() {
   }
 }
 
-export const rupiah = (n: number | null | undefined) => (n == null ? '—' : `Rp${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n)}`)
+export const rupiah = (n: number | null | undefined) => fmtRupiah(n, '—')
 
 export const STATUS_LABEL: Record<PriceStatus, string> = { DRAFT: 'Draft', ACTIVE: 'Active', EXPIRED: 'Expired', ARCHIVED: 'Archived' }
 export const STATUS_TONE: Record<PriceStatus, string> = {

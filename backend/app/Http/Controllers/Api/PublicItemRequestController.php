@@ -37,7 +37,7 @@ class PublicItemRequestController extends Controller
         $link = $this->link($token);
 
         return response()->json(['data' => ['label' => $link->label, 'is_active' => $link->is_active, 'form' => ItemRequestForms::describe($link->form_type ?? 'UMUM'),
-            // a Sales Order link sends nothing once quotations exist (the customer gets a Quotation Link)
+            // a Sales Order link sends nothing once quotations exist (Sales Orders come from Sales Quotations)
             'so_retired' => $link->form_type === 'SO' && \App\Models\SalesQuotation::ready()]]);
     }
 
@@ -216,8 +216,8 @@ class PublicItemRequestController extends Controller
      */
     public function salesOrder(Request $request, string $token): JsonResponse
     {
-        // Sales Orders are made from quotations the Direktur approved; the customer answers a Quotation Link instead
-        abort_if(\App\Models\SalesQuotation::ready(), 410, 'Form Sales Order sudah tidak dipakai. Sales Order dibuat dari Sales Quotation yang disetujui Direktur; pelanggan menerima Quotation Link.');
+        // Sales Orders are made from quotations the Direktur approved
+        abort_if(\App\Models\SalesQuotation::ready(), 410, 'Form Sales Order sudah tidak dipakai. Sales Order dibuat dari Sales Quotation yang disetujui Direktur.');
         [$link, $user] = $this->soLink($request, $token);
         abort_if(filled($request->input('website')), 422, 'Permintaan ditolak.');
         $data = $request->validate([
