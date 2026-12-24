@@ -32,6 +32,21 @@ class WeatherTest extends TestCase
         $this->getJson('/api/weather?lat=999&lon=1')->assertStatus(422);
     }
 
+    public function test_the_last_weather_stays_while_the_service_does_not_answer(): void
+    {
+        Cache::flush();
+        $body = ['properties' => ['timeseries' => [['time' => now()->startOfHour()->toIso8601ZuluString(),
+            'data' => ['instant' => ['details' => ['air_temperature' => 29]], 'next_1_hours' => ['summary' => ['symbol_code' => 'rain']]]]]]];
+        Http::fake(['api.met.no/*' => Http::sequence()->push($body)->push('', 503)->push('', 503)]);
+        $this->actingAsRole('admin_gudang');
+        $this->getJson('/api/weather')->assertJsonPath('data.symbol', 'rain');
+        $this->travel(31)->minutes();
+        $this->getJson('/api/weather')->assertOk()->assertJsonPath('data.symbol', 'rain');
+        Http::assertSentCount(2);
+        $this->travel(4)->hours();
+        $this->getJson('/api/weather')->assertOk()->assertExactJson(['data' => null]);
+    }
+
     public function test_no_answer_is_no_error(): void
     {
         Cache::flush();

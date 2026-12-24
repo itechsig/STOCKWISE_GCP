@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Http;
 /**
  * GET /api/weather?lat=&lon= — the weather now, for the App Launcher's icon (MET Norway, free with credit).
  * The place is rounded to about 11 km before it leaves this server, and nothing about the user is sent. Without a place: the
- * office (config stockwise.weather). One question per place per half hour; null when the service does not answer.
+ * office (config stockwise.weather). One question per place per half hour. When the service does not answer: the last weather of up to 3 hours ago (else null), asked again after a minute.
  */
 class WeatherController extends Controller
 {
@@ -27,7 +27,12 @@ class WeatherController extends Controller
         $now = Cache::get($key);
         if ($now === null) {
             $now = rescue(fn () => $this->ask($lat, $lon), null, false) ?? [];
-            Cache::put($key, $now, $now ? now()->addMinutes(30) : now()->addMinutes(5));
+            if ($now) {
+                Cache::put("{$key}:last", $now, now()->addHours(3));
+            }
+            $answered = (bool) $now;
+            $now = $now ?: Cache::get("{$key}:last", []);
+            Cache::put($key, $now, $answered ? now()->addMinutes(30) : now()->addMinute());
         }
 
         return response()->json(['data' => $now ? $now + ['place' => $own ? null : $office['place']] : null]);

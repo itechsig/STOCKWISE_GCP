@@ -147,7 +147,8 @@
 
 /* App Launcher backdrop: soft blobs of colour drifting slowly, a faint glow breathing; calm, low contrast */
 .sw-aurora { position: fixed; inset: 0; z-index: -10; overflow: hidden; pointer-events: none; background: #f6f8fc; }
-.sw-aurora > i { position: absolute; display: block; border-radius: 9999px; filter: blur(60px); opacity: .7; will-change: transform; }
+.sw-aurora > i { position: absolute; display: block; opacity: .8; will-change: transform; --soft: radial-gradient(closest-side, #000 25%, rgb(0 0 0 / .75) 50%, rgb(0 0 0 / .3) 75%, transparent); -webkit-mask-image: var(--soft); mask-image: var(--soft); }
+/* soft edges by a mask: a 60px blur of these big shapes took a PC without a graphics card down to 9 frames a second */
 .sw-aurora > i:nth-child(1) { width: 46vmax; height: 46vmax; left: -12vmax; top: -16vmax; background: #93c5fd; animation: sw-drift-a 9s ease-in-out infinite alternate; }
 .sw-aurora > i:nth-child(2) { width: 40vmax; height: 40vmax; right: -12vmax; top: -6vmax; background: #c4b5fd; animation: sw-drift-b 11s ease-in-out infinite alternate; }
 .sw-aurora > i:nth-child(3) { width: 44vmax; height: 44vmax; left: 18vmax; bottom: -22vmax; background: #6ee7b7; opacity: .55; animation: sw-drift-c 13s ease-in-out infinite alternate; }
@@ -196,6 +197,30 @@
 [data-tile][data-hot] .sw-tile-shine { opacity: 1; }
 /* no motion for who asked the system for less */
 @media (prefers-reduced-motion: reduce) { .sw-aurora > i, .sw-rise, .sw-float, .sw-turn, .sw-halo, .sw-tile-in { animation: none !important; } .sw-tilt { transform: none !important; } }
+
+/* App Launcher: the sky follows the weather (WeatherBackdrop) */
+.sw-sky > i { opacity: var(--blob) !important; }
+.sw-sky > i:nth-child(1) { background: var(--c1) !important; }
+.sw-sky > i:nth-child(2) { background: var(--c2) !important; }
+.sw-sky > i:nth-child(3) { background: var(--c3) !important; }
+.sw-sky > i:nth-child(4) { background: var(--c4) !important; }
+.sw-sky::after { display: none; }
+@keyframes sw-cloud { from { transform: translateX(-5vmax) } to { transform: translateX(9vmax) } }
+.sw-cloud { position: absolute; filter: blur(2.5px) drop-shadow(0 .8vmax 1vmax rgb(15 23 42 / .22)); animation: sw-cloud 48s ease-in-out infinite alternate; }
+@keyframes sw-sunlight { 0%, 100% { transform: scale(.94); opacity: .8 } 50% { transform: scale(1.06); opacity: 1 } }
+.sw-sun { position: absolute; right: 3vmax; top: -8vmax; width: 38vmax; height: 38vmax; border-radius: 9999px; background: radial-gradient(circle, #fff7c2 0 13%, #fde047 18%, rgb(253 224 71 / .5) 25%, rgb(253 224 71 / .16) 46%, transparent 68%); animation: sw-sunlight 7s ease-in-out infinite; }
+/* its rays turn slowly */
+.sw-sun::before { content: ''; position: absolute; inset: -14%; border-radius: 9999px; background: repeating-conic-gradient(rgb(255 236 130 / .65) 0 8deg, transparent 8deg 24deg); mask-image: radial-gradient(circle, transparent 21%, #000 24%, transparent 62%); animation: sw-turn 90s linear infinite; }
+.sw-moon { position: absolute; right: 9vmax; top: 6vmax; width: 5.5vmax; height: 5.5vmax; border-radius: 9999px; background: #f1f5f9; box-shadow: 0 0 60px 18px rgb(191 219 254 / .28); opacity: .85; }
+@keyframes sw-star { 0%, 100% { opacity: .25 } 50% { opacity: .95 } }
+.sw-star { position: absolute; border-radius: 9999px; background: #fff; animation: sw-star 4.2s ease-in-out infinite; }
+@keyframes sw-fog { from { transform: translateX(-12%) } to { transform: translateX(12%) } }
+.sw-fog { position: absolute; left: -20%; width: 140%; height: 20vmax; background: radial-gradient(ellipse at center, rgb(255 255 255 / .95), transparent 70%); filter: blur(12px); animation: sw-fog 26s ease-in-out infinite alternate; }
+[data-night] .sw-fog { opacity: .16; }
+/* lightning: one soft glow now and then, never a hard flicker */
+@keyframes sw-flash { 0%, 91%, 100% { opacity: 0 } 94% { opacity: .5 } }
+.sw-flash { position: absolute; inset: 0; background: radial-gradient(ellipse at 65% 0%, #e0e7ff, transparent 65%); opacity: 0; animation: sw-flash 11s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sw-cloud, .sw-sun, .sw-sun::before, .sw-star, .sw-fog, .sw-flash { animation: none; } }
 
 /* Login: the launcher's backdrop in bright colours, without its grid; the bubbles float over the card */
 .sw-aurora-vivid { background: #fff; }

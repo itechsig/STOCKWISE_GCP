@@ -14,7 +14,8 @@ import { launcherApps, type LauncherApp } from '@/lib/launcher'
 import { visibleNav } from '@/lib/navigation'
 import { useNavCounts } from '@/lib/navCounts'
 import { LauncherCursor } from '@/components/launcher/LauncherCursor'
-import { useNow, useWeather, weatherLook } from '@/components/launcher/weather'
+import { useNow, useWeather, type Weather, weatherLook, weatherScene } from '@/components/launcher/weather'
+import { isDarkScene, WeatherBackdrop } from '@/components/launcher/WeatherBackdrop'
 import { cn } from '@/lib/utils'
 
 // the tiles of the other modules take turns in these colours (written out whole for Tailwind)
@@ -42,9 +43,8 @@ function dayPart(d = new Date()) {
 }
 
 /** "Selamat pagi, Budi" on top of the launcher, under the weather's icon (the time of day's until it is known), with the running clock. */
-function Greeting({ name }: { name: string }) {
+function Greeting({ name, weather }: { name: string; weather: Weather | null }) {
   const now = useNow()
-  const weather = useWeather()
   const look = weather && weatherLook(weather.symbol)
   const part = look ?? dayPart(now)
   const Icon = part.icon
@@ -65,13 +65,13 @@ function Greeting({ name }: { name: string }) {
             style={{ '--d': '280ms' } as React.CSSProperties}>{name}</span>
         )}
       </h1>
-      <p className="sw-rise mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-slate-600 sm:text-base dark:text-slate-300" style={{ '--d': '440ms' } as React.CSSProperties}>
+      <p className="sw-rise mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-slate-700 sm:text-base dark:text-slate-300" style={{ '--d': '440ms' } as React.CSSProperties}>
         <span>{date}</span>
         <span aria-hidden className="text-slate-400">•</span>
         <time dateTime={time} aria-label="Jam sekarang" className="font-medium tabular-nums text-slate-800 dark:text-slate-100">{time}</time>
       </p>
       {/* its line is kept while the weather is asked, so the apps do not jump */}
-      <p className="mt-1 min-h-5 text-sm text-slate-500 dark:text-slate-400">
+      <p className="mt-1 min-h-5 text-sm text-slate-600 dark:text-slate-300">
         {weather && look && <span className="sw-rise inline-block" title="Data cuaca: MET Norway">{look.label}, {weather.temperature}°C{weather.place ? ` di ${weather.place}` : ''}</span>}
       </p>
     </div>
@@ -131,6 +131,8 @@ export function orderApps(apps: LauncherApp[], order: string[] | null | undefine
 export function AppsPage() {
   const { user, hasPermission, hasRole } = useAuth()
   const countOf = useNavCounts()
+  const weather = useWeather()
+  const scene = weather && weatherScene(weather.symbol)
   // the search box is in the navbar (AppLayout): ?q=
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
@@ -178,11 +180,10 @@ export function AppsPage() {
   const nothing = !apps.some((a) => !a.comingSoon) && others.length === 0
 
   return (
-    <div className="relative w-full py-6 sm:py-8 lg:py-10">
-      {/* the launcher's backdrop: soft colours drifting slowly behind the icons (index.css .sw-aurora) */}
-      <div aria-hidden className="sw-aurora"><i /><i /><i /><i /></div>
+    <div className={cn('relative w-full py-6 sm:py-8 lg:py-10', isDarkScene(scene) && 'dark')}>
+      <WeatherBackdrop scene={scene} />
       <LauncherCursor />
-      <Greeting name={user?.name ?? ''} />
+      <Greeting name={user?.name ?? ''} weather={weather} />
 
       {nothing && (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card px-6 py-14 text-center">

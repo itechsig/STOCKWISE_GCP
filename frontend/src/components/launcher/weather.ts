@@ -27,21 +27,54 @@ export function weatherLook(symbol: string): Look {
   return night ? look(Moon, 'Cerah', 'from-indigo-400 to-violet-600', 'bg-indigo-400') : look(Sun, 'Cerah', 'from-yellow-300 to-amber-500', 'bg-yellow-300', true)
 }
 
-/** The weather where this device is (asked once, to about 11 km); no permission or no https: the office's. */
+export interface Scene { kind: 'clear' | 'partly' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow'; heavy: boolean; night: boolean }
+
+/** The sky the launcher shows for MET Norway's symbol. Symbols without _day / _night (rain, cloudy, fog) take the hour. */
+export function weatherScene(symbol: string, now = new Date()): Scene {
+  const s = symbol.replace(/_.*/, '')
+  const h = now.getHours()
+  const night = symbol.endsWith('_night') || (!symbol.endsWith('_day') && (h >= 18 || h < 5))
+  const kind = s.includes('thunder') ? 'storm' : s.includes('snow') || s.includes('sleet') ? 'snow' : s.includes('rain') ? 'rain'
+    : s === 'fog' ? 'fog' : s === 'cloudy' ? 'cloudy' : s === 'fair' || s === 'partlycloudy' ? 'partly' : 'clear'
+  return { kind, heavy: s.startsWith('heavy'), night }
+}
+
+const LAST = 'stockwise_weather'
+const HALF_HOUR = 30 * 60_000
+
+/** the last weather this browser showed, up to 3 hours old */
+function lastWeather(): Weather | null {
+  try {
+    const { at, weather } = JSON.parse(localStorage.getItem(LAST) ?? '') as { at: number; weather: Weather }
+    return Date.now() - at < 6 * HALF_HOUR && weather.symbol ? weather : null
+  } catch { return null }
+}
+
+/**
+ * The office's weather at once, then the one where this device is (asked once, to about 11 km; only on https and when allowed).
+ * No answer: the last weather stays, and it is asked again each minute.
+ */
 export function useWeather() {
-  // undefined while the browser asks
-  const [at, setAt] = useState<{ lat: number; lon: number } | null | undefined>(() => (typeof navigator !== 'undefined' && navigator.geolocation && window.isSecureContext ? undefined : null))
+  const [at, setAt] = useState<{ lat: number; lon: number } | null>(null)
+  const [last, setLast] = useState(lastWeather)
   useEffect(() => {
-    if (at !== undefined) return
+    if (!window.isSecureContext || !navigator.geolocation) return
+    let here = true
     const round = (n: number) => Math.round(n * 10) / 10
-    navigator.geolocation.getCurrentPosition((p) => setAt({ lat: round(p.coords.latitude), lon: round(p.coords.longitude) }), () => setAt(null), { maximumAge: 3_600_000, timeout: 10_000 })
-  }, [at])
-  const q = useQuery({
+    navigator.geolocation.getCurrentPosition((p) => { if (here) setAt({ lat: round(p.coords.latitude), lon: round(p.coords.longitude) }) }, () => {}, { maximumAge: 3_600_000, timeout: 10_000 })
+    return () => { here = false }
+  }, [])
+  const { data, dataUpdatedAt } = useQuery({
     queryKey: ['weather', at],
     queryFn: async () => (await api.get<{ data: Weather | null }>('/api/weather', { params: at ?? undefined })).data.data,
-    enabled: at !== undefined, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: false,
+    staleTime: (q) => (q.state.data?.symbol ? HALF_HOUR : 0), refetchInterval: (q) => (q.state.data?.symbol ? HALF_HOUR : 60_000), retry: 1,
   })
-  return q.data?.symbol ? q.data : null
+  useEffect(() => {
+    if (!data?.symbol) return
+    setLast(data)
+    try { localStorage.setItem(LAST, JSON.stringify({ at: dataUpdatedAt, weather: data })) } catch { /* full or blocked: only this page keeps it */ }
+  }, [data, dataUpdatedAt])
+  return data?.symbol ? data : last
 }
 
 /** The time, again at each whole second. */
