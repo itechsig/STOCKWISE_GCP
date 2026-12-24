@@ -283,6 +283,20 @@ class SalesOrderTest extends TestCase
         $this->postJson("{$url}/cancel", ['reason' => 'x'])->assertStatus(422);
     }
 
+    public function test_the_api_carries_the_delivery_method_and_a_change_of_it_moves_updated_at(): void
+    {
+        $sales = $this->actingAsRole('sales');
+        $o = $this->legacy($sales, $this->payload());
+        DB::table('sales_orders')->where('id', $o->id)->update(['updated_at' => now()->subDays(2)]);
+        $since = ['updated_since' => now()->subDay()->toIso8601String()];
+        $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, false)->first();
+        $this->assertSame('COURIER', $read()['delivery_method']);
+        $this->assertNull($read($since));
+        // delivered by us: the DMS picks the driver, a note about one is not kept
+        app(SalesOrderService::class)->update($o->refresh(), $sales, $this->payload(['delivery_method' => 'DELIVERY', 'delivery_note' => 'Budi']));
+        $this->assertSame(['DELIVERY', null], [$read($since)['delivery_method'], $read()['delivery_note']]);
+    }
+
     public function test_the_api_tells_which_warehouses_its_goods_are_picked_up_from(): void
     {
         // 10 pens: 7 lie in the first warehouse, the rest in another one
@@ -295,6 +309,7 @@ class SalesOrderTest extends TestCase
         DB::table('item_requests')->update(['updated_at' => now()->subDays(2)]);
         $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, false)->first();
         $this->assertSame([], $read()['pickups']); // the warehouse has not looked at it yet
+        $this->assertSame(['COURIER', 'JNE'], [$read()['delivery_method'], $read()['delivery_note']]);
         $since = ['updated_since' => now()->subDay()->toIso8601String()];
         $this->assertNull($read($since));
 

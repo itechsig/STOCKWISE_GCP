@@ -620,7 +620,9 @@ class SalesOrderService
             'order_date' => $order, 'delivery_date' => $delivery, 'delivery_address' => $this->text($data['delivery_address'] ?? null, 255),
             'payment_terms' => $this->text($data['payment_terms'] ?? null, 100), 'ppn_rate' => $ppn, 'notes' => $this->text($data['notes'] ?? null),
         ] + $this->totals($subtotal, $ppn) + (self::deliveryMethodReady() ? [
-            'delivery_method' => $data['delivery_method'] ?? null, 'delivery_note' => $this->text($data['delivery_note'] ?? null, 150),
+            'delivery_method' => $data['delivery_method'] ?? null,
+            // delivered by us: the driver is the DMS's to choose
+            'delivery_note' => ($data['delivery_method'] ?? null) === 'DELIVERY' ? null : $this->text($data['delivery_note'] ?? null, 150),
         ] : []) + (self::billingReady() ? [
             'billing_address' => $this->text($data['billing_address'] ?? null, 255), 'contact_person' => $this->text($data['contact_person'] ?? null, 150),
             'terms_conditions' => $this->text($data['terms_conditions'] ?? null, 5000),

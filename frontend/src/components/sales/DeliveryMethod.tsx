@@ -5,9 +5,9 @@ import { Select } from '@/components/ui/select'
 
 export type DeliveryMethod = 'DELIVERY' | 'PICKUP' | 'COURIER'
 
-/** how a Sales Order's goods reach the customer: the warehouse goes by it at the handover */
-export const DELIVERY_METHOD: Record<DeliveryMethod, { label: string; hint: string; note: string; Icon: typeof Truck }> = {
-  DELIVERY: { label: 'Delivered by us', hint: 'Our vehicle / driver takes it to the customer', note: 'Driver / vehicle (optional)', Icon: Truck },
+/** how a Sales Order's goods reach the customer: the warehouse goes by it at the handover. Delivered by us has no note: the DMS picks the driver. */
+export const DELIVERY_METHOD: Record<DeliveryMethod, { label: string; hint: string; note: string | null; Icon: typeof Truck }> = {
+  DELIVERY: { label: 'Delivered by us', hint: 'Our vehicle / driver takes it to the customer', note: null, Icon: Truck },
   PICKUP: { label: 'Picked up by the customer', hint: 'The customer collects it at the warehouse', note: 'Who picks it up (optional)', Icon: Store },
   COURIER: { label: 'Parcel / courier', hint: 'Sent as a parcel with a courier', note: 'Courier, e.g. JNE, J&T (optional)', Icon: Package },
 }
@@ -31,7 +31,7 @@ export function DeliveryMethodField({ value, note, onChange, onNote }: { value: 
           )
         })}
       </div>
-      {value && <Input aria-label="Delivery note" maxLength={150} placeholder={DELIVERY_METHOD[value].note} value={note} onChange={(e) => onNote(e.target.value)} />}
+      {value && DELIVERY_METHOD[value].note && <Input aria-label="Delivery note" maxLength={150} placeholder={DELIVERY_METHOD[value].note} value={note} onChange={(e) => onNote(e.target.value)} />}
     </div>
   )
 }
@@ -44,7 +44,7 @@ export function DeliveryMethodSelect({ value, note, onChange, onNote }: { value:
         <option value="">Pilih Pengiriman</option>
         {(Object.keys(DELIVERY_METHOD) as DeliveryMethod[]).map((k) => <option key={k} value={k}>{DELIVERY_METHOD[k].label}</option>)}
       </Select>
-      {value && <Input aria-label="Delivery note" maxLength={150} placeholder={DELIVERY_METHOD[value].note} value={note} onChange={(e) => onNote(e.target.value)} />}
+      {value && DELIVERY_METHOD[value].note && <Input aria-label="Delivery note" maxLength={150} placeholder={DELIVERY_METHOD[value].note} value={note} onChange={(e) => onNote(e.target.value)} />}
     </div>
   )
 }

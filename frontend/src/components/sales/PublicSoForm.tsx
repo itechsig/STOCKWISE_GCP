@@ -91,7 +91,7 @@ export function PublicSoForm({ token, session, me, onSignOut, onExpired }: { tok
     if (bad >= 0) return invalidTo(setErr, `Item ${bad + 1}: fill in the quantity (more than 0).`, rowField(filled[bad].key, 'Quantity'))
     send.mutate({
       session, website, customer_id: customer.id, customer_po: h.customer_po.trim() || null, delivery_date: h.delivery_date || null,
-      delivery_address: h.delivery_address.trim() || null, notes: h.notes.trim() || null, delivery_method: method, delivery_note: methodNote.trim() || null,
+      delivery_address: h.delivery_address.trim() || null, notes: h.notes.trim() || null, delivery_method: method, delivery_note: method === 'DELIVERY' ? null : methodNote.trim() || null,
       lines: filled.map((l) => ({ item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, note: l.note.trim() || null, alias: l.alias.trim() || null })),
     }, {
       onSuccess: (d) => setSent(d.number),

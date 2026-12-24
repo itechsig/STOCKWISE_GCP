@@ -119,7 +119,7 @@ final class ApiCatalog
                     'items' => ['items', true, 'The goods to buy, 1 to 50', null],
                 ]],
             'purchase_orders.index' => self::list('/purchase-orders', 'purchase_orders.read', 'purchase_orders', 'Purchasing', 'List purchase orders', self::DATES + ['status' => ['string', 'One status']]),
-            'sales_orders.index' => self::list('/sales-orders', 'sales_orders.read', 'sales_orders', 'Sales', 'List sales orders with the admin who made them and the warehouses to pick the goods up from', self::DATES + ['status' => ['string', 'One status or several with a comma: CONFIRMED (in process), DONE, CANCELLED, DRAFT, WAITING']]),
+            'sales_orders.index' => self::list('/sales-orders', 'sales_orders.read', 'sales_orders', 'Sales', 'List sales orders with the admin who made them and the warehouses to pick the goods up from; delivery_method is DELIVERY (delivered by us), PICKUP or COURIER', self::DATES + ['status' => ['string', 'One status or several with a comma: CONFIRMED (in process), DONE, CANCELLED, DRAFT, WAITING']]),
             'item_categories.index' => self::module('/item-categories', 'item_categories', 'Items', self::SEARCH),
             'units.index' => self::module('/units', 'units', 'Items', self::SEARCH),
             'item_units.index' => self::module('/item-units', 'item_units', 'Items', self::ITEM),

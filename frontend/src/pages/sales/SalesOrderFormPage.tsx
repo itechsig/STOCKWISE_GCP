@@ -223,7 +223,7 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       data: {
         customer_id: customer!.id, customer_po: h.customer_po.trim() || null, order_date: h.order_date, delivery_date: h.delivery_date || null, delivery_address: h.delivery_address.trim() || null, billing_address: h.billing_address.trim() || null, contact_person: h.contact_person.trim() || null, terms_conditions: terms.trim() || null,
         payment_terms: h.payment_terms.trim() || null, ppn_rate: so?.ppn_rate ?? 11, notes: h.notes.trim() || null,
-        delivery_method: method as DeliveryMethod, delivery_note: methodNote.trim() || null,
+        delivery_method: method as DeliveryMethod, delivery_note: method === 'DELIVERY' ? null : methodNote.trim() || null,
         lines: lines.filter((l) => l.row !== 'ITEM' || filled.includes(l)).map((l) => ({ ...flagsOf(l), line_type: l.row, item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null })),
       },
   })
