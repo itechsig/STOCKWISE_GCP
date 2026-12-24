@@ -110,19 +110,20 @@ class SalesQuotationPdf
         return $this->pdf->output();
     }
 
-    /** a subsection with its total, or a note */
+    /** a section or subsection with its total, or a note */
     private function heading(array $l): void
     {
-        $group = $l['_row'] === SalesRows::GROUP;
-        $text = $this->pdf->lines((string) $l['description'], $group ? 140 : 170, 9, $group);
-        $height = count($text) * $this->step(9) + 3;
+        $group = $l['_row'] !== SalesRows::NOTE;
+        $size = $l['_row'] === SalesRows::SECTION ? 10 : 9;
+        $text = $this->pdf->lines((string) $l['description'], $group ? 140 : 170, $size, $group);
+        $height = count($text) * $this->step($size) + 3;
         if ($this->y + $height + ($group ? 8 : 0) > self::BOTTOM) { // a title does not end a page
             $this->page();
             $this->head();
         }
-        $this->pdf->text($group ? 16 : 24, $this->y + 1.5, $group ? 140 : 170, null, implode("\n", $text), 9, $group, 'left');
-        if ($group) {
-            $this->pdf->text(162, $this->y + 1.5, 32, null, $this->rp($l['group_amount']), 9, true, 'right');
+        $this->pdf->text($group ? 16 : 24, $this->y + 1.5, $group ? 140 : 170, null, implode("\n", $text), $size, $group, 'left');
+        if ($group && $l['group_amount'] !== null) {
+            $this->pdf->text(162, $this->y + 1.5, 32, null, $this->rp($l['group_amount']), $size, true, 'right');
         }
         $this->y += $height;
         $this->pdf->rule(self::LEFT, $this->y, self::WIDTH, 0.3, 0.7);

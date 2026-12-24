@@ -178,6 +178,7 @@ Perbedaan dari daftar awal:
 | GET | `/stock-opnames` | `opname.read` | Stock Opname |
 | POST | `/webhooks/{subscription}` | tanda tangan HMAC | Webhook masuk |
 
+- Sejak 2026-12-24 semua modul lain juga bisa dibaca (`ModuleData`): master, analisis stok, transfer, penyesuaian, Purchase Information, retur, SQ, Sales Information, BoM, produksi, tracking, akuntansi. Tiap modul punya scope sendiri; layar mengelompokkannya dari `ApiCatalog::GROUPS`. Tabel yang belum ada di server menjawab daftar kosong.
 - Harga hanya keluar jika integrasi juga punya scope `prices.read`.
 - `POST /purchasing/orders` dari daftar awal diganti `POST /purchase-requests`, karena PO wajib lewat Purchase Information.
 - `GET /transactions` diganti endpoint per jenis dokumen, karena STOCKWISE tidak punya satu tabel transaksi.

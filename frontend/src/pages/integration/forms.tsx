@@ -103,9 +103,19 @@ export function AccessForm({ integration, readOnly }: { integration: Integration
   const rule = (i: number, p: Partial<IpRule>) => setRules(rules.map((r, n) => (n === i ? { ...r, ...p } : r)))
   return (
     <div className="space-y-5">
-      <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
-        {Object.entries(catalog?.scopes ?? {}).map(([k, label]) => <Check key={k} label={label} disabled={readOnly} checked={scopes.includes(k)} onChange={(v) => setScopes(v ? [...scopes, k] : scopes.filter((x) => x !== k))} />)}
-      </div>
+      {(catalog?.scope_groups ?? []).map((g) => {
+        const all = g.scopes.every((k) => scopes.includes(k))
+        return (
+          <fieldset key={g.label} className="min-w-0">
+            <legend className="mb-2 flex w-full items-center justify-between gap-2 text-sm font-medium">{g.label}
+              {!readOnly && <button type="button" className="text-xs font-normal text-primary hover:underline" aria-label={`${all ? 'Clear' : 'Select all'} ${g.label}`}
+                onClick={() => setScopes([...scopes.filter((k) => !g.scopes.includes(k)), ...(all ? [] : g.scopes)])}>{all ? 'Clear' : 'Select all'}</button>}</legend>
+            <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+              {g.scopes.map((k) => <Check key={k} label={catalog!.scopes[k]} disabled={readOnly} checked={scopes.includes(k)} onChange={(v) => setScopes(v ? [...scopes, k] : scopes.filter((x) => x !== k))} />)}
+            </div>
+          </fieldset>
+        )
+      })}
       <div className="space-y-2">
         <h3 className="text-sm font-medium">IP addresses {rules.length === 0 && <span className="font-normal text-muted-foreground">· any address</span>}</h3>
         {rules.map((r, i) => (

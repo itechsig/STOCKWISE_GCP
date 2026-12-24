@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ItemAlias;
 use App\Models\SalesInformation;
 use App\Models\SalesOrder;
+use App\Services\DocumentNumberService;
 use App\Services\Mrp\MrpQty;
 use App\Services\SalesOrderService;
 use App\Services\SalesPrices;
@@ -122,6 +123,12 @@ class SalesOrderController extends Controller
             'activity' => DB::table('sales_order_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.sales_order_id', $o->id)->orderByDesc('e.id')
                 ->get(['e.id', 'e.action', 'e.note', 'e.created_at', 'u.name as user_name'])->map(fn ($e) => ['id' => $e->id, 'action' => $e->action, 'note' => $money || $e->action !== 'UPDATED' ? $e->note : null, 'user_name' => $e->user_name, 'at' => $this->iso($e->created_at)]),
         ]]);
+    }
+
+    /** The number a new document will get if it is saved now. Only shown: it is taken when saving. */
+    public function nextNumber(DocumentNumberService $numbers): JsonResponse
+    {
+        return response()->json(['data' => ['number' => $numbers->peekShort('SO')]]);
     }
 
     public function store(Request $request): JsonResponse

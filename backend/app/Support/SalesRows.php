@@ -7,8 +7,8 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The rows of a Sales Quotation or Sales Order: items, and between them subsections (GROUP) and notes (NOTE) that are
- * never counted. An item may be optional: outside the total, the warehouse and Sales Information until it is selected.
+ * The rows of a Sales Quotation or Sales Order: items, and between them sections (SECT), subsections (GROUP) and notes
+ * (NOTE) that are never counted. A section runs up to the next section, a subsection up to the next subsection or section. An item may be optional: outside the total, the warehouse and Sales Information until it is selected.
  * hide_prices / hide_composition only change what the customer's document prints; the prices stay stored and every
  * STOCKWISE page shows them.
  *
@@ -16,11 +16,15 @@ use Illuminate\Validation\ValidationException;
  */
 final class SalesRows
 {
+    public const SECTION = 'SECT';
+
     public const GROUP = 'GROUP';
 
     public const NOTE = 'NOTE';
 
-    public const TEXTS = [self::GROUP, self::NOTE];
+    public const TEXTS = [self::SECTION, self::GROUP, self::NOTE];
+
+    public const NAMES = [self::SECTION => 'Section', self::GROUP => 'Subsection', self::NOTE => 'Note'];
 
     /** Until migration 2026_12_23_140000 has run there are only items, each counted. */
     public static function ready(): bool
@@ -49,7 +53,7 @@ final class SalesRows
     {
         return [
             'lines.*.line_type' => ['nullable', Rule::in(['ITEM', 'FREE', 'TEXT', ...self::TEXTS])],
-            'lines.*.qty' => ['required_unless:lines.*.line_type,GROUP,NOTE'],
+            'lines.*.qty' => [self::requiredForItems()],
             'lines.*.optional' => ['nullable', 'boolean'],
             'lines.*.selected' => ['nullable', 'boolean'],
             'lines.*.hide_prices' => ['nullable', 'boolean'],
@@ -57,7 +61,12 @@ final class SalesRows
         ];
     }
 
-    /** A subsection or note as it is stored; null for an item. */
+    public static function requiredForItems(): string
+    {
+        return 'required_unless:lines.*.line_type,'.implode(',', self::TEXTS);
+    }
+
+    /** A section, subsection or note as it is stored; null for an item. */
     public static function text(array $l, int $i): ?array
     {
         $type = $l['line_type'] ?? null;
@@ -65,17 +74,17 @@ final class SalesRows
             return null;
         }
         if (! self::ready()) {
-            throw ValidationException::withMessages(["lines.{$i}.line_type" => 'Subsection dan Note belum bisa dipakai: migrasi database belum dijalankan.']);
+            throw ValidationException::withMessages(["lines.{$i}.line_type" => 'Section, Subsection dan Note belum bisa dipakai: migrasi database belum dijalankan.']);
         }
         $text = mb_substr(trim((string) ($l['description'] ?? '')), 0, 400);
         if ($text === '') {
-            throw ValidationException::withMessages(["lines.{$i}.description" => $type === self::GROUP ? 'Isi judul subsection.' : 'Isi catatannya, atau hapus barisnya.']);
+            throw ValidationException::withMessages(["lines.{$i}.description" => $type === self::NOTE ? 'Isi catatannya, atau hapus barisnya.' : 'Isi judul '.strtolower(self::NAMES[$type]).'.']);
         }
         $flags = self::flags($l);
 
         return ['line_type' => $type, 'item_id' => null, 'item_code' => null, 'description' => $text, 'qty' => '0', 'unit' => null, 'unit_ratio' => '1', 'base_qty' => '0', 'base_unit' => null,
             'price' => '0', 'discount_pct' => '0', 'line_total' => '0', 'note' => null, 'sort' => $i, 'is_optional' => false, 'optional_selected' => false,
-            'hide_prices' => $type === self::GROUP && $flags['hide_prices'], 'hide_composition' => $type === self::GROUP && $flags['hide_composition']];
+            'hide_prices' => $type !== self::NOTE && $flags['hide_prices'], 'hide_composition' => $type !== self::NOTE && $flags['hide_composition']];
     }
 
     /** @return array<string, bool> the switches of an item, as columns (none until the migration has run) */
@@ -105,9 +114,10 @@ final class SalesRows
 
     /**
      * The rows as the customer's document prints them, in order:
-     *   _row      GROUP / NOTE; an item has none and carries its number (no)
+     *   _row      SECT / GROUP / NOTE; an item has none and carries its number (no)
      *   _hide     what is left blank of an item (its value stays: sums need it)
-     *   _skip     inside a subsection that hides its composition: not printed
+     *   _skip     inside a section or subsection that hides its composition: not printed
+     *   group_amount  total of a section or subsection; null for a subsection in a section that hides its prices
      *   amount    null for an optional item not selected: it is not in the total
      *
      * @return list<array<string, mixed>>
@@ -115,36 +125,46 @@ final class SalesRows
     public static function forDocument(iterable $rows): array
     {
         $out = [];
-        $group = null; // index in $out of the subsection the rows are in
+        $section = $group = null; // index in $out of the section and the subsection the rows are in
+        $on = function (?int $at, string $flag) use (&$out) {
+            return $at !== null && $out[$at]['_flags'][$flag];
+        };
         $no = 0;
         foreach ($rows as $r) {
             if (self::isText($r)) {
-                $isGroup = $r->line_type === self::GROUP;
-                $out[] = ['_row' => $r->line_type, '_item' => null, 'no' => null, 'description' => $r->description, 'group_amount' => $isGroup ? 0.0 : null, '_hide' => [],
-                    '_skip' => ! $isGroup && $group !== null && $out[$group]['_flags']['hide_composition'], '_flags' => self::read($r)];
-                if ($isGroup) {
+                if ($r->line_type === self::SECTION) {
+                    $section = null;
+                }
+                if ($r->line_type !== self::NOTE) {
+                    $group = null;
+                }
+                $out[] = ['_row' => $r->line_type, '_item' => null, 'no' => null, 'description' => $r->description, 'group_amount' => $r->line_type === self::NOTE ? null : 0.0,
+                    '_hide' => $r->line_type === self::GROUP && $on($section, 'hide_prices') ? ['group_amount'] : [],
+                    '_skip' => $on($section, 'hide_composition') || $on($group, 'hide_composition'), '_flags' => self::read($r)];
+                if ($r->line_type === self::SECTION) {
+                    $section = count($out) - 1;
+                } elseif ($r->line_type === self::GROUP) {
                     $group = count($out) - 1;
                 }
 
                 continue;
             }
-            $in = $group === null ? null : $out[$group];
             $f = self::read($r);
             $counted = self::isCounted($r);
-            if ($in && $counted) {
-                $out[$group]['group_amount'] = round($in['group_amount'] + (float) $r->line_total, 2);
+            foreach (array_filter([$section, $group], fn ($at) => $counted && $at !== null) as $at) {
+                $out[$at]['group_amount'] = round($out[$at]['group_amount'] + (float) $r->line_total, 2);
             }
-            $skip = (bool) ($in['_flags']['hide_composition'] ?? false);
+            $skip = $on($section, 'hide_composition') || $on($group, 'hide_composition');
             $hide = [
                 ...($f['hide_composition'] ? ['item_code', 'item', 'qty', 'unit', 'price', 'discount', 'note'] : []),
-                ...($f['hide_prices'] || ($in['_flags']['hide_prices'] ?? false) ? ['price', 'discount', 'amount'] : []),
+                ...($f['hide_prices'] || $on($section, 'hide_prices') || $on($group, 'hide_prices') ? ['price', 'discount', 'amount'] : []),
             ];
-            $out[] = ['_row' => null, '_item' => $r->item_id, 'no' => $skip ? null : ++$no, 'kind' => $r->line_type ?? 'ITEM', 'section' => $r->section ?? $in['description'] ?? null, 'item_code' => $r->item_code,
+            $out[] = ['_row' => null, '_item' => $r->item_id, 'no' => $skip ? null : ++$no, 'kind' => $r->line_type ?? 'ITEM', 'section' => $r->section ?? $out[$section ?? $group ?? -1]['description'] ?? null, 'item_code' => $r->item_code,
                 'description' => $r->description.($counted ? '' : ' (Opsional, belum termasuk total)'), 'qty' => $r->qty, 'unit' => $r->unit, 'price' => $r->price,
                 'discount' => $r->discount_pct, 'amount' => $counted ? $r->line_total : null, 'note' => $r->note, '_hide' => array_values(array_unique($hide)), '_skip' => $skip, '_flags' => $f];
         }
 
-        return array_map(fn ($r) => array_diff_key($r, ['_flags' => 1]), $out);
+        return array_map(fn ($r) => array_diff_key(in_array('group_amount', $r['_hide'], true) ? ['group_amount' => null] + $r : $r, ['_flags' => 1]), $out);
     }
 
     /** What a save changed, for the activity: rows added / removed, quantities and prices, and the switches. */
@@ -154,7 +174,7 @@ final class SalesRows
             $out = [];
             $seen = [];
             foreach ($rows as $r) {
-                $name = self::isText($r) ? ($r->line_type === self::GROUP ? 'Subsection' : 'Note').' "'.mb_strimwidth((string) $r->description, 0, 40, '…').'"' : ($r->item_code ?: mb_strimwidth((string) $r->description, 0, 40, '…'));
+                $name = self::isText($r) ? self::NAMES[$r->line_type].' "'.mb_strimwidth((string) $r->description, 0, 40, '…').'"' : ($r->item_code ?: mb_strimwidth((string) $r->description, 0, 40, '…'));
                 $n = $seen[$name] = ($seen[$name] ?? 0) + 1;
                 $out[$n > 1 ? "{$name} ({$n})" : $name] = $r;
             }

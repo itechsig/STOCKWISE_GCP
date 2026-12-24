@@ -98,7 +98,8 @@ revisi = versi baru (revision + 1); versi lama SUPERSEDED saat versi baru disetu
 
 Tidak menggerakkan stok.
 
-**Baris SQ & SO** (`App\Support\SalesRows`, menu ⋮): item, subsection (`GROUP`), dan note (`NOTE`). `lines()` = yang dihitung;
+**Baris SQ & SO** (`App\Support\SalesRows`, menu ⋮): item, section (`SECT`), subsection (`GROUP`), dan note (`NOTE`).
+Section berlaku sampai section berikutnya; subsection sampai judul berikutnya. `lines()` = yang dihitung;
 `rows()` = semuanya. Item opsional yang belum dipilih tidak masuk total, Sales Information, permintaan ke gudang, maupun API.
 Saat customer menerima SQ, Sales mencatat opsi yang diambil; total dihitung ulang tanpa approval baru. `hide_prices` /
 `hide_composition` hanya berlaku di dokumen customer (PDF dan Desain Cetakan). Barang yang sama boleh ada di beberapa baris;

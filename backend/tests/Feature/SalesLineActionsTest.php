@@ -188,6 +188,40 @@ class SalesLineActionsTest extends TestCase
         $this->assertSame([false, true, true, false, false, false], array_column($doc['lines'], '_skip'));
     }
 
+    public function test_a_section_holds_its_subsections(): void
+    {
+        $lines = fn (array $section = [], array $group = []) => [
+            ['item_id' => $this->pen->id, 'qty' => 1, 'price' => 5000],
+            $section + ['line_type' => 'SECT', 'description' => 'Kantor'],
+            ['item_id' => $this->pen->id, 'qty' => 2, 'price' => 5000],
+            $group + ['line_type' => 'GROUP', 'description' => 'Buku'],
+            ['item_id' => $this->book->id, 'qty' => 1, 'price' => 20000],
+            ['line_type' => 'SECT', 'description' => 'Gudang'],
+            ['item_id' => $this->book->id, 'qty' => 2, 'price' => 20000],
+        ];
+        $q = $this->sq($lines())->assertCreated()->json('data');
+        $this->assertSame(['ITEM', 'SECT', 'ITEM', 'GROUP', 'ITEM', 'SECT', 'ITEM'], array_column($q['lines'], 'line_type'));
+        $this->assertEquals(75000, $q['subtotal']);
+        $doc = fn (array $l) => PrintCatalog::load('SQ', $this->sq($l, $q['id'])->assertOk()->json('data.id'))['lines'];
+        $amounts = fn (array $d) => [$d[1]['group_amount'], $d[3]['group_amount'], $d[5]['group_amount']];
+
+        $d = $doc($lines());
+        $this->assertEquals([30000, 20000, 40000], $amounts($d));
+        $this->assertSame([null, 'Kantor', 'Kantor', 'Gudang'], [$d[0]['section'], $d[2]['section'], $d[4]['section'], $d[6]['section']]);
+        $d = $doc($lines(['hide_prices' => true]));
+        $this->assertEquals([30000, null, 40000], $amounts($d));
+        $this->assertSame([[], ['price', 'discount', 'amount'], ['price', 'discount', 'amount'], []], [$d[0]['_hide'], $d[2]['_hide'], $d[4]['_hide'], $d[6]['_hide']]);
+        $d = $doc($lines(['hide_composition' => true]));
+        $this->assertSame([false, false, true, true, true, false, false], array_column($d, '_skip'));
+        $d = $doc($lines([], ['hide_composition' => true])); // ends with its section
+        $this->assertSame([false, false, false, false, true, false, false], array_column($d, '_skip'));
+        $this->assertStringStartsWith('%PDF', app(\App\Services\Export\SalesQuotationPdf::class)->render(SalesQuotation::find($q['id'])));
+
+        $this->sq([['line_type' => 'SECT', 'description' => ' '], ...$lines()], $q['id'])->assertStatus(422)->assertJsonValidationErrors(['lines.0.description' => 'Isi judul section.']);
+        $o = $this->so($lines())->assertCreated()->json('data');
+        $this->assertSame(array_column($q['lines'], 'line_type'), array_column($o['lines'], 'line_type'));
+    }
+
     public function test_a_sales_order_ships_what_counts_once_per_item(): void
     {
         $this->actingAsRole('super_admin');
@@ -208,6 +242,20 @@ class SalesLineActionsTest extends TestCase
         $d = $this->getJson("/api/sales-orders/{$o['id']}")->assertOk()->json('data');
         $this->assertEquals([0, 10, 0, 0, 0, 5], array_column($d['lines'], 'requested'));
         $this->assertSame('NONE', $d['delivery']);
+    }
+
+    public function test_the_next_number_is_shown_and_only_taken_when_saving(): void
+    {
+        $next = fn (string $doc) => $this->getJson("/api/{$doc}/next-number")->assertOk()->json('data.number');
+        $sq = $next('sales-quotations');
+        $this->assertSame($sq, $next('sales-quotations')); // looking takes nothing
+        $this->assertSame($sq, $this->sq($this->rows())->assertCreated()->json('data.number'));
+        $this->assertNotSame($sq, $next('sales-quotations'));
+        $so = $next('sales-orders');
+        $this->assertStringStartsWith('SO/', $so);
+        $this->assertSame($so, $this->so($this->rows())->assertCreated()->json('data.number'));
+        $this->actingAsRole('admin_gudang');
+        $this->getJson('/api/sales-quotations/next-number')->assertForbidden();
     }
 
     public function test_old_documents_read_as_before(): void

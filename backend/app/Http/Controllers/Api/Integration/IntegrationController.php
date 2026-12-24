@@ -44,6 +44,7 @@ class IntegrationController extends Controller
 
         return response()->json(['data' => [
             'scopes' => ApiCatalog::SCOPES,
+            'scope_groups' => collect(ApiCatalog::GROUPS)->map(fn ($s, $label) => ['label' => $label, 'scopes' => $s])->values(),
             'events' => collect(ApiCatalog::EVENTS)->map(fn ($e, $k) => ['type' => $k, 'label' => $e[0], 'scope' => $e[1]])->values(),
             'connectors' => collect(ConnectorRegistry::CONNECTORS)->map(fn ($c) => $c::label()),
             'in_entities' => collect(EntityWriter::ENTITIES)->map(fn ($e, $k) => ['key' => $k, 'label' => $e[0], 'fields' => collect($e[1])->map(fn ($f, $n) => ['path' => $n, 'type' => $f[0], 'required' => $f[1], 'label' => $f[2]])->values()])->values(),
@@ -81,6 +82,27 @@ class IntegrationController extends Controller
         });
 
         return response()->json(['data' => $this->full($i)], 201);
+    }
+
+    /** In one step: an active integration with its rights and its first key, for a system that only calls STOCKWISE. */
+    public function quick(Request $request, ApiKeys $keys): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120', $this->freeName()], 'scopes' => ['required', 'array', 'min:1'], 'scopes.*' => ['string', 'distinct', Rule::in(array_keys(ApiCatalog::SCOPES))],
+            'expires_in_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
+        ]);
+        [$i, $plain] = DB::transaction(function () use ($data, $request, $keys) {
+            $by = $request->user();
+            $i = Integration::create(['name' => $data['name'], 'connector' => 'rest', 'uuid' => (string) Str::uuid(), 'status' => 'ACTIVE', 'created_by' => $by->id, 'updated_by' => $by->id]);
+            $i->update(['service_user_id' => $this->serviceUser($i)->id]);
+            $i->scopes()->createMany(array_map(fn ($s) => ['scope' => $s], $data['scopes']));
+
+            return [$i, $keys->issue($i, mb_substr($data['name'], 0, 80), isset($data['expires_in_days']) ? now()->addDays((int) $data['expires_in_days']) : null, $by)[1]];
+        });
+        IntegrationEvents::forget();
+        $example = collect(ApiCatalog::endpoints())->first(fn ($e) => $e['method'] === 'GET' && ! isset($e['one']) && in_array($e['scope'], $data['scopes'], true));
+
+        return response()->json(['data' => $this->full($i->refresh()), 'plain_key' => $plain, 'example' => $example['path'] ?? '/ping'], 201)->header('Cache-Control', 'no-store');
     }
 
     public function update(Request $request, Integration $integration): JsonResponse
@@ -491,11 +513,7 @@ class IntegrationController extends Controller
     private function validated(Request $request, ?Integration $i = null): array
     {
         $data = $request->validate([
-            'name' => [$i ? 'sometimes' : 'required', 'required', 'string', 'max:120', function ($a, $v, $fail) use ($i) {
-                if (Integration::whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $v))])->when($i, fn ($q) => $q->whereKeyNot($i->id))->exists()) {
-                    $fail('Nama integrasi ini sudah dipakai.');
-                }
-            }],
+            'name' => [$i ? 'sometimes' : 'required', 'required', 'string', 'max:120', $this->freeName($i)],
             'system_name' => ['nullable', 'string', 'max:120'], 'description' => ['nullable', 'string', 'max:500'], 'connector' => ['sometimes', Rule::in(array_keys(ConnectorRegistry::CONNECTORS))],
             'base_url' => ['nullable', 'string', 'max:500', function ($a, $v, $fail) {
                 if (parse_url((string) $v, PHP_URL_QUERY) || parse_url((string) $v, PHP_URL_FRAGMENT)) {
@@ -514,6 +532,15 @@ class IntegrationController extends Controller
     }
 
     /** The user its documents belong to: no role, switched off, a password nobody knows. */
+    private function freeName(?Integration $i = null): \Closure
+    {
+        return function ($a, $v, $fail) use ($i) {
+            if (Integration::whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $v))])->when($i, fn ($q) => $q->whereKeyNot($i->id))->exists()) {
+                $fail('Nama integrasi ini sudah dipakai.');
+            }
+        };
+    }
+
     private function serviceUser(Integration $i): User
     {
         return User::create(['name' => mb_substr("API: {$i->name}", 0, 150), 'username' => 'api-'.substr($i->uuid, 0, 13), 'password' => Str::random(64), 'position' => 'API Integration', 'is_active' => false]);

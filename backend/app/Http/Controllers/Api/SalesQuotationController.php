@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\ItemAlias;
 use App\Models\SalesInformation;
 use App\Models\SalesQuotation;
+use App\Services\DocumentNumberService;
 use App\Services\Mrp\MrpQty;
 use App\Services\SalesOrderService;
 use App\Services\SalesQuotationSender;
@@ -168,6 +169,12 @@ class SalesQuotationController extends Controller
             'send_to' => $this->contactOf($customer),
             'last_terms' => $ready ? SalesQuotation::query()->whereNotNull('terms_conditions')->when($customer, fn ($x) => $x->where('customer_id', $customer))->orderByDesc('id')->value('terms_conditions') : null,
         ]]);
+    }
+
+    /** The number a new document will get if it is saved now. Only shown: it is taken when saving. */
+    public function nextNumber(DocumentNumberService $numbers): JsonResponse
+    {
+        return response()->json(['data' => ['number' => $numbers->peekShort('SQ')]]);
     }
 
     public function store(Request $request): JsonResponse
@@ -366,7 +373,7 @@ class SalesQuotationController extends Controller
             'lines.*.item_id' => ['nullable', 'integer'],
             'lines.*.description' => ['nullable', 'string', 'max:400'],
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
-            'lines.*.price' => ['required_unless:lines.*.line_type,GROUP,NOTE'],
+            'lines.*.price' => [SalesRows::requiredForItems()],
             'lines.*.discount_pct' => ['nullable'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
             'lines.*.alias' => ['nullable', 'string', 'max:400'], // optional: another name of the item, kept in its master

@@ -55,9 +55,9 @@ export interface Sq {
   order_number?: string | null
 }
 
-/** GROUP = a subsection, NOTE = a note: neither is counted; an optional item counts once selected */
+/** SECT = a section, GROUP = a subsection, NOTE = a note: none is counted; an optional item counts once selected */
 export interface SqLine extends Partial<import('@/lib/salesRows').RowFlags> {
-  id: number; line_type: 'ITEM' | 'FREE' | 'TEXT' | 'GROUP' | 'NOTE'; item_id: number | null; item_code: string | null; description: string | null; kind: string
+  id: number; line_type: 'FREE' | 'TEXT' | import('@/lib/salesRows').RowType; item_id: number | null; item_code: string | null; description: string | null; kind: string
   qty: number; unit: string | null; base_qty: number; base_unit: string | null; price: number; discount_pct: number; line_total: number; note: string | null
   section?: string | null
   po_qty: number | null; po_price: number | null
@@ -86,7 +86,7 @@ export interface SqDetail extends Sq {
   customer_response: { value: CustomerResponse; name: string | null; note: string | null; at: string | null } | null
   po: { number: string | null; date: string | null; status: 'VERIFIED' | 'MISMATCH' | null; checked: Step; differences: PoDifference[] }
   lines: SqLine[]
-  /** false until migration 2026_12_23_140000 has run: no subsections, notes or options */
+  /** false until migration 2026_12_23_140000 has run: no sections, notes or options */
   line_actions?: boolean
   changes: { field: string; before: string | null; after: string | null }[]
   versions: { id: number; label: string; revision: number; status: SqStatus; total: number; approved_at: string | null; reason: string | null; in_order: boolean }[]

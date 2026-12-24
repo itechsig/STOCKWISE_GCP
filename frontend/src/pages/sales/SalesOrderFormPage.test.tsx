@@ -10,12 +10,14 @@ vi.mock('@/features/salesOrders/api', () => ({ useCustomers: () => ({ data: [cus
   useSiPrices: () => ({ data: { ready: true, lineActions: true, prices: [{ si_id: 1, item_id: 9, item_code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS', price: 5000, discount_pct: 10, non_stock: false, source: 'SQ/XII/26/001', date: '2026-12-01', every_customer: false }] } }) }))
 vi.mock('@/features/inventory/api', () => ({ useItemLookup: (q: string) => ({ data: q.length < 2 ? [] : /tebal/i.test(q) ? [{ id: 11, code: 'BUK.002', description: 'BUKU TEBAL A5', unit: 'PCS' }]
   : /pensil/i.test(q) ? [] : [{ id: 9, code: 'BUK.001', description: 'BUKU TULIS 58', unit: 'PCS' }] }) }))
+vi.mock('@/features/nextNumber', () => ({ useNextNumber: () => 'SO/XII/26/007' }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => false }) }))
 vi.mock('./CustomersPage', () => ({ CustomerForm: () => null }))
 
 it('the price comes from Sales Information, never typed; an item without one asks for a quotation', async () => {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SalesOrderFormPage /></MemoryRouter></QueryClientProvider>)
   expect(screen.queryByLabelText(/^Price/)).toBeNull()
+  expect(screen.getByText('SO/XII/26/007')).toBeInTheDocument()
   fireEvent.focus(screen.getByLabelText('Customer'))
   fireEvent.click(screen.getByText('PT PELANGGAN'))
   // the customer's default terms, still to be changed; an address switched off is not offered

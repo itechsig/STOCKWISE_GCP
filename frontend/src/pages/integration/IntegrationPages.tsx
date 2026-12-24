@@ -17,6 +17,7 @@ import { AccessForm, AuthForm, ConnectionFields, connectionBody, connectionOf, E
 import { MappingsPanel } from './mapping'
 import { WebhooksPanel } from './WebhooksPage'
 import { SyncsPanel } from './SyncsPage'
+import { QuickApi } from './QuickApi'
 
 const columns: Column<IntegrationRow>[] = [
   { key: 'name', header: 'Integration', cell: (i) => <div><p className="font-medium">{i.name}</p>{i.system_name && <p className="text-xs text-muted-foreground">{i.system_name}</p>}</div> },
@@ -33,6 +34,7 @@ export function IntegrationsPage() {
   const { hasPermission } = useAuth()
   const { data, isLoading, isError, error } = useIntegrations()
   const file = useRef<HTMLInputElement>(null)
+  const [quick, setQuick] = useState(false)
   const load = useChange<{ data: Integration }>('Imported as a draft. Fill in its credentials.')
   const pick = async (f?: File) => {
     if (!f) return
@@ -43,7 +45,9 @@ export function IntegrationsPage() {
       <div className="space-y-4">
         <PageHeader title="Integrations" actions={hasPermission('integration.manage') && <>
           <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
-          <Button size="sm" variant="outline" disabled={load.isPending} onClick={() => file.current?.click()}>Import</Button><Button size="sm" onClick={() => nav('/integrations/new')}>New integration</Button></>} />
+          <Button size="sm" variant="outline" disabled={load.isPending} onClick={() => file.current?.click()}>Import</Button><Button size="sm" variant="outline" onClick={() => nav('/integrations/new')}>New integration</Button>
+          {hasPermission('integration.credentials') && <Button size="sm" onClick={() => setQuick(true)}>Create API key</Button>}</>} />
+        {quick && <QuickApi onClose={() => setQuick(false)} onOpen={(id) => nav(`/integrations/${id}?tab=access`)} />}
         {isError && <ErrorNote error={error} />}
         <DataTable columns={columns} rows={data ?? []} rowKey={(i) => i.id} isLoading={isLoading} emptyText="No integration yet." onRowClick={(i) => nav(i.status === 'DRAFT' && hasPermission('integration.manage') ? `/integrations/${i.id}/setup` : `/integrations/${i.id}`)} />
       </div>

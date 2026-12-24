@@ -11,6 +11,24 @@ final class ApiCatalog
 {
     public const SCOPES = [
         'items.read' => 'Read the product master',
+        'masters.read' => 'Read item categories, units and unit conversions',
+        'projects.read' => 'Read projects',
+        'organization.read' => 'Read sites, departments and employees (no phone numbers)',
+        'stock_analysis.read' => 'Read stock analysis (safety stock, what to reorder)',
+        'transfers.read' => 'Read stock transfers',
+        'adjustments.read' => 'Read stock adjustments',
+        'purchase_information.read' => 'Read purchase information (items per vendor)',
+        'purchase_returns.read' => 'Read purchase returns',
+        'sales_quotations.read' => 'Read sales quotations',
+        'sales_information.read' => 'Read sales information',
+        'boms.read' => 'Read bills of materials',
+        'production.read' => 'Read manufacturing and disassembly orders',
+        'loans.read' => 'Read goods lent and borrowed',
+        'custody.read' => 'Read goods in custody (STPP)',
+        'fleet.read' => 'Read vehicles, their maintenance and tyres',
+        'used_returns.read' => 'Read used goods returned',
+        'workshop.read' => 'Read workshop jobs',
+        'accounting.read' => 'Read accounts, journals and stock value (with amounts)',
         'stock.read' => 'Read stock and stock movements',
         'warehouses.read' => 'Read warehouses and locations',
         'partners.read' => 'Read customers and vendors',
@@ -23,7 +41,19 @@ final class ApiCatalog
         'purchase_orders.read' => 'Read purchase orders',
         'sales_orders.read' => 'Read sales orders',
         'opname.read' => 'Read stock opnames',
-        'prices.read' => 'See prices in purchase and sales documents',
+        'prices.read' => 'See prices in purchase and sales data',
+    ];
+
+    /** the rights as the screen shows them */
+    public const GROUPS = [
+        'Master data' => ['items.read', 'masters.read', 'warehouses.read', 'partners.read', 'projects.read', 'organization.read'],
+        'Inventory' => ['stock.read', 'stock_analysis.read', 'transfers.read', 'adjustments.read', 'opname.read'],
+        'Requests & deliveries' => ['requests.read', 'requests.create', 'delivery_orders.read'],
+        'Purchasing' => ['purchase_requests.read', 'purchase_requests.create', 'purchase_information.read', 'purchase_orders.read', 'receipts.read', 'purchase_returns.read'],
+        'Sales' => ['sales_quotations.read', 'sales_orders.read', 'sales_information.read'],
+        'Manufacturing' => ['boms.read', 'production.read'],
+        'Tracking' => ['loans.read', 'custody.read', 'fleet.read', 'used_returns.read', 'workshop.read'],
+        'Prices & accounting' => ['prices.read', 'accounting.read'],
     ];
 
     /** event => [what happened, the scope an integration needs to receive it] */
@@ -52,6 +82,10 @@ final class ApiCatalog
         'date_to' => ['string', 'Document date to (YYYY-MM-DD)'],
         'number' => ['string', 'One document number'],
     ];
+
+    private const STATUS = ['status' => ['string', 'One status']];
+
+    private const ITEM = ['item_code' => ['string', 'One item']];
 
     private const SEARCH = ['search' => ['string', 'Words in the code or name']];
 
@@ -86,8 +120,43 @@ final class ApiCatalog
                 ]],
             'purchase_orders.index' => self::list('/purchase-orders', 'purchase_orders.read', 'purchase_orders', 'Purchasing', 'List purchase orders', self::DATES + ['status' => ['string', 'One status']]),
             'sales_orders.index' => self::list('/sales-orders', 'sales_orders.read', 'sales_orders', 'Sales', 'List sales orders', self::DATES + ['status' => ['string', 'One status']]),
+            'item_categories.index' => self::module('/item-categories', 'item_categories', 'Items', self::SEARCH),
+            'units.index' => self::module('/units', 'units', 'Items', self::SEARCH),
+            'item_units.index' => self::module('/item-units', 'item_units', 'Items', self::ITEM),
+            'customer_addresses.index' => self::module('/customer-addresses', 'customer_addresses', 'Partners', self::SEARCH),
+            'projects.index' => self::module('/projects', 'projects', 'Partners', self::SEARCH + self::STATUS),
+            'sites.index' => self::module('/organization/sites', 'sites', 'Organization'),
+            'departments.index' => self::module('/organization/departments', 'departments', 'Organization'),
+            'employees.index' => self::module('/organization/employees', 'employees', 'Organization', self::SEARCH),
+            'stock_analysis.index' => self::module('/inventory/analysis', 'stock_analysis', 'Inventory', self::ITEM + self::STATUS),
+            'stock_transfers.index' => self::module('/stock-transfers', 'stock_transfers', 'Inventory', self::DATES + self::STATUS),
+            'stock_adjustments.index' => self::module('/stock-adjustments', 'stock_adjustments', 'Inventory', self::DATES + self::STATUS),
+            'purchase_information.index' => self::module('/purchase-information', 'purchase_information', 'Purchasing', self::ITEM + self::STATUS),
+            'purchase_returns.index' => self::module('/purchase-returns', 'purchase_returns', 'Purchasing', self::DATES + self::STATUS),
+            'sales_quotations.index' => self::module('/sales-quotations', 'sales_quotations', 'Sales', self::DATES + self::STATUS),
+            'sales_information.index' => self::module('/sales-information', 'sales_information', 'Sales', self::ITEM + ['kind' => ['string', 'One kind, e.g. PRICE']]),
+            'boms.index' => self::module('/production/boms', 'boms', 'Manufacturing', ['number' => self::DATES['number']] + self::STATUS),
+            'production_orders.index' => self::module('/production/orders', 'production_orders', 'Manufacturing', self::DATES + self::STATUS),
+            'disassemblies.index' => self::module('/production/disassemblies', 'disassemblies', 'Manufacturing', self::DATES + self::STATUS),
+            'loans.index' => self::module('/tracking/loans', 'loans', 'Tracking', self::DATES + self::STATUS),
+            'borrowings.index' => self::module('/tracking/borrowings', 'borrowings', 'Tracking', self::DATES + self::STATUS),
+            'custody.index' => self::module('/tracking/custody', 'custody', 'Tracking', self::DATES + self::STATUS),
+            'assets.index' => self::module('/tracking/assets', 'assets', 'Tracking', self::SEARCH),
+            'maintenance_orders.index' => self::module('/tracking/maintenance', 'maintenance_orders', 'Tracking', self::DATES + self::STATUS),
+            'tyre_changes.index' => self::module('/tracking/tyres', 'tyre_changes', 'Tracking', array_diff_key(self::DATES, ['number' => 0]) + self::STATUS),
+            'used_returns.index' => self::module('/tracking/used-returns', 'used_returns', 'Tracking', self::DATES + self::STATUS),
+            'workshop_orders.index' => self::module('/tracking/workshop-jobs', 'workshop_orders', 'Tracking', self::DATES + self::STATUS),
+            'accounts.index' => self::module('/accounting/accounts', 'accounts', 'Accounting', self::SEARCH),
+            'journals.index' => self::module('/accounting/journals', 'journals', 'Accounting', self::DATES),
+            'stock_values.index' => self::module('/accounting/stock-values', 'stock_values', 'Accounting', self::ITEM),
             'stock_opnames.index' => self::list('/stock-opnames', 'opname.read', 'stock_opnames', 'Inventory', 'List stock opnames', self::DATES + ['status' => ['string', 'One status']]),
         ];
+    }
+
+    /** a list whose right and name come from its entity (ModuleData) */
+    private static function module(string $path, string $entity, string $group, array $params = []): array
+    {
+        return self::list($path, DataReader::scope($entity), $entity, $group, 'List '.lcfirst(DataReader::ENTITIES[$entity][0]), $params);
     }
 
     private static function list(string $path, string $scope, string $entity, string $group, string $summary, array $params = []): array

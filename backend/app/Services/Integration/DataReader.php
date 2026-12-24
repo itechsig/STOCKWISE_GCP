@@ -4,8 +4,10 @@ namespace App\Services\Integration;
 
 use App\Services\PpbApprovalService;
 use App\Support\SalesRows;
+use App\Support\SchemaCache;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Pagination\LengthAwarePaginator as Page;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +18,8 @@ use Illuminate\Support\Facades\DB;
  */
 class DataReader
 {
+    use ModuleData;
+
     private const ZONE = 'Asia/Jakarta';
 
     private const LINE = ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'qty' => 'decimal', 'unit' => 'string'];
@@ -36,10 +40,11 @@ class DataReader
         'purchase_orders' => ['Purchase orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'vendor' => 'string', 'expected_date' => 'date', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['qty_received' => 'decimal', 'price' => 'decimal', 'total' => 'decimal']]],
         'sales_orders' => ['Sales orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'customer' => 'string', 'customer_po' => 'string', 'delivery_date' => 'date', 'delivery_address' => 'string', 'subtotal' => 'decimal', 'tax' => 'decimal', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['price' => 'decimal', 'discount_percent' => 'decimal', 'total' => 'decimal']]],
         'stock_opnames' => ['Stock opnames', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'warehouse_code' => 'string', 'method' => 'string', 'posted_at' => 'datetime', 'updated_at' => 'datetime', 'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'system_qty' => 'decimal', 'counted_qty' => 'decimal', 'difference' => 'decimal']]],
-    ];
+    ] + self::MODULES;
 
     /** fields that hold money, given only with prices.read */
-    public const MONEY = ['receipts' => [[], ['price']], 'purchase_orders' => [['total'], ['price', 'total']], 'sales_orders' => [['subtotal', 'tax', 'total'], ['price', 'discount_percent', 'total']]];
+    public const MONEY = ['receipts' => [[], ['price']], 'purchase_orders' => [['total'], ['price', 'total']], 'sales_orders' => [['subtotal', 'tax', 'total'], ['price', 'discount_percent', 'total']],
+        'sales_quotations' => [['subtotal', 'tax', 'total'], ['price', 'discount_percent', 'total']], 'purchase_returns' => [[], ['price']], 'purchase_information' => [['price'], []], 'sales_information' => [['price', 'discount_percent', 'content'], []]];
 
     /** the scope that lets an integration read an entity */
     public static function scope(string $entity): string
@@ -49,6 +54,7 @@ class DataReader
             'customers', 'vendors' => 'partners.read', 'requests' => 'requests.read', 'delivery_orders' => 'delivery_orders.read',
             'receipts' => 'receipts.read', 'purchase_requests' => 'purchase_requests.read', 'purchase_orders' => 'purchase_orders.read',
             'sales_orders' => 'sales_orders.read', 'stock_opnames' => 'opname.read',
+            default => self::SOURCES[$entity][1],
         };
     }
 
@@ -60,6 +66,9 @@ class DataReader
     {
         $per = max(1, min(100, (int) ($f['per_page'] ?? 25)));
         $page = max(1, (int) ($f['page'] ?? 1));
+        if (isset(self::SOURCES[$entity]) && ! SchemaCache::hasTable(self::SOURCES[$entity][0])) {
+            return new Page([], 0, $per, $page);
+        }
         $since = isset($f['updated_since']) ? Carbon::parse($f['updated_since'])->timezone(config('app.timezone'))->toDateTimeString() : null;
         [$query, $order, $rows] = $this->{'q'.str_replace('_', '', ucwords($entity, '_'))}($f, $since);
         // $steady: an order no edit changes, so a run over many pages leaves nothing out

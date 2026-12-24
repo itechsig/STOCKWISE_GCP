@@ -3,6 +3,7 @@
 namespace App\Support\Printing;
 
 use Carbon\CarbonInterface;
+use App\Support\SalesRows;
 
 /**
  * Prints one document with a print design (Desain Cetakan) on plain paper: every element at its place in mm, the
@@ -375,13 +376,14 @@ final class TemplateRenderer
         return '<div class="el" style="'.self::box($el, 'overflow:hidden;').'">'.$html.'</tbody></table></div>';
     }
 
-    /** a subsection (its title, and its total under the amount column) or a note, across the table */
+    /** a section or subsection (its title, and its total under the amount column) or a note, across the table */
     private static function headingRow(array $row, array $cols, string $border, string $valign): string
     {
-        $group = $row['_row'] === 'GROUP';
+        $group = $row['_row'] !== SalesRows::NOTE;
+        $fill = $row['_row'] === SalesRows::SECTION ? 'background:#eeeeee;' : '';
         $at = $group && ($row['group_amount'] ?? null) !== null ? array_search('amount', array_column($cols, 'field'), true) : false;
         $span = $at ?: count($cols);
-        $td = fn (int $n, string $css, string $text) => '<td class="wr" colspan="'.$n.'" style="'.$border.'vertical-align:'.$valign.';'.$css.'">'.self::e($text).'</td>';
+        $td = fn (int $n, string $css, string $text) => '<td class="wr" colspan="'.$n.'" style="'.$border.'vertical-align:'.$valign.';'.$fill.$css.'">'.self::e($text).'</td>';
         $html = $td($span, $group ? 'font-weight:700' : 'font-style:italic', (string) $row['description']);
         if ($at) {
             $html .= $td(1, 'font-weight:700;text-align:'.($cols[$at]['align'] ?? 'right'), self::money((float) $row['group_amount']));

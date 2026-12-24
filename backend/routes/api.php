@@ -777,6 +777,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         });
         Route::middleware('permission:integration.manage')->group(function () use ($main, $monitor, $hook, $sync): void {
             Route::post('/', [$main, 'store'])->name('store');
+            Route::post('/quick', [$main, 'quick'])->middleware('permission:integration.credentials')->name('quick');
             Route::post('/import', [$main, 'import'])->name('import');
             Route::get('/{integration}/export', [$main, 'export'])->whereNumber('integration')->name('export');
             Route::put('/{integration}', [$main, 'update'])->whereNumber('integration')->name('update');
@@ -1001,6 +1002,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         $c = SalesQuotationController::class;
         Route::get('/', [$c, 'index'])->middleware('permission:sq.view')->name('api.sales-quotations.index');
         Route::get('/form-options', [$c, 'formOptions'])->middleware('permission:sq.create')->name('api.sales-quotations.form-options');
+        Route::get('/next-number', [$c, 'nextNumber'])->middleware('permission:sq.create')->name('api.sales-quotations.next-number');
         Route::get('/{quotation}', [$c, 'show'])->whereNumber('quotation')->middleware('permission:sq.view')->name('api.sales-quotations.show');
         Route::post('/', [$c, 'store'])->middleware(['permission:sq.create', 'throttle:60,1'])->name('api.sales-quotations.store');
         Route::put('/{quotation}', [$c, 'update'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.update');
@@ -1031,6 +1033,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         $c = SalesOrderController::class;
         Route::get('/', [$c, 'index'])->middleware('permission:so.view')->name('api.sales-orders.index');
         Route::get('/prices', [$c, 'prices'])->middleware('permission:so.create')->name('api.sales-orders.prices');
+        Route::get('/next-number', [$c, 'nextNumber'])->middleware('permission:so.create')->name('api.sales-orders.next-number');
         Route::get('/items/{item}/units', [$c, 'units'])->whereNumber('item')->middleware('permission:so.create')->name('api.sales-orders.units');
         Route::get('/{order}', [$c, 'show'])->whereNumber('order')->middleware('permission:so.view')->name('api.sales-orders.show');
         Route::post('/', [$c, 'store'])->middleware(['permission:so.create', 'throttle:60,1'])->name('api.sales-orders.store');

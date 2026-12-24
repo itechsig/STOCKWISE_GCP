@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Order line actions of the Sales Quotation and the Sales Order (as in Odoo): subsections and notes between the items
- * (line_type GROUP / NOTE), optional items, and what the customer's document leaves out. Adds columns, and lets an item be
+ * Order line actions of the Sales Quotation and the Sales Order (as in Odoo): sections, subsections and notes between
+ * the items (line_type SECT / GROUP / NOTE), optional items, and what the customer's document leaves out. Adds columns, and lets an item be
  * on an order more than once (Duplicate): the unique rule of the order lines becomes a plain index. No row changes.
  */
 return new class extends Migration
@@ -31,9 +31,9 @@ return new class extends Migration
 
     public function down(): void
     {
-        // subsections and notes are nothing without the columns: they would read as items
+        // sections, subsections and notes are nothing without the columns: they would read as items
         foreach (['sales_quotation_lines', 'sales_order_lines'] as $name) {
-            DB::table($name)->whereIn('line_type', ['GROUP', 'NOTE'])->delete();
+            DB::table($name)->whereIn('line_type', ['SECT', 'GROUP', 'NOTE'])->delete();
             Schema::table($name, fn (Blueprint $table) => $table->dropColumn(['is_optional', 'optional_selected', 'hide_prices', 'hide_composition']));
         }
         $twice = DB::table('sales_order_lines')->whereNotNull('item_id')->groupBy('sales_order_id', 'item_id')->havingRaw('COUNT(*) > 1')->exists();

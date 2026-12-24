@@ -6,8 +6,12 @@ use App\Models\Integration\ApiKey;
 use App\Models\Integration\ApiLog;
 use App\Models\ItemRequest;
 use App\Models\PpbDraft;
+use App\Models\Vendor;
 use App\Services\Integration\ApiCatalog;
+use App\Services\Integration\DataReader;
+use App\Support\SchemaCache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class PublishedApiTest extends IntegrationTestCase
 {
@@ -40,6 +44,52 @@ class PublishedApiTest extends IntegrationTestCase
         }
         $this->call_('GET', '/ping', $key)->assertOk()->assertJsonPath('data.integration', $i->name);
         $this->call_('GET', '/openapi.json', $key)->assertOk()->assertJsonPath('openapi', '3.1.0');
+    }
+
+    public function test_every_right_is_offered_once_and_opens_a_published_list(): void
+    {
+        $offered = array_merge(...array_values(ApiCatalog::GROUPS));
+        $this->assertSame(collect(ApiCatalog::SCOPES)->keys()->sort()->values()->all(), collect($offered)->sort()->values()->all());
+        $used = array_column(ApiCatalog::endpoints(), 'scope');
+        $this->assertSame(['prices.read'], array_values(array_diff(array_keys(ApiCatalog::SCOPES), $used)));
+        foreach (ApiCatalog::endpoints() as $id => $e) {
+            $this->assertSame(true, $e['entity'] === null || $e['method'] === 'POST' || DataReader::scope($e['entity']) === $e['scope'], $id);
+        }
+        $this->getJson('/api/integrations/catalog')->assertOk()->assertJsonPath('data.scope_groups.0.label', 'Master data');
+    }
+
+    public function test_one_step_makes_a_working_key(): void
+    {
+        $this->item('A.1');
+        $made = $this->postJson('/api/integrations/quick', ['name' => 'Website', 'scopes' => ['items.read'], 'expires_in_days' => 30])
+            ->assertCreated()->assertJsonPath('data.status', 'ACTIVE')->assertJsonPath('example', '/items');
+        $this->call_('GET', $made->json('example'), $made->json('plain_key'))->assertOk()->assertJsonPath('data.0.code', 'A.1');
+        $this->call_('GET', '/sales-orders', $made->json('plain_key'))->assertForbidden();
+        $this->postJson('/api/integrations/quick', ['name' => 'Website 2', 'scopes' => []])->assertUnprocessable();
+        $this->postJson('/api/integrations/quick', ['name' => 'Website', 'scopes' => ['items.read']])->assertJsonValidationErrors('name');
+        $this->actingAsRole('manager');
+        $this->postJson('/api/integrations/quick', ['name' => 'x', 'scopes' => ['items.read']])->assertForbidden();
+    }
+
+    public function test_the_other_modules_need_their_own_right_and_prices_theirs(): void
+    {
+        $item = $this->item('A.1');
+        $vendor = Vendor::factory()->create(['name' => 'PT VENDOR']);
+        DB::table('vendor_prices')->insert(['item_id' => $item->id, 'vendor_id' => $vendor->id, 'unit_id' => $item->unit_id, 'price' => 1500, 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()]);
+        $plain = $this->key($this->integration(['purchase_information.read']));
+        $this->call_('GET', '/purchase-information?item_code=A.1', $plain)->assertOk()->assertJsonPath('data.0.vendor', 'PT VENDOR')->assertJsonMissingPath('data.0.price');
+        $this->call_('GET', '/accounting/journals', $plain)->assertForbidden()->assertJsonPath('error.code', 'missing_scope');
+        $priced = $this->key($this->integration(['purchase_information.read', 'prices.read']));
+        $this->call_('GET', '/purchase-information', $priced)->assertOk()->assertJsonPath('data.0.price', 1500);
+    }
+
+    /** a server where the accounting migration has not run yet */
+    public function test_a_module_without_its_tables_answers_an_empty_list(): void
+    {
+        $key = $this->key($this->integration(['accounting.read']));
+        SchemaCache::forget();
+        Schema::drop('item_costs');
+        $this->call_('GET', '/accounting/stock-values', $key)->assertOk()->assertJsonPath('meta.total', 0)->assertJsonPath('data', []);
     }
 
     public function test_wrong_expired_revoked_and_rotated_keys(): void

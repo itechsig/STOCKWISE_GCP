@@ -54,8 +54,8 @@ export interface So {
 }
 
 export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {
-  /** GROUP = a subsection, NOTE = a note: neither is counted; an optional item counts once selected */
-  line_type?: 'ITEM' | 'GROUP' | 'NOTE'
+  /** SECT = a section, GROUP = a subsection, NOTE = a note: none is counted; an optional item counts once selected */
+  line_type?: import('@/lib/salesRows').RowType
   id: number; item_id: number | null; item_code: string | null; description: string | null; kind: 'BARANG' | 'JASA' | 'LIQUID' | 'TEXT'
   /** a text line of the quotation (service, description): never asked from the warehouse */
   non_stock?: boolean
@@ -110,7 +110,7 @@ export interface SoDetail extends So {
   /** something is still to be asked from the warehouse */
   can_request: boolean
   lines: SoLine[]
-  /** false until migration 2026_12_23_140000 has run: no subsections, notes or options */
+  /** false until migration 2026_12_23_140000 has run: no sections, notes or options */
   line_actions?: boolean
   requests: { id: number; number: string; status: string }[]
   delivery_orders: { no: string; id: number; status: string }[]
@@ -151,7 +151,7 @@ export interface SoPayload {
   customer_id: number; customer_po: string | null; order_date: string; delivery_date: string | null; delivery_address: string | null; billing_address: string | null; contact_person: string | null; terms_conditions: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
   delivery_method: import('@/components/sales/DeliveryMethod').DeliveryMethod; delivery_note: string | null
   /** item_id null = typed freely: the warehouse matches it to the Product Master when verifying the Item Request */
-  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: 'ITEM' | 'GROUP' | 'NOTE'; item_id: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null })[]
+  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: import('@/lib/salesRows').RowType; item_id: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null })[]
 }
 
 const KEY = 'sales-orders'

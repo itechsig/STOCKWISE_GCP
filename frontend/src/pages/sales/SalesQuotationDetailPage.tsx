@@ -26,22 +26,21 @@ import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { confirmDialog } from '@/components/ui/confirm'
 import { rupiah, typed } from '@/lib/money'
-import { isCounted, isText } from '@/lib/salesRows'
+import { headEnd, isCounted, isText } from '@/lib/salesRows'
 import { RowMarks } from '@/components/sales/RowActions'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 
-/** A subsection with its total, or a note, between the items of an SQ or SO. */
+/** A section or subsection with its total, or a note, between the items of an SQ or SO. */
 export function TextLine({ lines, at, span, after = 0, money = true }: {
   lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: string; description: string | null; line_total: number | null })[]; at: number
   /** columns before the subtotal, and after it */ span: number; after?: number; money?: boolean
 }) {
   const l = lines[at]
   if (l.line_type === 'NOTE') return <tr><td /><td colSpan={span + after} className="px-4 py-2.5 italic text-muted-foreground">{l.description}</td></tr>
-  const next = lines.findIndex((x, i) => i > at && x.line_type === 'GROUP')
-  const total = lines.slice(at + 1, next < 0 ? undefined : next).filter(isCounted).reduce((s, x) => s + (x.line_total ?? 0), 0)
+  const total = lines.slice(at + 1, headEnd(lines.map((x) => x.line_type), at)).filter(isCounted).reduce((s, x) => s + (x.line_total ?? 0), 0)
   return (
-    <tr className="bg-muted/50 align-top">
-      <td colSpan={money ? span : span + 1 + after} className="px-4 py-2 font-semibold">{l.description}<RowMarks row={l} /></td>
+    <tr className={cn('align-top', l.line_type === 'SECT' ? 'bg-muted' : 'bg-muted/40')}>
+      <td colSpan={money ? span : span + 1 + after} className={cn('py-2 pl-4 pr-4 font-semibold', l.line_type === 'GROUP' && 'pl-8')}>{l.description}<RowMarks row={l} /></td>
       {money && <td className="whitespace-nowrap px-4 py-2 text-right font-semibold tabular-nums">{rupiah(total)}</td>}
       {money && after > 0 && <td colSpan={after} />}
     </tr>

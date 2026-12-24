@@ -9,6 +9,7 @@ import { api, apiErrorMessage } from '@/lib/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { invalidTo, toast } from '@/lib/notify'
 import { useAuth } from '@/auth/AuthContext'
+import { useNextNumber } from '@/features/nextNumber'
 import type { Customer, SalesPrefill } from '@/features/salesOrders/api'
 import { uploadSqFiles, useSaveSq, useSiReference, useSq, useSqFormOptions, type SiRow, type SqDetail } from '@/features/salesQuotations/api'
 import { AddressField, defaultDelivery, customerAddresses, defaultInvoicing, useMasterCustomer } from '@/components/sales/CustomerLocations'
@@ -21,8 +22,9 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ActionBar, Cell, Field, FormSection } from '@/components/sales/FormParts'
-import { RowMarks, RowMenu, TextRow } from '@/components/sales/RowActions'
-import { NO_FLAGS, flagsOf, groupItems, isCounted, rowNumbers, type RowType, type SalesRow } from '@/lib/salesRows'
+import { AddTextRow, RowMarks, RowMenu, TextRow } from '@/components/sales/RowActions'
+import { DragRow, RowList } from '@/components/sales/RowDrag'
+import { isHead, rowType, NO_FLAGS, flagsOf, groupItems, isCounted, rowNumbers, type RowType, type SalesRow } from '@/lib/salesRows'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -94,8 +96,8 @@ function SiHint({ rows, line, onUse }: { rows: SiRow[]; line: Pick<Line, 'item_i
 }
 
 /** A read-only field the system fills in */
-function Fixed({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
-  return <Field label={label}><div className={cn('flex h-9 items-center truncate rounded-md border bg-muted/40 px-3 text-sm', muted && 'text-muted-foreground')}>{value}</div></Field>
+function Fixed({ label, value }: { label: string; value: string }) {
+  return <Field label={label}><div className="flex h-9 items-center truncate rounded-md border bg-muted/40 px-3 text-sm">{value}</div></Field>
 }
 
 type Draft = Omit<Line, keyof SalesRow>
@@ -117,6 +119,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const old = stored.saved?.data
   const [customer, setCustomer] = useState<Customer | null>(old ? old.customer : sq?.customer ?? from?.customer ?? null)
   const opts = useSqFormOptions(customer?.id ?? null)
+  const nextNumber = useNextNumber('sales-quotations', !sq)
   const [h, setH] = useState(() => ({
     quotation_date: sq?.quotation_date ?? ymd(new Date()), valid_until: sq?.valid_until ?? inDays(14),
     contact_person: sq?.contact_person ?? from?.contact_person ?? from?.customer.contact_person ?? '', billing_address: sq?.billing_address ?? from?.billing_address ?? from?.customer.address ?? '', delivery_address: sq?.delivery_address ?? from?.delivery_address ?? '',
@@ -145,8 +148,8 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     ...NO_FLAGS, row: 'ITEM', key: `n${++seq}`, type: l.item_id ? 'ITEM' : 'FREE', kind: l.item_id ? 'BARANG' : 'FREE', item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit,
     qty: l.qty, price: '', discount: '', note: l.note ?? '',
   })) : (sq?.lines ?? []).map((l): Line => ({
-    ...flagsOf(l), row: l.line_type === 'GROUP' || l.line_type === 'NOTE' ? l.line_type : 'ITEM',
-    key: `l${l.id}`, type: l.line_type === 'GROUP' || l.line_type === 'NOTE' ? 'ITEM' : l.line_type, kind: l.line_type === 'TEXT' ? 'TEXT' : l.kind, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit,
+    ...flagsOf(l), row: rowType(l),
+    key: `l${l.id}`, type: l.line_type === 'FREE' || l.line_type === 'TEXT' ? l.line_type : 'ITEM', kind: l.line_type === 'TEXT' ? 'TEXT' : l.kind, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit,
     qty: typed(l.qty), price: money(l.price), discount: l.discount_pct ? typed(l.discount_pct) : '', note: l.note ?? '',
   }))))
   const [tab, setTab] = useState<Kind>((old?.draft.kind as Kind) ?? 'BARANG')
@@ -175,9 +178,10 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     if (!draft.item_id) return invalidTo(setErr, `Pilih ${TABS.find((t) => t.kind === tab)?.label.toLowerCase()} dari Master Produk: ketik untuk mencari, lalu klik salah satu.`, 'add-item')
     if (!(num(draft.qty) > 0)) return invalidTo(setErr, 'Isi jumlah (lebih dari 0).', rowField('add', 'Jumlah'))
     if (draft.price.trim() === '' || num(draft.price) < 0) return invalidTo(setErr, 'Isi harga.', rowField('add', 'Harga'))
-    const same = draft.item_id ? lines.find((l) => l.item_id === draft.item_id) : undefined
+    // it goes under the last heading: the same item under another one is a line of its own
+    const same = lines.slice(lines.reduce((at, l, i) => (isHead(l.row) ? i + 1 : at), 0)).find((l) => l.item_id === draft.item_id)
     if (same) {
-      // one line per item: the quantity is added to it
+      // one line per item there: the quantity is added to it
       change(same.key, { qty: typed(Math.round((num(same.qty) + num(draft.qty)) * 1e6) / 1e6) })
       toast.success(`${draft.code} sudah ada di list: jumlahnya ditambahkan.`)
     } else {
@@ -194,7 +198,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     if (!h.valid_until) return ['Isi Tanggal Berlaku.', 'sq-valid']
     if (items.length === 0) return ['Tambahkan minimal satu barang / jasa / liquid ke list.', 'add-item']
     const untitled = lines.find((l) => l.row !== 'ITEM' && !l.description.trim())
-    if (untitled) return [untitled.row === 'GROUP' ? 'Isi judul subsection, atau hapus barisnya.' : 'Isi catatannya, atau hapus barisnya.', rowField(untitled.key)]
+    if (untitled) return [untitled.row === 'NOTE' ? 'Isi catatannya, atau hapus barisnya.' : `Isi judul ${untitled.row === 'SECT' ? 'section' : 'subsection'}, atau hapus barisnya.`, rowField(untitled.key)]
     const loose = items.findIndex((l) => l.type !== 'ITEM' || !l.item_id)
     if (loose >= 0) return [`Baris ${loose + 1}${items[loose].description ? ` (${items[loose].description})` : ''}: pilih item-nya dari Master Produk, atau hapus barisnya.`, rowField(items[loose].key)]
     const bad = items.findIndex((l) => !(num(l.qty) > 0) || l.price.trim() === '' || num(l.price) < 0)
@@ -227,12 +231,14 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     } : undefined,
   })
   const submit = (send: boolean) => {
+    const shown = nextNumber
     setErr(null)
     const wrong = problem()
     if (wrong) return invalidTo(setErr, ...wrong)
     stored.clear()
     save.mutate(payload(), {
       onSuccess: async (d) => {
+        if (!sq && shown && shown !== d.number) toast.success(`${shown} baru saja dipakai quotation lain: yang ini menjadi ${d.number}.`)
         if (files.length) {
           try { await uploadSqFiles(d.id, files, 'OTHER') } catch (e) { toast.error(`Quotation tersimpan, tetapi dokumen gagal diunggah: ${apiErrorMessage(e)}`) }
         }
@@ -275,7 +281,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
             {sq && sq.revision > 0 ? <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm font-medium">{customer?.name}</div>
               : <CustomerPicker value={customer} onChange={pickCustomer} />}
           </Field>
-          <Fixed label="No Quotation" value={sq ? sq.label : 'Dibuat otomatis saat disimpan'} muted={!sq} />
+          <Fixed label="No Quotation" value={sq ? sq.label : nextNumber ?? '…'} />
           <Field label="Referensi RFQ" htmlFor="sq-rfq"><Input id="sq-rfq" maxLength={100} value={h.rfq_reference} onChange={set('rfq_reference')} /></Field>
           <Field label="Contact Person" htmlFor="sq-contact" wide={!opts.data?.contact_ready}>
             <Input id="sq-contact" list="sq-contacts" maxLength={150} placeholder={customer ? 'Pilih / ketik Contact Person' : 'Pilih Nama Customer dulu'} disabled={!customer} value={h.contact_person} onChange={set('contact_person')} />
@@ -348,17 +354,17 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         {lines.length === 0
           ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Belum ada item. Cari barang, jasa atau liquid di atas lalu klik Add to list.</p>
           : <>
-            <div className="hidden lg:grid-cols-[1.5rem_minmax(0,1fr)_6rem_7rem_8.5rem_4.5rem_8.5rem_2.25rem] gap-2 border-b px-4 py-2 text-xs font-medium text-muted-foreground lg:grid">
+            <div className="hidden lg:grid-cols-[1.5rem_minmax(0,1fr)_6rem_7rem_8.5rem_4.5rem_8.5rem_2.25rem] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
               <span>#</span><span>Item</span><span className="text-right">Qty</span><span>Satuan</span><span className="text-right">Harga</span><span className="text-right">Disc %</span><span className="text-right">Subtotal</span><span />
             </div>
-            <ul className="divide-y">
+            <RowList rows={lines} onRows={setLines} label="Geser baris">
               {lines.map((l, i) => {
                 const menu = <RowMenu rows={lines} row={l} no={numbers[i]} name={l.description.trim()} onRows={setLines} blank={blankRow} ready={lineActions} lang="id" />
                 return l.row !== 'ITEM' ? (
                 <TextRow key={l.key} row={l} value={l.description} onChange={(description) => change(l.key, { description })} lang="id" menu={menu}
-                  total={l.row === 'GROUP' ? groupItems(lines, l.key).filter(isCounted).reduce((s, x) => s + lineTotal(x), 0) : null} />
+                  total={isHead(l.row) ? groupItems(lines, l.key).filter(isCounted).reduce((s, x) => s + lineTotal(x), 0) : null} />
               ) : (
-                <li key={l.key} data-row={l.key} className="relative grid grid-cols-2 gap-2 px-4 py-3 lg:grid-cols-[1.5rem_minmax(0,1fr)_6rem_7rem_8.5rem_4.5rem_8.5rem_2.25rem] lg:items-start">
+                <DragRow key={l.key} row={l} className="grid grid-cols-2 gap-2 py-3 pl-6 pr-4 lg:grid-cols-[1.5rem_minmax(0,1fr)_6rem_7rem_8.5rem_4.5rem_8.5rem_2.25rem] lg:items-start">
                   <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground lg:block">{numbers[i]}</span>
                   <div className="col-span-2 min-w-0 pr-10 lg:col-span-1 lg:pr-2">
                     {l.type === 'ITEM' && !l.item_id
@@ -380,10 +386,11 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
                   {!(l.note || opened.includes(l.key))
                     ? <button type="button" className="col-span-2 justify-self-start text-xs text-primary hover:underline lg:col-span-6 lg:col-start-2" onClick={() => setOpened((o) => [...o, l.key])}>+ Catatan</button>
                     : <Input className="col-span-2 h-8 text-xs sm:text-xs lg:col-span-6 lg:col-start-2" aria-label="Catatan baris" placeholder="Catatan baris (opsional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />}
-                </li>
+                </DragRow>
               )})}
-            </ul>
+            </RowList>
           </>}
+        {lineActions && <div className="flex flex-wrap gap-1 border-t px-2 py-1.5"><AddTextRow onAdd={(type) => setLines((ls) => [...ls, blankRow(type)])} /></div>}
         <div className="grid gap-x-8 gap-y-4 border-t p-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-3 max-lg:order-last">
         <Field label="Terms & Condition" htmlFor="sq-terms">

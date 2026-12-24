@@ -424,7 +424,7 @@ class SalesQuotationService
         $after = $keyed($q);
         $marks = fn (SalesQuotationLine $l) => implode('', array_keys(array_filter([' · opsional'.($l->optional_selected ? ' (dipilih)' : '') => $l->is_optional, ' · harga disembunyikan' => $l->hide_prices, ' · komposisi disembunyikan' => $l->hide_composition])));
         $show = fn (SalesQuotationLine $l) => SalesRows::isText($l) ? $l->description.$marks($l) : MrpQty::show($l->qty)." {$l->unit} × ".$this->rp($l->price).((float) $l->discount_pct ? ' − '.MrpQty::show($l->discount_pct).'%' : '').$marks($l);
-        $kind = fn (SalesQuotationLine $l) => ['GROUP' => 'Subsection', 'NOTE' => 'Note'][$l->line_type] ?? 'Baris';
+        $kind = fn (SalesQuotationLine $l) => SalesRows::NAMES[$l->line_type] ?? 'Baris';
         foreach ($after as $k => $l) {
             $name = $l->item_code ? "{$l->item_code} {$l->description}" : (string) $l->description;
             if (! $before->has($k)) {
