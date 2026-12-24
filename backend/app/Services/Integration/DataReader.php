@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 class DataReader
 {
     use ModuleData;
+    use PickupData;
 
     private const ZONE = 'Asia/Jakarta';
 
@@ -37,8 +38,8 @@ class DataReader
         'delivery_orders' => ['Delivery orders', 'number', ['number' => 'string', 'date' => 'date', 'type' => 'string', 'customer' => 'string', 'division' => 'string', 'requester' => 'string', 'ship_to' => 'string', 'ship_date' => 'date', 'status' => 'string', 'updated_at' => 'datetime', 'items' => self::LINE]],
         'receipts' => ['Receipts', 'number', ['number' => 'string', 'date' => 'date', 'vendor' => 'string', 'po_number' => 'string', 'delivery_note' => 'string', 'updated_at' => 'datetime', 'items' => self::LINE + ['price' => 'decimal']]],
         'purchase_requests' => ['Purchase requests', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'division' => 'string', 'requester' => 'string', 'needed_date' => 'date', 'note' => 'string', 'updated_at' => 'datetime', 'items' => self::LINE]],
-        'purchase_orders' => ['Purchase orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'vendor' => 'string', 'expected_date' => 'date', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['qty_received' => 'decimal', 'price' => 'decimal', 'total' => 'decimal']]],
-        'sales_orders' => ['Sales orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'customer' => 'string', 'customer_po' => 'string', 'delivery_date' => 'date', 'delivery_address' => 'string', 'subtotal' => 'decimal', 'tax' => 'decimal', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['price' => 'decimal', 'discount_percent' => 'decimal', 'total' => 'decimal']]],
+        'purchase_orders' => ['Purchase orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'vendor' => 'string', 'created_by' => 'string', 'created_by_id' => 'integer', 'division' => 'string', 'expected_date' => 'date', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['qty_received' => 'decimal', 'price' => 'decimal', 'total' => 'decimal']]],
+        'sales_orders' => ['Sales orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'customer' => 'string', 'customer_po' => 'string', 'delivery_date' => 'date', 'delivery_address' => 'string', 'created_by' => 'string', 'created_by_id' => 'integer', 'division' => 'string', 'created_at' => 'datetime', 'responsible' => 'string', 'responsible_id' => 'integer', 'confirmed_by' => 'string', 'confirmed_at' => 'datetime', 'done_by' => 'string', 'done_at' => 'datetime', 'subtotal' => 'decimal', 'tax' => 'decimal', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['price' => 'decimal', 'discount_percent' => 'decimal', 'total' => 'decimal'], 'pickups' => self::PICKUP]],
         'stock_opnames' => ['Stock opnames', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'warehouse_code' => 'string', 'method' => 'string', 'posted_at' => 'datetime', 'updated_at' => 'datetime', 'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'system_qty' => 'decimal', 'counted_qty' => 'decimal', 'difference' => 'decimal']]],
     ] + self::MODULES;
 
@@ -234,8 +235,10 @@ class DataReader
         return [$q, 'p.id', function (Collection $c) {
             $lines = DB::table('purchase_order_items as l')->leftJoin('items', 'items.id', '=', 'l.item_id')->leftJoin('units', 'units.id', '=', 'l.unit_id')
                 ->whereIn('l.purchase_order_id', $c->pluck('id'))->orderBy('l.id')->select('l.*', 'items.code as item_code', 'units.code as unit')->get()->groupBy('purchase_order_id');
+            $people = $this->people($c->pluck('created_by'));
 
             return $c->map(fn ($r) => ['number' => $r->number, 'date' => self::date($r->date), 'status' => $r->status, 'vendor' => $r->vendor,
+                'created_by' => $people->get($r->created_by)?->name, 'created_by_id' => $r->created_by, 'division' => $r->divisi ?: $people->get($r->created_by)?->division,
                 'expected_date' => self::date($r->expected_date), 'total' => (float) $r->total, 'updated_at' => self::time($r->updated_at),
                 'items' => $this->lines($lines->get($r->id), fn ($l) => ['item_code' => $l->item_code, 'description' => $l->description_raw, 'qty' => (float) $l->qty, 'unit' => $l->unit,
                     'qty_received' => (float) $l->qty_received, 'price' => (float) $l->unit_price, 'total' => (float) $l->line_total])]);
@@ -245,16 +248,25 @@ class DataReader
     private function qSalesOrders(array $f, ?string $since): array
     {
         $q = DB::table('sales_orders');
-        $this->document($q, $f, 'number', 'order_date', $since);
+        $this->document($q, $f, 'number', 'order_date', null);
+        if ($since) {
+            $this->ordersChangedSince($q, $since);
+        }
 
         return [$q, 'id', function (Collection $c) {
             $lines = SalesRows::counted(DB::table('sales_order_lines'))->whereIn('sales_order_id', $c->pluck('id'))->orderBy('sort')->orderBy('id')->get()->groupBy('sales_order_id');
+            [$pickups, $changed] = $this->pickups($c->pluck('id'));
+            $people = $this->people($c->flatMap(fn ($r) => [$r->created_by, $r->responsible_id, $r->confirmed_by, $r->done_by]));
 
             return $c->map(fn ($r) => ['number' => $r->number, 'date' => self::date($r->order_date), 'status' => $r->status, 'customer' => $r->customer_name,
                 'customer_po' => $r->customer_po, 'delivery_date' => self::date($r->delivery_date), 'delivery_address' => $r->delivery_address,
-                'subtotal' => (float) $r->subtotal, 'tax' => (float) $r->ppn_amount, 'total' => (float) $r->total, 'updated_at' => self::time($r->updated_at),
+                'created_by' => $people->get($r->created_by)?->name, 'created_by_id' => $r->created_by, 'division' => $people->get($r->created_by)?->division, 'created_at' => self::time($r->created_at),
+                'responsible' => $people->get($r->responsible_id)?->name, 'responsible_id' => $r->responsible_id,
+                'confirmed_by' => $people->get($r->confirmed_by)?->name, 'confirmed_at' => self::time($r->confirmed_at), 'done_by' => $people->get($r->done_by)?->name, 'done_at' => self::time($r->done_at),
+                'subtotal' => (float) $r->subtotal, 'tax' => (float) $r->ppn_amount, 'total' => (float) $r->total, 'updated_at' => self::time(max($r->updated_at, $changed->get($r->id))),
                 'items' => $this->lines($lines->get($r->id), fn ($l) => ['item_code' => $l->item_code, 'description' => $l->description, 'qty' => (float) $l->qty, 'unit' => $l->unit,
-                    'price' => (float) $l->price, 'discount_percent' => (float) $l->discount_pct, 'total' => (float) $l->line_total])]);
+                    'price' => (float) $l->price, 'discount_percent' => (float) $l->discount_pct, 'total' => (float) $l->line_total]),
+                'pickups' => $pickups->get($r->id, [])]);
         }];
     }
 
@@ -296,7 +308,7 @@ class DataReader
     private function document(Builder $q, array $f, string $number, string $date, ?string $since, string $updated = 'updated_at', string $status = 'status', bool $time = false): void
     {
         $q->when($f['number'] ?? null, fn ($q, $v) => $q->where($number, $v))
-            ->when($f['status'] ?? null, fn ($q, $v) => $q->where($status, strtoupper($v)))
+            ->when($f['status'] ?? null, fn ($q, $v) => $q->whereIn($status, array_map('trim', explode(',', strtoupper($v)))))
             ->when($f['date_from'] ?? null, fn ($q, $v) => $q->where($date, '>=', $time ? self::day($v) : $v))
             ->when($f['date_to'] ?? null, fn ($q, $v) => $time ? $q->where($date, '<', self::day($v, 1)) : $q->where($date, '<=', $v))
             ->when($since, fn ($q) => $q->where($updated, '>=', $since));
@@ -315,6 +327,13 @@ class DataReader
             $w = '%'.addcslashes($w, '%_\\').'%';
             $q->where(fn ($x) => collect($columns)->each(fn ($c) => $x->orWhere($c, 'like', $w)));
         }
+    }
+
+    /** the users of documents by id: their name and the division they work in */
+    private function people(Collection $ids): Collection
+    {
+        return DB::table('users as u')->leftJoin('employees as e', 'e.id', '=', 'u.employee_id')->leftJoin('departments as d', 'd.id', '=', 'e.department_id')
+            ->whereIn('u.id', $ids->filter()->unique())->select('u.id', 'u.name', 'd.name as division')->get()->keyBy('id');
     }
 
     private function lines(?Collection $lines, callable $map): array

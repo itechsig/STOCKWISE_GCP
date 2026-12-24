@@ -71,6 +71,23 @@ class PublishedApiTest extends IntegrationTestCase
         $this->postJson('/api/integrations/quick', ['name' => 'x', 'scopes' => ['items.read']])->assertForbidden();
     }
 
+    public function test_an_order_names_the_admin_and_division_and_lists_several_statuses(): void
+    {
+        $dept = DB::table('departments')->insertGetId(['name' => 'SALES COUNTER', 'is_active' => true]);
+        $emp = \App\Models\Employee::create(['name' => 'Rina', 'department_id' => $dept, 'is_active' => true]);
+        $this->admin->forceFill(['name' => 'Rina', 'employee_id' => $emp->id])->save();
+        $other = \App\Models\User::factory()->create(['name' => 'Budi']);
+        $customer = \App\Models\Customer::create(['name' => 'PT A', 'is_active' => true])->id;
+        foreach (['CONFIRMED', 'DONE', 'DRAFT'] as $n => $status) {
+            \App\Models\SalesOrder::forceCreate(['number' => "SO-{$n}", 'status' => $status, 'order_date' => '2026-12-24', 'customer_name' => 'PT A', 'customer_id' => $customer, 'created_by' => $n ? $other->id : $this->admin->id, 'done_by' => $n === 1 ? $this->admin->id : null]);
+        }
+        $key = $this->key($this->integration(['sales_orders.read']));
+        $rows = collect($this->call_('GET', '/sales-orders?status=confirmed,DONE', $key)->assertOk()->assertJsonPath('meta.total', 2)->json('data'))->keyBy('number');
+        $this->assertSame(['Rina', $this->admin->id, 'SALES COUNTER'], [$rows['SO-0']['created_by'], $rows['SO-0']['created_by_id'], $rows['SO-0']['division']]);
+        $this->assertSame(['Budi', null, 'Rina'], [$rows['SO-1']['created_by'], $rows['SO-1']['division'], $rows['SO-1']['done_by']]);
+        $this->call_('GET', '/sales-orders?status=DONE', $key)->assertOk()->assertJsonPath('meta.total', 1);
+    }
+
     public function test_the_other_modules_need_their_own_right_and_prices_theirs(): void
     {
         $item = $this->item('A.1');

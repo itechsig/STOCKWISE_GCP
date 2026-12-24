@@ -12,6 +12,7 @@ use App\Models\SalesQuotation;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Integration\DataReader;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\SalesOrderService;
 use App\Services\SalesQuotationService;
@@ -280,6 +281,35 @@ class SalesOrderTest extends TestCase
         $this->assertNotEmpty($show['delivery_orders']);
         $this->postJson("{$url}/close")->assertOk()->assertJsonPath('data.status', 'DONE');
         $this->postJson("{$url}/cancel", ['reason' => 'x'])->assertStatus(422);
+    }
+
+    public function test_the_api_tells_which_warehouses_its_goods_are_picked_up_from(): void
+    {
+        // 10 pens: 7 lie in the first warehouse, the rest in another one
+        $first = DB::table('inventory')->where('item_id', $this->pen->id)->value('warehouse_id');
+        $second = Warehouse::factory()->create(['code' => 'GD-B', 'address' => 'Jl. Gudang B'])->id;
+        DB::table('inventory')->where('item_id', $this->pen->id)->update(['actual_qty' => 7]);
+        app(StockLedgerService::class)->openingBalance($this->pen->id, $second, 5);
+        [$id, $url] = $this->approved();
+        DB::table('sales_orders')->where('id', $id)->update(['updated_at' => now()->subDays(2)]);
+        DB::table('item_requests')->update(['updated_at' => now()->subDays(2)]);
+        $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, false)->first();
+        $this->assertSame([], $read()['pickups']); // the warehouse has not looked at it yet
+        $since = ['updated_since' => now()->subDay()->toIso8601String()];
+        $this->assertNull($read($since));
+
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $this->actingAsRole('super_admin');
+        $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
+        $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $stops = fn () => collect($read($since)['pickups'])->mapWithKeys(fn ($p) => [$p['warehouse_code'] => [$p['status'], $p['warehouse_address'], $p['taken_by'], collect($p['items'])->pluck('qty', 'item_code')->all()]])->all();
+        $a = DB::table('warehouses')->where('id', $first)->first();
+        $this->assertEquals([$a->code => ['PREPARED', $a->address, null, ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['PREPARED', 'Jl. Gudang B', null, ['PEN.001' => 3]]], $stops());
+
+        $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+        $f = DB::table('item_request_fulfillments')->value('id');
+        $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/handover", ['photo' => $png, 'signature' => $png, 'received_by' => 'Budi (driver)', 'note' => 'B 1 XY'])->assertOk();
+        $this->assertEquals([$a->code => ['HANDED_OVER', $a->address, 'Budi (driver)', ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['HANDED_OVER', 'Jl. Gudang B', 'Budi (driver)', ['PEN.001' => 3]]], $stops());
     }
 
     public function test_its_goods_are_shipped_to_the_customer_and_told_apart_from_other_requests(): void
