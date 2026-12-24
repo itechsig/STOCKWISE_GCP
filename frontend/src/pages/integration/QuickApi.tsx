@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { Check, copy, Field } from './common'
 
 interface Made { data: Integration; plain_key: string; example: string }
+type Shown = Made & { docs?: { url: string; openapi_url: string } }
 
 const reading = (scopes: string[]) => scopes.filter((s) => s.endsWith('.read'))
 /** money is a choice of its own */
@@ -18,12 +19,12 @@ const MONEY = [['prices.read', 'Include prices'], ['accounting.read', 'Accountin
 export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id: number) => void }) {
   const { data: catalog } = useCatalog()
   const make = useChange<Made>(false)
-  const docs = useChange<{ data: { url: string } }>(false)
+  const docs = useChange<{ data: { url: string; openapi_url: string } }>(false)
   const [name, setName] = useState('')
   const [days, setDays] = useState('365')
   const [groups, setGroups] = useState<string[]>(['Master data', 'Inventory'])
   const [money, setMoney] = useState<string[]>([])
-  const [made, setMade] = useState<Made & { docs?: string } | null>(null)
+  const [made, setMade] = useState<Shown | null>(null)
   const offered = (catalog?.scope_groups ?? []).filter((g) => !g.scopes.includes('prices.read'))
   const all = offered.length > 0 && offered.every((g) => groups.includes(g.label))
   const scopes = [...offered.filter((g) => groups.includes(g.label)).flatMap((g) => reading(g.scopes)), ...money]
@@ -33,7 +34,7 @@ export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id
     onSuccess: (r) => {
       setMade(r)
       // the key is what counts: without the documentation link the rest still works
-      docs.mutate({ path: `/${r.data.id}/docs-link`, body: { days: 90 } }, { onSuccess: (d) => setMade({ ...r, docs: d.data.url }) })
+      docs.mutate({ path: `/${r.data.id}/docs-link`, body: { days: 90 } }, { onSuccess: (d) => setMade({ ...r, docs: d.data }) })
     },
   })
   if (made) return <Ready made={made} onClose={onClose} onOpen={() => onOpen(made.data.id)} />
@@ -73,11 +74,11 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /** The key at its only showing, with all the other system needs, and a real call with it. */
-function Ready({ made, onClose, onOpen }: { made: Made & { docs?: string }; onClose: () => void; onOpen: () => void }) {
+function Ready({ made, onClose, onOpen }: { made: Shown; onClose: () => void; onOpen: () => void }) {
   const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; text: string } | null>(null)
   const base = `${window.location.origin}/api/v1`
   const message = [`API STOCKWISE untuk ${made.data.name}`, '', `Alamat: ${base}`, `API key: ${made.plain_key}`, `Header: Authorization: Bearer <API key>`, '',
-    'Contoh:', `curl -H "Authorization: Bearer ${made.plain_key}" -H "Accept: application/json" "${base}${made.example}"`, ...(made.docs ? ['', `Dokumentasi (berlaku 90 hari): ${made.docs}`] : [])].join('\n')
+    'Contoh:', `curl -H "Authorization: Bearer ${made.plain_key}" -H "Accept: application/json" "${base}${made.example}"`, ...(made.docs ? ['', 'Dokumentasi (berlaku 90 hari):', made.docs.url, `openapi.json: ${made.docs.openapi_url}`] : [])].join('\n')
   const run = async () => {
     setTest({ busy: true, text: 'Testing…' })
     try {

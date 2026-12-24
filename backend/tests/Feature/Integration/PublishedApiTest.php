@@ -175,6 +175,11 @@ class PublishedApiTest extends IntegrationTestCase
         $this->assertArrayHasKey('/items', $paths);
         $this->assertArrayNotHasKey('/inventory/stock', $paths);
         $this->getJson("{$docs}?".http_build_query(['expires' => $q['expires'] + 999] + $q))->assertForbidden();
+        // the link itself: a page in a browser, the OpenAPI file for a program
+        $page = parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+        $this->get($page, ['Accept' => 'text/html'])->assertOk()->assertSee('<div id="root">', false);
+        $this->get($page, ['Accept' => '*/*'])->assertRedirect("{$docs}?".parse_url($url, PHP_URL_QUERY));
+        $this->getJson('/api/none')->assertNotFound();
         $this->travel(4)->days();
         $this->getJson("{$docs}?".http_build_query($q))->assertForbidden();
 

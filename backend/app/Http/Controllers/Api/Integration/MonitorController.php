@@ -231,7 +231,11 @@ class MonitorController extends Controller
         $days = (int) $request->validate(['days' => ['required', 'integer', 'min:1', 'max:90']])['days'];
         $signed = URL::temporarySignedRoute('api.public.api-docs', $until = now()->addDays($days), ['uuid' => $integration->uuid], absolute: false);
 
-        return response()->json(['data' => ['url' => rtrim((string) (config('stockwise.share_url') ?: config('app.url')), '/')."/api-docs/{$integration->uuid}?".parse_url($signed, PHP_URL_QUERY), 'expires_at' => $until->toIso8601String()]]);
+        $host = rtrim((string) (config('stockwise.share_url') ?: config('app.url')), '/');
+        $query = parse_url($signed, PHP_URL_QUERY);
+
+        // the page for a person, the OpenAPI file for a program
+        return response()->json(['data' => ['url' => "{$host}/api-docs/{$integration->uuid}?{$query}", 'openapi_url' => "{$host}/api/public/api-docs/{$integration->uuid}?{$query}", 'expires_at' => $until->toIso8601String()]]);
     }
 
     public function sharedDocs(string $uuid): JsonResponse
