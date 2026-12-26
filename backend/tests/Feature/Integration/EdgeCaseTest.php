@@ -109,7 +109,7 @@ class EdgeCaseTest extends IntegrationTestCase
     /** The office server runs this code before the three migrations: everything of before must go on. */
     public function test_without_the_migrations_the_rest_works_as_before(): void
     {
-        foreach (['2026_12_23_120000_api_integration_management', '2026_12_23_100000_sales_order_billing_and_pic', '2026_12_22_110000_customer_address_columns'] as $m) {
+        foreach (['2026_12_26_100000_create_sales_order_delivery_updates', '2026_12_23_120000_api_integration_management', '2026_12_23_100000_sales_order_billing_and_pic', '2026_12_22_110000_customer_address_columns'] as $m) {
             (require database_path("migrations/{$m}.php"))->down();
         }
         SchemaCache::forget();

@@ -6,11 +6,14 @@ use App\Models\Customer;
 use App\Models\Item;
 use App\Models\ItemRequest;
 use App\Models\ItemRequestLink;
+use App\Models\PpbDraft;
+use App\Models\PurchaseOrder;
 use App\Models\Role;
 use App\Models\SalesOrder;
 use App\Models\SalesQuotation;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Vendor;
 use App\Models\Warehouse;
 use App\Services\Integration\DataReader;
 use App\Services\Inventory\StockLedgerService;
@@ -281,6 +284,50 @@ class SalesOrderTest extends TestCase
         $this->assertNotEmpty($show['delivery_orders']);
         $this->postJson("{$url}/close")->assertOk()->assertJsonPath('data.status', 'DONE');
         $this->postJson("{$url}/cancel", ['reason' => 'x'])->assertStatus(422);
+    }
+
+    public function test_goods_not_in_stock_are_followed_through_the_pr_and_the_po(): void
+    {
+        config(['stockwise.po_requires_pi' => false]);
+        DB::table('inventory')->where('item_id', $this->pen->id)->update(['actual_qty' => 0]);
+        [, $url] = $this->approved();
+        $this->actingAsRole('super_admin');
+        $this->assertSame([], $this->getJson($url)->json('data.purchasing')); // not looked at yet
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
+        $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $at = function () use ($url) {
+            $d = $this->getJson($url)->assertOk()->json('data');
+            $this->assertCount(1, $d['purchasing']); // the books are in stock
+            $this->assertSame('PULPEN', $d['purchasing'][0]['item']);
+            $this->assertTrue($d['prepared']);
+
+            return array_values(array_intersect_key($d['purchasing'][0], ['number' => 1, 'step' => 1, 'stage' => 1]));
+        };
+        $draft = PpbDraft::where('item_request_id', $ir)->sole();
+        $this->assertSame([$draft->number, 'PR', 'Draft PR'], $at());
+        $this->postJson("/api/ppb-drafts/{$draft->id}/submit", ['no_ppb' => 'PPB/SO/1', 'tgl_ppb' => now()->toDateString()])->assertOk();
+        $this->assertSame(['PPB/SO/1', 'PR', 'Waiting for the Manager'], $at());
+        $ppb = DB::table('ppb')->where('no_ppb', 'PPB/SO/1')->value('id');
+        $this->postJson("/api/ppb/{$ppb}/approval", ['action' => 'APPROVE'])->assertOk();
+        $this->assertSame(['PPB/SO/1', 'PR', 'Waiting for the Direktur'], $at());
+        $this->actingAsRole('direktur');
+        $this->postJson("/api/ppb/{$ppb}/approval", ['action' => 'APPROVE'])->assertOk();
+        $this->actingAsRole('super_admin');
+        $this->assertSame(['PPB/SO/1', 'PO', 'PR approved, PO not made yet'], $at());
+
+        $po = PurchaseOrder::sole();
+        $line = $po->items()->sole();
+        $this->putJson("/api/purchase-orders/{$po->id}/complete", ['vendor_id' => Vendor::factory()->create()->id, 'lines' => [['id' => $line->id, 'qty' => 10, 'unit_price' => 1000]]])->assertOk();
+        $this->assertSame([$po->refresh()->number, 'PO', 'Waiting for PO approval'], $at());
+        $this->actingAsRole('direktur');
+        $this->postJson("/api/purchase-orders/{$po->id}/approve")->assertOk();
+        $this->actingAsRole('super_admin');
+        $this->assertSame([$po->number, 'PO', 'Waiting for the goods'], $at());
+        $line->update(['qty_received' => 4]);
+        $this->assertSame('Partly received', $at()[2]);
+        $line->update(['qty_received' => 10]);
+        $this->assertSame([$po->number, 'DONE', 'Goods received'], $at());
     }
 
     public function test_the_api_carries_the_delivery_method_and_a_change_of_it_moves_updated_at(): void

@@ -167,7 +167,7 @@ Route::prefix('public/kartu-stock/{token}')->middleware('throttle:240,1')->contr
 Route::prefix('v1')->group(function (): void {
     foreach (\App\Services\Integration\ApiCatalog::endpoints() as $id => $e) {
         $action = match ($id) {
-            'requests.store' => 'storeRequest', 'purchase_requests.store' => 'storePurchaseRequest', default => isset($e['one']) ? 'show' : 'index',
+            'requests.store' => 'storeRequest', 'purchase_requests.store' => 'storePurchaseRequest', 'deliveries.update' => 'storeDeliveryUpdate', default => isset($e['one']) ? 'show' : 'index',
         };
         $route = Route::match([$e['method']], $e['path'], [\App\Http\Controllers\Api\V1\PublishedApiController::class, $action])
             ->defaults('endpoint', $id)->middleware("integration.api:{$id}")->name("api.v1.{$id}");

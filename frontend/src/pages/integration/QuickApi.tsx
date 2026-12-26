@@ -12,8 +12,8 @@ interface Made { data: Integration; plain_key: string; example: string }
 type Shown = Made & { docs?: { url: string; openapi_url: string } }
 
 const reading = (scopes: string[]) => scopes.filter((s) => s.endsWith('.read'))
-/** money is a choice of its own */
-const MONEY = [['prices.read', 'Include prices'], ['accounting.read', 'Accounting']] as const
+/** a choice of its own: money, and what the other system may write */
+const EXTRA = [['prices.read', 'Include prices'], ['accounting.read', 'Accounting'], ['deliveries.update', 'Report deliveries (DMS)']] as const
 
 /** An API key for another system in one step: its name and what it may read. The details can be changed later under Access & keys. */
 export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id: number) => void }) {
@@ -23,11 +23,11 @@ export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id
   const [name, setName] = useState('')
   const [days, setDays] = useState('365')
   const [groups, setGroups] = useState<string[]>(['Master data', 'Inventory'])
-  const [money, setMoney] = useState<string[]>([])
+  const [extra, setExtra] = useState<string[]>([])
   const [made, setMade] = useState<Shown | null>(null)
   const offered = (catalog?.scope_groups ?? []).filter((g) => !g.scopes.includes('prices.read'))
   const all = offered.length > 0 && offered.every((g) => groups.includes(g.label))
-  const scopes = [...offered.filter((g) => groups.includes(g.label)).flatMap((g) => reading(g.scopes)), ...money]
+  const scopes = [...offered.filter((g) => groups.includes(g.label)).flatMap((g) => reading(g.scopes)), ...extra]
   const flip = (list: string[], v: string, on: boolean) => (on ? [...list, v] : list.filter((x) => x !== v))
 
   const create = () => make.mutate({ path: '/quick', body: { name: name.trim(), scopes, expires_in_days: days ? Number(days) : null } }, {
@@ -53,7 +53,7 @@ export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id
             {offered.map((g) => <Check key={g.label} label={g.label} checked={groups.includes(g.label)} onChange={(on) => setGroups(flip(groups, g.label, on))} />)}
           </div>
           <div className="mt-3 grid gap-x-6 gap-y-2.5 border-t pt-3 sm:grid-cols-2">
-            {MONEY.map(([k, label]) => <Check key={k} label={label} checked={money.includes(k)} onChange={(on) => setMoney(flip(money, k, on))} />)}
+            {EXTRA.map(([k, label]) => <Check key={k} label={label} checked={extra.includes(k)} onChange={(on) => setExtra(flip(extra, k, on))} />)}
           </div>
         </fieldset>
       </div>

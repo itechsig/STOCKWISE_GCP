@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { DELIVERY, SO_ACTIVITY, SO_STATUS, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
+import { DELIVERY, SO_ACTIVITY, SO_STATUS, TRACKING, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
 import { deliveryText } from '@/components/sales/DeliveryMethod'
 import { useQueryClient } from '@tanstack/react-query'
@@ -17,7 +17,7 @@ import { DetailFallback } from '@/components/DetailFallback'
 import { Activity, DocPage, DocSection, MetaList } from '@/components/doc/DocLayout'
 import { Chatter } from '@/components/documents/Chatter'
 import { StepsBar } from '@/components/itemRequests/RequestTimeline'
-import type { TimelineStep } from '@/features/itemRequests/api'
+import { soSteps } from '@/features/salesOrders/steps'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -99,22 +99,9 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   )
 }
 
-/** Where the order is: made → approved → at the warehouse → received by the customer. */
 function SoSteps({ so }: { so: SoDetail }) {
   if (so.status === 'CANCELLED') return null
-  const approved = so.status === 'CONFIRMED' || so.status === 'DONE'
-  const shipped = so.delivery === 'FULL' || so.delivery === 'DELIVERED'
-  const received = so.delivery === 'DELIVERED'
-  const step = (key: string, label: string, state: TimelineStep['state'], at?: string | null, note?: string | null): TimelineStep => ({ key, label, state, at: at ?? null, by: null, note: note ?? null })
-  const steps = [
-    step('order', 'Order', so.status === 'DRAFT' ? 'current' : 'done', so.created_at),
-    step('approval', 'Approval', approved ? 'done' : so.status === 'WAITING' ? 'current' : 'todo', approved ? so.approval?.director?.at : null,
-      so.status === 'WAITING' && so.approval?.stage ? `waiting ${so.approval.stage === 'MANAGER' ? 'Manager' : 'Direktur'}` : null),
-    // a closed order may have shipped only a part
-    step('warehouse', 'Warehouse', shipped ? 'done' : so.status === 'DONE' ? (so.delivery === 'PARTIAL' ? 'done' : 'skipped') : so.status === 'CONFIRMED' ? 'current' : 'todo', null, so.delivery === 'PARTIAL' ? 'partly shipped' : null),
-    step('delivered', 'Delivered', received ? 'done' : so.status === 'DONE' ? 'skipped' : shipped ? 'current' : 'todo'),
-  ]
-  return <Card className="rounded-lg px-4 py-4 sm:px-5"><StepsBar steps={steps} showNote /></Card>
+  return <Card className="rounded-lg px-4 py-4 sm:px-5"><StepsBar steps={soSteps(so)} showNote /></Card>
 }
 
 /** The customer received a shipment: who, when, and the photo of the signed delivery note. */
@@ -122,7 +109,8 @@ function DeliveredModal({ so, shipment, onClose }: { so: SoDetail; shipment: SoS
   const step = useSoStep(so.id)
   const today = new Date().toLocaleDateString('en-CA')
   const [on, setOn] = useState(today)
-  const [to, setTo] = useState('')
+  // who the driver wrote down as the receiver
+  const [to, setTo] = useState(so.deliveries?.find((d) => d.received_by && (!d.delivery_order || d.delivery_order === shipment.no))?.received_by ?? '')
   const [note, setNote] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -222,6 +210,7 @@ export function SalesOrderDetailPage() {
           ]} />
         </DocSection>
       </div>
+      <SoTracking so={so} />
       <DocSection title="Items" count={so.lines.filter((l) => !isText(l)).length} flush><SoLines so={so} /></DocSection>
       {so.terms_conditions && <DocSection title="Terms & Condition"><p className="whitespace-pre-wrap">{so.terms_conditions}</p></DocSection>}
       {so.notes && <DocSection title="Notes"><p className="whitespace-pre-wrap">{so.notes}</p></DocSection>}
@@ -231,6 +220,7 @@ export function SalesOrderDetailPage() {
             <div className="grid gap-4 text-sm sm:grid-cols-2">
               <div className="space-y-1"><div className="font-medium">Item Request</div>{so.requests.map((r) => <div key={r.id} className="flex justify-between gap-2"><Link className="text-primary hover:underline" to={`/item-requests/${r.id}`}>{r.number}</Link><span className="text-xs text-muted-foreground">{r.status.replaceAll('_', ' ').toLowerCase()}</span></div>)}</div>
               <div className="space-y-1"><div className="font-medium">Delivery Order (Penjualan)</div>{so.delivery_orders.length === 0 ? <p className="text-muted-foreground">Not yet.</p> : so.delivery_orders.map((d) => <div key={d.no} className="flex justify-between gap-2">{d.id && can('npbg.view') ? <Link className="text-primary hover:underline" to={`/npbg/${d.id}`}>{d.no}</Link> : <span>{d.no}</span>}<span className="text-xs text-muted-foreground">{d.status === 'DISERAHKAN' ? 'shipped' : 'prepared'}</span></div>)}</div>
+              {!!so.purchasing?.length && <div className="space-y-1 sm:col-span-2"><div className="font-medium">Purchasing</div>{so.purchasing.map((b, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3"><span>{b.item}</span><span className="text-xs text-muted-foreground">{b.number} · {b.stage}</span></div>)}</div>}
             </div>
           )}
         </DocSection>
@@ -247,7 +237,7 @@ export function SalesOrderDetailPage() {
                 </div>
                 {s.delivered
                   ? <div className="flex items-center gap-2"><Badge variant="success">Delivered</Badge><Button size="sm" variant="outline" className="h-8" onClick={() => void shipmentProof(so.id, s.id).then((b) => showBlob(b, { alt: `Proof ${s.no ?? ''}` })).catch(onError)}>Proof</Button></div>
-                  : <div className="flex items-center gap-2"><Badge variant="warning">On the way</Badge>{so.can_deliver && <Button size="sm" className="h-8" onClick={() => setReceiving(s)}><PackageCheck className="size-4" /> Delivered</Button>}</div>}
+                  : <div className="flex items-center gap-2">{!so.deliveries?.length && <Badge variant="warning">On the way</Badge>}{so.can_deliver && <Button size="sm" className="h-8" onClick={() => setReceiving(s)}><PackageCheck className="size-4" /> Delivered</Button>}</div>}
               </li>
             ))}
           </ul>
@@ -259,6 +249,37 @@ export function SalesOrderDetailPage() {
       {ask === 'close' && <NoteModal title={`Close ${so.number}?`} description="Not everything was shipped and received by the customer: write why it is closed." label="Reason" required confirmLabel="Close" pending={step.close.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.close.mutate(n, done('Sales Order closed.'))} />}
       {ask === 'cancel' && <NoteModal title={`Cancel ${so.number}?`} label={so.status === 'DRAFT' ? 'Reason (optional)' : 'Reason'} required={so.status !== 'DRAFT'} confirmLabel="Cancel Sales Order" pending={step.cancel.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.cancel.mutate(n, done('Sales Order cancelled.'))} />}
     </DocPage>
+  )
+}
+
+/** The deliveries as the DMS reports them: who drives, where it is, and every step with its time. */
+function SoTracking({ so }: { so: SoDetail }) {
+  if (!so.deliveries?.length) return null
+  return (
+    <DocSection title="Delivery tracking" flush>
+      <ul className="divide-y">
+        {so.deliveries.map((d) => (
+          <li key={d.number} className="space-y-3 px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-medium">{d.number}</div>
+                <div className="text-xs text-muted-foreground">{[d.driver, d.vehicle, d.delivery_order].filter(Boolean).join(' · ')}</div>
+              </div>
+              <Badge variant={TRACKING[d.status].variant}>{TRACKING[d.status].label}</Badge>
+            </div>
+            <ol className="space-y-1.5 border-l pl-4">
+              {d.steps.map((s, i) => (
+                <li key={s.id} className="relative flex flex-wrap justify-between gap-x-3 text-xs">
+                  <span className={cn('absolute -left-[1.3rem] top-1 size-2 rounded-full', i === 0 ? 'bg-primary' : 'bg-muted-foreground/40')} />
+                  <span className={cn(i > 0 && 'text-muted-foreground')}>{TRACKING[s.status].label}{s.status === 'DELIVERED' && d.received_by ? ` to ${d.received_by}` : ''}{s.note ? ` · ${s.note}` : ''}</span>
+                  <span className="tabular-nums text-muted-foreground">{fmtDateTime(s.at)}</span>
+                </li>
+              ))}
+            </ol>
+          </li>
+        ))}
+      </ul>
+    </DocSection>
   )
 }
 

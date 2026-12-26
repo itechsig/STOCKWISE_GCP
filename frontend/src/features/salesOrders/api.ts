@@ -51,6 +51,8 @@ export interface So {
   review_required?: boolean
   /** once approved: how much the warehouse handed over */
   delivery: Delivery | null
+  /** the DMS's word on it, once there is one */
+  tracking?: TrackingStatus | null
 }
 
 export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {
@@ -71,6 +73,18 @@ export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {
   price_source?: string | null
   /** asked from / handed over by the warehouse (Base UOM) */
   requested: number; issued: number
+}
+
+/** where the DMS (it picks the driver and delivers) says a delivery is */
+export type TrackingStatus = 'ACCEPTED' | 'ASSIGNED' | 'PICKED_UP' | 'ON_THE_WAY' | 'ARRIVED' | 'DELIVERED' | 'FAILED' | 'CANCELLED'
+export const TRACKING: Record<TrackingStatus, { label: string; variant: Variant }> = {
+  ACCEPTED: { label: 'Accepted by DMS', variant: 'neutral' }, ASSIGNED: { label: 'Driver assigned', variant: 'neutral' }, PICKED_UP: { label: 'Picked up', variant: 'warning' },
+  ON_THE_WAY: { label: 'On the way', variant: 'warning' }, ARRIVED: { label: 'Arrived', variant: 'warning' }, DELIVERED: { label: 'Delivered', variant: 'success' },
+  FAILED: { label: 'Delivery failed', variant: 'danger' }, CANCELLED: { label: 'Delivery cancelled', variant: 'danger' },
+}
+export interface SoDelivery {
+  number: string; status: TrackingStatus; at: string; delivery_order: string | null; driver: string | null; vehicle: string | null; received_by: string | null
+  steps: { id: number; status: TrackingStatus; at: string; note: string | null }[]
 }
 
 export interface SoShipment { id: number; no: string | null; shipped_at: string | null; taken_by: string | null; note: string | null; delivered: { on: string; to: string | null; note: string | null; by: string | null; at: string | null } | null }
@@ -116,6 +130,11 @@ export interface SoDetail extends So {
   delivery_orders: { no: string; id: number; status: string }[]
   /** what left the warehouse, and what the customer received */
   shipments: SoShipment[]
+  deliveries?: SoDelivery[]
+  /** what was not in stock: the document buying it is in now */
+  purchasing?: { item: string; number: string; step: 'PR' | 'PO' | 'DONE' | 'REJECTED'; stage: string }[]
+  /** goods lie ready for the handover */
+  prepared?: boolean
   can_deliver: boolean
   activity: { id: number; action: string; note: string | null; user_name: string | null; at: string | null }[]
   /** the order's documents (the customer's PO …): only for who sees its prices */
@@ -157,11 +176,13 @@ export interface SoPayload {
 const KEY = 'sales-orders'
 
 export function useSos(params: { search?: string; status?: string; from?: string; to?: string; page?: number }) {
-  return useQuery({ queryKey: [KEY, 'list', params], queryFn: async () => (await api.get<Paginated<So>>('/api/sales-orders', { params })).data, placeholderData: keepPreviousData })
+  return useQuery({ queryKey: [KEY, 'list', params], queryFn: async () => (await api.get<Paginated<So>>('/api/sales-orders', { params })).data, placeholderData: keepPreviousData, refetchInterval: 30_000 })
 }
 
 export function useSo(id: number) {
-  return useQuery({ queryKey: [KEY, id], queryFn: async () => (await api.get<{ data: SoDetail }>(`/api/sales-orders/${id}`)).data.data })
+  return useQuery({ queryKey: [KEY, id], queryFn: async () => (await api.get<{ data: SoDetail }>(`/api/sales-orders/${id}`)).data.data,
+    // delivered by us: the DMS moves it along while the page is open
+    refetchInterval: (q) => (q.state.data?.status === 'CONFIRMED' && q.state.data.delivery_method === 'DELIVERY' ? 10_000 : false) })
 }
 
 /** The last price Sales Information has for a customer: per item, or per name for what was quoted without an item. */

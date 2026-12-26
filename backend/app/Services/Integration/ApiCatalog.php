@@ -2,6 +2,8 @@
 
 namespace App\Services\Integration;
 
+use App\Services\DeliveryTracking;
+
 /**
  * What STOCKWISE publishes to other systems: the rights, the endpoints and the events. The routes, the
  * documentation (OpenApi) and the screens all read this list. An endpoint is written here, in code; the
@@ -40,6 +42,7 @@ final class ApiCatalog
         'purchase_requests.create' => 'Create draft purchase requests',
         'purchase_orders.read' => 'Read purchase orders',
         'sales_orders.read' => 'Read sales orders',
+        'deliveries.update' => 'Report the delivery of sales orders (driver, on the way, delivered)',
         'opname.read' => 'Read stock opnames',
         'prices.read' => 'See prices in purchase and sales data',
     ];
@@ -48,7 +51,7 @@ final class ApiCatalog
     public const GROUPS = [
         'Master data' => ['items.read', 'masters.read', 'warehouses.read', 'partners.read', 'projects.read', 'organization.read'],
         'Inventory' => ['stock.read', 'stock_analysis.read', 'transfers.read', 'adjustments.read', 'opname.read'],
-        'Requests & deliveries' => ['requests.read', 'requests.create', 'delivery_orders.read'],
+        'Requests & deliveries' => ['requests.read', 'requests.create', 'delivery_orders.read', 'deliveries.update'],
         'Purchasing' => ['purchase_requests.read', 'purchase_requests.create', 'purchase_information.read', 'purchase_orders.read', 'receipts.read', 'purchase_returns.read'],
         'Sales' => ['sales_quotations.read', 'sales_orders.read', 'sales_information.read'],
         'Manufacturing' => ['boms.read', 'production.read'],
@@ -142,6 +145,16 @@ final class ApiCatalog
             'borrowings.index' => self::module('/tracking/borrowings', 'borrowings', 'Tracking', self::DATES + self::STATUS),
             'custody.index' => self::module('/tracking/custody', 'custody', 'Tracking', self::DATES + self::STATUS),
             'assets.index' => self::module('/tracking/assets', 'assets', 'Tracking', self::SEARCH),
+            'deliveries.update' => ['method' => 'POST', 'path' => '/delivery-updates', 'scope' => 'deliveries.update', 'entity' => null, 'group' => 'Sales',
+                'summary' => 'Report one step of the delivery of a sales order; it shows on the order at once. It moves no stock and leaves the order\'s status as it is', 'params' => [], 'body' => [
+                    'order_number' => ['string', true, 'The sales order (delivery_method DELIVERY, status CONFIRMED or DONE)', 'SO/XII/26/007'],
+                    'delivery_number' => ['string', true, 'The number of the delivery in your system; every step of it sends the same one', 'DMS-0001'],
+                    'status' => ['string', true, 'One of: '.implode(', ', DeliveryTracking::STATUSES), 'ON_THE_WAY'],
+                    'happened_at' => ['string', false, 'When it happened (ISO 8601 with offset); default: now', '2026-12-26T09:30:00+07:00'],
+                    'driver' => ['string', false, 'Name of the driver; later steps need not repeat it', 'Budi'], 'vehicle' => ['string', false, 'Vehicle or plate number', 'B 1234 XY'],
+                    'delivery_order' => ['string', false, 'The delivery_order of the pickups this delivery carries', 'NPBG/MANUAL/XII/26/003'],
+                    'received_by' => ['string', false, 'Who received the goods, with DELIVERED', 'Ibu Sinta'], 'note' => ['string', false, 'Remarks, or why it failed', null],
+                ]],
             'maintenance_orders.index' => self::module('/tracking/maintenance', 'maintenance_orders', 'Tracking', self::DATES + self::STATUS),
             'tyre_changes.index' => self::module('/tracking/tyres', 'tyre_changes', 'Tracking', array_diff_key(self::DATES, ['number' => 0]) + self::STATUS),
             'used_returns.index' => self::module('/tracking/used-returns', 'used_returns', 'Tracking', self::DATES + self::STATUS),

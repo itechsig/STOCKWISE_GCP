@@ -6,8 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\ItemAlias;
 use App\Models\SalesInformation;
 use App\Models\SalesOrder;
+use App\Services\DeliveryTracking;
 use App\Services\DocumentNumberService;
+use App\Services\ItemRequestFulfillmentService;
 use App\Services\Mrp\MrpQty;
+use App\Services\SalesOrderPurchasing;
 use App\Services\SalesOrderService;
 use App\Services\SalesPrices;
 use App\Services\WarehouseGate;
@@ -42,8 +45,10 @@ class SalesOrderController extends Controller
         }
         $page = $q->orderByDesc('id')->paginate(min(max((int) $request->integer('per_page', 20), 1), 100));
 
+        $tracked = app(DeliveryTracking::class)->of(collect($page->items())->pluck('id')->all());
+
         return response()->json([
-            'data' => collect($page->items())->map(fn (SalesOrder $o) => $this->summary($o) + ['delivery' => in_array($o->status, ['CONFIRMED', 'DONE'], true) ? $this->service->delivery($o)['state'] : null]),
+            'data' => collect($page->items())->map(fn (SalesOrder $o) => $this->summary($o) + ['tracking' => $tracked->get($o->id)[0]['status'] ?? null, 'delivery' => in_array($o->status, ['CONFIRMED', 'DONE'], true) ? $this->service->delivery($o)['state'] : null]),
             'meta' => ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
         ]);
     }
@@ -118,6 +123,12 @@ class SalesOrderController extends Controller
             'attachments' => $money ? $this->attachments($o) : [],
             'attachments_ready' => self::filesReady(),
             // what left the warehouse, and what the customer received
+            // what was not in stock: where buying it stands
+            'purchasing' => app(SalesOrderPurchasing::class)->of($o->id),
+            // prepared and waiting to be handed over
+            'prepared' => $dos->contains(fn ($d) => in_array($d->status, ItemRequestFulfillmentService::OPEN, true)),
+            // where the DMS says the delivery is
+            'deliveries' => app(DeliveryTracking::class)->of([$o->id])->get($o->id, []),
             'shipments' => $this->service->shipments($o), 'can_deliver' => $o->status === 'CONFIRMED' && SalesOrderService::deliveredReady() && request()->user()->hasAnyPermission('so.process', 'item_request.handover'),
             'delivery_orders' => $dos->map(fn ($d) => ['no' => $d->no_npbg, 'id' => (int) ($doIds[$d->no_npbg] ?? 0), 'status' => $d->status])->values(),
             'activity' => DB::table('sales_order_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.sales_order_id', $o->id)->orderByDesc('e.id')

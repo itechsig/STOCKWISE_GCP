@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Integration\Integration;
 use App\Models\Item;
 use App\Models\PpbDraft;
+use App\Services\DeliveryTracking;
 use App\Services\DocumentNumberService;
 use App\Services\Integration\ApiCatalog;
 use App\Services\Integration\DataReader;
@@ -14,6 +15,7 @@ use App\Services\ItemRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** /api/v1: what other systems read and create. The gateway (IntegrationGateway) already decided who may. */
@@ -93,6 +95,18 @@ class PublishedApiController extends Controller
 
         return new JsonResponse(['data' => ['number' => $draft->number, 'status' => $draft->status, 'needed_date' => $draft->tgl_diperlukan?->toDateString(),
             'items' => $draft->lines()->get()->values()->map(fn ($l, $i) => ['line' => $i + 1, 'item_code' => $l->kode_barang, 'description' => $l->deskripsi_barang, 'qty' => $l->qty, 'unit' => $l->satuan])]], 201);
+    }
+
+    /** POST /delivery-updates: where the delivery of a Sales Order is, told by the system that drives it. */
+    public function storeDeliveryUpdate(Request $request, DeliveryTracking $tracking): JsonResponse
+    {
+        $data = $request->validate([
+            'order_number' => ['required', 'string', 'max:80'], 'delivery_number' => ['required', 'string', 'max:80'], 'status' => ['required', Rule::in(DeliveryTracking::STATUSES)],
+            'happened_at' => ['nullable', 'date', 'after:2020-01-01'], 'delivery_order' => ['nullable', 'string', 'max:60'], 'driver' => ['nullable', 'string', 'max:120'], 'vehicle' => ['nullable', 'string', 'max:60'],
+            'received_by' => ['nullable', 'string', 'max:150'], 'note' => ['nullable', 'string', 'max:500'],
+        ], ['status.in' => 'The status must be one of: '.implode(', ', DeliveryTracking::STATUSES).'.']);
+
+        return new JsonResponse(['data' => ['order_number' => $data['order_number']] + $tracking->record($this->integration($request), $data)], 201);
     }
 
     /** GET /ping: is the key good, and what may it do. */

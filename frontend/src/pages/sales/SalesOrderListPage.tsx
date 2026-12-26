@@ -3,7 +3,7 @@ import { rupiah } from '@/lib/money'
 import { useNavigate } from 'react-router-dom'
 import { Plus, TrendingUp, X } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
-import { DELIVERY, SO_STATUS, useSos, type So } from '@/features/salesOrders/api'
+import { DELIVERY, SO_STATUS, TRACKING, useSos, type So } from '@/features/salesOrders/api'
 import { fmtDate } from '@/features/mrp/api'
 import { Tabs } from '@/components/mrp/MrpParts'
 import { PageHeader } from '@/components/PageHeader'
@@ -28,7 +28,7 @@ const allColumns: Column<So>[] = [
   { key: 'lines', header: 'Items', className: 'text-right', cell: (o) => <span className="tabular-nums">{o.lines_count}</span> },
   { key: 'total', header: 'Total', className: 'text-right', cell: (o) => <span className="whitespace-nowrap font-medium tabular-nums">{o.total ? rupiah(o.total) : ''}</span> },
   { key: 'sales', header: 'Sales', cell: (o) => <span className="text-muted-foreground">{o.responsible_name ?? '-'}</span> },
-  { key: 'status', header: 'Status', cell: (o) => <div className="flex flex-wrap gap-1"><Badge variant={SO_STATUS[o.status].variant}>{SO_STATUS[o.status].label}</Badge>{o.delivery && <Badge variant={DELIVERY[o.delivery].variant}>{DELIVERY[o.delivery].label}</Badge>}</div> },
+  { key: 'status', header: 'Status', cell: (o) => <div className="flex flex-wrap gap-1"><Badge variant={SO_STATUS[o.status].variant}>{SO_STATUS[o.status].label}</Badge>{o.tracking && o.delivery !== 'DELIVERED' ? <Badge variant={TRACKING[o.tracking].variant}>{TRACKING[o.tracking].label}</Badge> : o.delivery && <Badge variant={DELIVERY[o.delivery].variant}>{DELIVERY[o.delivery].label}</Badge>}</div> },
 ]
 
 export function SalesOrderListPage() {

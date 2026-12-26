@@ -195,6 +195,9 @@ class IntegrationGateway
         if ($e instanceof HttpExceptionInterface && $e->getStatusCode() < 500) {
             return [$this->error($e->getStatusCode(), $e->getStatusCode() === 404 ? 'not_found' : 'refused', $e->getMessage() ?: 'Refused.', $id), $e->getMessage()];
         }
+        if ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 503) {
+            return [$this->error(503, 'not_ready', $e->getMessage() ?: 'Not available on this server yet.', $id), $e->getMessage()];
+        }
         report($e);
 
         // the details stay in the server's log, found by the request id
