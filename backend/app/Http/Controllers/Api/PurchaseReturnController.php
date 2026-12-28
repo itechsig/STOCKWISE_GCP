@@ -83,7 +83,7 @@ class PurchaseReturnController extends Controller
     {
         $data = $request->validate([
             'no_ri' => ['required', 'string', 'max:60'],
-            'tgl_retur' => ['nullable', 'date'],
+            'tgl_retur' => \App\Support\DocDate::rule(),
             // simple: no settlement to pick (kept for older clients)
             'resolution' => ['nullable', Rule::in(PurchaseReturn::RESOLUTIONS)],
             'reason' => ['required', 'string', 'max:255'],

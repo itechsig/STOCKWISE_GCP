@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { DELIVERY, SO_ACTIVITY, SO_STATUS, TRACKING, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
+import { DELIVERY, SO_ACTIVITY, SO_STATUS, TRACKING, trackingText, useReadDms, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
 import { deliveryText } from '@/components/sales/DeliveryMethod'
 import { useQueryClient } from '@tanstack/react-query'
@@ -55,10 +55,12 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   const noted = so.lines.some((l) => !isText(l) && l.note)
   const note = noted && on('note')
   const qty = on('qty')
+  const placed = so.lines.some((l) => l.warehouse)
+  const warehouse = placed && on('warehouse')
   const sub = sale && on('subtotal')
   // every column but the subtotal
-  const span = 2 + (qty ? 1 : 0) + (note ? 1 : 0) + stockCols + (price ? 1 : 0) + (discount ? 1 : 0)
-  const picks = [{ key: 'item', label: 'Item', locked: true }, ...(noted ? [{ key: 'note', label: 'Note' }] : []), { key: 'qty', label: 'Qty' }, ...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : []), ...(sale ? [{ key: 'subtotal', label: 'Subtotal' }] : [])]
+  const span = 2 + (qty ? 1 : 0) + (warehouse ? 1 : 0) + (note ? 1 : 0) + stockCols + (price ? 1 : 0) + (discount ? 1 : 0)
+  const picks = [{ key: 'item', label: 'Item', locked: true }, ...(noted ? [{ key: 'note', label: 'Note' }] : []), { key: 'qty', label: 'Qty' }, ...(placed ? [{ key: 'warehouse', label: 'Warehouse' }] : []), ...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : []), ...(sale ? [{ key: 'subtotal', label: 'Subtotal' }] : [])]
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
   const unit = (u: string | null) => <span className="text-xs text-muted-foreground"> {u}</span>
@@ -68,7 +70,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
       <div className="overflow-x-auto">
         <table className={cn('w-full text-[13px]', delivery && '[&_tr>:last-child]:pr-11')}>
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
-            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th>{note && <th className={cn(th, 'min-w-[9rem]')}>Note</th>}{qty && <th className={cn(th, 'text-right')}>Qty</th>}
+            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th>{note && <th className={cn(th, 'min-w-[9rem]')}>Note</th>}{qty && <th className={cn(th, 'text-right')}>Qty</th>}{warehouse && <th className={th}>Warehouse</th>}
             {delivery && on('stock') && <th className={cn(th, 'text-right')}>In stock</th>}
             {progress && <>{on('asked') && <th className={cn(th, 'text-right')}>Asked</th>}{on('shipped') && <th className={cn(th, 'text-right')}>Shipped</th>}{on('remaining') && <th className={cn(th, 'text-right')}>Remaining</th>}</>}
             {price && <th className={cn(th, 'text-right')}>Price</th>}{discount && <th className={cn(th, 'text-right')}>Disc.</th>}{sub && <th className={cn(th, 'text-right')}>Subtotal</th>}
@@ -88,6 +90,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                   </td>
                   {note && <td className="px-4 py-3 text-muted-foreground">{l.note}</td>}
                   {qty && <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}{unit(l.unit)}{l.unit !== l.base_unit && !l.free && l.base_unit && <div className="text-[11px] font-normal text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>}
+                  {warehouse && <td className="whitespace-nowrap px-4 py-3">{l.warehouse}</td>}
                   {stockCols > 0 && (noStock ? <td colSpan={stockCols} className="px-4 py-3 text-right text-xs text-muted-foreground">{noStock}</td> : <>
                     {on('stock') && <td className={cn(num, short && 'text-red-700 dark:text-red-400')}>{l.available == null ? '' : <>{fmtQty(l.available)}{unit(l.base_unit)}</>}
                       {short && <div className="text-[11px]">short {fmtQty(l.base_qty - l.issued - l.available!)}</div>}</td>}
@@ -271,24 +274,29 @@ export function SalesOrderDetailPage() {
 
 /** The deliveries as the DMS reports them: who drives, where it is, and every step with its time. */
 function SoTracking({ so }: { so: SoDetail }) {
-  if (!so.deliveries?.length) return null
+  useReadDms(so)
+  if (!so.deliveries?.length && !so.dms) return null
+  const checked = so.dms?.checked_at && fmtDateTime(so.dms.checked_at)
   return (
-    <DocSection title="Delivery tracking" flush>
+    <DocSection title="Delivery tracking" flush actions={so.dms && so.status === 'CONFIRMED' && (so.dms.ok
+      ? checked && <span className="text-xs text-muted-foreground">DMS · {checked}</span>
+      : <span className="text-xs text-red-700 dark:text-red-400">DMS cannot be reached{checked ? ` · last read ${checked}` : ''}</span>)}>
+      {!so.deliveries?.length && <p className="px-4 py-3 text-sm text-muted-foreground">Not in the DMS yet.</p>}
       <ul className="divide-y">
-        {so.deliveries.map((d) => (
+        {so.deliveries?.map((d) => (
           <li key={d.number} className="space-y-3 px-4 py-3 text-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-medium">{d.number}</div>
                 <div className="text-xs text-muted-foreground">{[d.driver, d.vehicle, d.delivery_order].filter(Boolean).join(' · ')}</div>
               </div>
-              <Badge variant={TRACKING[d.status].variant}>{TRACKING[d.status].label}</Badge>
+              <Badge variant={TRACKING[d.status].variant}>{trackingText(d)}</Badge>
             </div>
             <ol className="space-y-1.5 border-l pl-4">
               {d.steps.map((s, i) => (
                 <li key={s.id} className="relative flex flex-wrap justify-between gap-x-3 text-xs">
                   <span className={cn('absolute -left-[1.3rem] top-1 size-2 rounded-full', i === 0 ? 'bg-primary' : 'bg-muted-foreground/40')} />
-                  <span className={cn(i > 0 && 'text-muted-foreground')}>{TRACKING[s.status].label}{s.status === 'DELIVERED' && d.received_by ? ` to ${d.received_by}` : ''}{s.note ? ` · ${s.note}` : ''}</span>
+                  <span className={cn(i > 0 && 'text-muted-foreground')}>{trackingText(s)}{s.status === 'DELIVERED' && d.received_by ? ` to ${d.received_by}` : ''}{s.note ? ` · ${s.note}` : ''}</span>
                   <span className="tabular-nums text-muted-foreground">{fmtDateTime(s.at)}</span>
                 </li>
               ))}

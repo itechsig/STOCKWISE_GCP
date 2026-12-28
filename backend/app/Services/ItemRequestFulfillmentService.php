@@ -244,7 +244,8 @@ class ItemRequestFulfillmentService
                         'keterangan' => ($origin ? "{$origin['label']} {$origin['number']} · " : '')."Dari request {$request->number}".($seq > 1 ? " (NPBG lanjutan #{$seq})" : ''),
                         'unit_ratio' => 1, 'created_by' => $user?->id,
                     ]);
-                    $wh = $this->reserve($l->item_id, $qty, $npbg, $user, "Dipesan NPBG {$noNpbg} · request {$request->number}");
+                    $wh = $this->reserve($l->item_id, $qty, $npbg, $user, "Dipesan NPBG {$noNpbg} · request {$request->number}",
+                        ($origin['type'] ?? null) === RequestOrigin::SO ? SalesOrderService::pickupWarehouse($origin['id'], (int) $l->item_id) : null);
                     $f->lines()->create(['item_request_line_id' => $l->id, 'qty' => $qty, 'npbg_id' => $npbg->id, 'warehouse_id' => $wh]);
                     if (! $l->npbg_id) {
                         $l->update(['npbg_id' => $npbg->id]);
@@ -295,15 +296,20 @@ class ItemRequestFulfillmentService
      *                           quantity drops by it (else it stays owed and is given again when stock is there)
      * @param  array<int, string>  $reasons  why less than the approved NPBG is handed over (required then: the stock was there)
      */
-    public function handover(ItemRequest $request, ItemRequestFulfillment $f, User $user, string $photo, string $signature, string $receivedBy, ?string $note, array $handed = [], array $drop = [], array $reasons = [], ?string $proxyCode = null, array $serials = []): ItemRequest
+    public function handover(ItemRequest $request, ItemRequestFulfillment $f, User $user, string $photo, string $signature, string $receivedBy, ?string $note, array $handed = [], array $drop = [], array $reasons = [], ?string $proxyCode = null, array $serials = [], ?string $date = null): ItemRequest
     {
-        DB::transaction(function () use (&$request, $f, $user, $photo, $signature, $receivedBy, $note, $handed, $drop, $reasons, $proxyCode, $serials) {
+        DB::transaction(function () use (&$request, $f, $user, $photo, $signature, $receivedBy, $note, $handed, $drop, $reasons, $proxyCode, $serials, $date) {
             $request = ItemRequest::lockForUpdate()->findOrFail($request->id);
             $f = ItemRequestFulfillment::lockForUpdate()->with('lines')->findOrFail($f->id);
             SalesOrderService::assertNotUnderReview($request);
             if ($f->item_request_id !== $request->id || ! in_array($f->status, self::OPEN, true)) {
                 throw ValidationException::withMessages(['status' => 'Tidak ada barang yang menunggu serah terima di sini.']);
             }
+            if ($date && $date < ($asked = \App\Support\DocDate::of($request, 'request_date'))) {
+                throw ValidationException::withMessages(['date' => 'Tanggal serah terima tidak boleh sebelum tanggal request ('.\Illuminate\Support\Carbon::parse($asked)->format('d/m/Y').').']);
+            }
+            $when = \App\Support\DocDate::moment($date);
+            $day = $date ?: \App\Support\DocDate::today();
             // one step at Gudang: how much is really handed over is fixed in the serah terima itself
             $total = collect($f->lines)->sum(fn ($fl) => array_key_exists($fl->id, $handed) ? (float) $handed[$fl->id] : (float) $fl->qty);
             if ($total <= 0) {
@@ -377,15 +383,17 @@ class ItemRequestFulfillmentService
                 DB::table('item_request_lines')->where('id', $fl->item_request_line_id)->increment('fulfilled_qty', $got);
                 $parts[] = $part;
             }
-            $f->update(['status' => 'DISERAHKAN', 'handed_by' => $user->id, 'handed_at' => now(),
+            $f->update(['status' => 'DISERAHKAN', 'handed_by' => $user->id, 'handed_at' => $when,
                 'received_by_name' => mb_substr(trim($receivedBy), 0, 150), 'note' => filled($note) ? mb_substr(trim($note), 0, 255) : null]);
             // the request keeps its latest serah terima too (older screens, Cek Permintaan)
-            $request->update(['handed_over_at' => now(), 'handed_over_by' => $user->id, 'received_by_name' => $f->received_by_name, 'handover_note' => $f->note]);
+            $request->update(['handed_over_at' => $when, 'handed_over_by' => $user->id, 'received_by_name' => $f->received_by_name, 'handover_note' => $f->note]);
             $proxy?->update(['used_at' => now(), 'used_by' => $user->id, 'item_request_fulfillment_id' => $f->id]);
             $this->approvals->log($request, 'SERAH_TERIMA', 'HANDOVER', $user, ($sale ? "NPBG {$f->no_npbg} (#{$f->seq}) dikirim ke {$sale['customer']}, dibawa {$f->received_by_name}" : "NPBG {$f->no_npbg} (#{$f->seq}) diserahkan ke {$f->received_by_name}").($proxy ? ' · kode wakil terverifikasi' : '').': '.implode('; ', $parts).($f->note ? ". Catatan: {$f->note}" : ''));
+            $docs = $f->lines->pluck('npbg_id')->filter()->all();
+            // entered later than it happened: the Delivery Order is never dated after its own handover
+            Npbg::whereIn('id', $docs)->whereDate('tgl_npbg', '>', $day)->update(['tgl_npbg' => $day]);
             if ($sale) {
-                $docs = $f->lines->pluck('npbg_id')->filter()->all();
-                Npbg::whereIn('id', $docs)->update(['shipdate' => now()->toDateString()]);
+                Npbg::whereIn('id', $docs)->update(['shipdate' => $day]);
                 if (filled($sale['address'])) {
                     Npbg::whereIn('id', $docs)->whereNull('alamat_kirim')->update(['alamat_kirim' => mb_substr($sale['address'], 0, 255)]);
                 }
@@ -569,14 +577,14 @@ class ItemRequestFulfillmentService
     }
 
     /**
-     * Hold qty of the item's free stock for an NPBG until its serah terima (most free stock first): the stock
+     * Hold qty of the item's free stock for an NPBG until its serah terima (the warehouse the Sales Order names, then most free stock first): the stock
      * itself (Master Produk) stays as it is, other requests cannot take it. Returns the first warehouse used.
      */
-    private function reserve(int $itemId, float $qty, Npbg $npbg, ?User $user, string $note): ?int
+    private function reserve(int $itemId, float $qty, Npbg $npbg, ?User $user, string $note, ?int $prefer = null): ?int
     {
         $first = null;
         $left = $qty;
-        foreach (Inventory::where('item_id', $itemId)->orderByRaw('(actual_qty - reserved_qty) DESC')->get() as $inv) {
+        foreach (Inventory::where('item_id', $itemId)->orderByRaw('(actual_qty - reserved_qty) DESC')->get()->sortByDesc(fn ($inv) => $prefer !== null && (int) $inv->warehouse_id === $prefer) as $inv) {
             $take = round(min($left, (float) $inv->actual_qty - (float) $inv->reserved_qty), 2);
             if ($take <= 0) {
                 continue;

@@ -6,6 +6,7 @@ import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { DSA_STATUS, useDsaBom, useDsaStock, useDsaUsers, useDsas, useSaveDsa, type Dsa, type DsaDetail, type DsaItem } from '@/features/disassembly/api'
 import { bomText, fmtDate, fmtQty } from '@/features/mrp/api'
+import { docDateError, today } from '@/lib/today'
 import { MaterialRows, SourceChoice, materialLines, type MaterialRow, type OrderSource } from '@/components/mrp/OrderParts'
 import { Tabs } from '@/components/mrp/MrpParts'
 import { DsaItemPicker, DsaStatusBadge } from '@/components/disassembly/DsaParts'
@@ -26,6 +27,7 @@ const SCOPE: Record<Scope, string | undefined> = { open: 'DRAFT,WAITING,CONFIRME
 
 const columns: Column<Dsa>[] = [
   { key: 'number', header: 'Document', cell: (o) => <span className="whitespace-nowrap text-[13px]">{o.number}</span> },
+  { key: 'date', header: 'Date', cell: (o) => <span className="whitespace-nowrap">{fmtDate(o.order_date)}</span> },
   {
     key: 'product', header: 'Product',
     cell: (o) => <div className="leading-tight"><div className="font-medium">{o.product_name}</div><div className="text-xs text-muted-foreground">{o.product_code} · {bomText(o)}</div></div>,
@@ -33,7 +35,6 @@ const columns: Column<Dsa>[] = [
   { key: 'qty', header: 'Planned', className: 'text-right', cell: (o) => <span className="whitespace-nowrap tabular-nums">{fmtQty(o.planned_qty, 2)} <span className="text-muted-foreground">{o.base_unit}</span>{o.done_qty !== null && o.done_qty !== o.planned_qty && <div className="text-xs text-muted-foreground">done {fmtQty(o.done_qty, 2)}</div>}</span> },
   { key: 'wh', header: 'Warehouse', cell: (o) => <span className="text-muted-foreground">{o.source_warehouse ?? '-'}</span> },
   { key: 'resp', header: 'Responsible', cell: (o) => <span className="text-muted-foreground">{o.responsible_name ?? '-'}</span> },
-  { key: 'created', header: 'Created', cell: (o) => <span className="whitespace-nowrap text-muted-foreground">{fmtDate(o.created_at)}</span> },
   { key: 'status', header: 'Status', cell: (o) => <div className="flex flex-wrap gap-1"><DsaStatusBadge status={o.status} />{o.reversed && <Badge variant="neutral">Reversed</Badge>}</div> },
   {
     key: 'accurate', header: 'Accurate',
@@ -51,6 +52,7 @@ export function DsaFormModal({ open, onClose, order }: { open: boolean; onClose:
   const [qty, setQty] = useState(order ? String(order.planned_qty) : '')
   const [source, setSource] = useState(order ? String(order.source_warehouse_id) : '')
   const dest = order?.dest_warehouse_id ? String(order.dest_warehouse_id) : '' // components now go where their Receipt puts them
+  const [date, setDate] = useState(order?.order_date ?? today())
   const [resp, setResp] = useState(order?.responsible_id ? String(order.responsible_id) : '')
   const [notes, setNotes] = useState(order?.notes ?? '')
   const [err, setErr] = useState<string | null>(null)
@@ -74,6 +76,8 @@ export function DsaFormModal({ open, onClose, order }: { open: boolean; onClose:
     if (!product) return invalidTo(setErr, 'Select the product to take apart.', 'Search a product')
     if (!(n > 0)) return invalidTo(setErr, 'Quantity must be more than 0.', 'Quantity to take apart')
     if (!source) return invalidTo(setErr, 'Select the source warehouse.', 'Source warehouse')
+    const dateErr = docDateError(date)
+    if (dateErr) return invalidTo(setErr, dateErr, 'dsa-date')
     const { lines, error } = materialLines(materials)
     if (error) return setErr(error)
     if (withoutBom && lines.length === 0) return invalidTo(setErr, 'Without a BoM, add at least one component.', 'Add a component')
@@ -81,7 +85,7 @@ export function DsaFormModal({ open, onClose, order }: { open: boolean; onClose:
       id: order?.id,
       data: {
         ...(order ? {} : { item_id: product.id, without_bom: withoutBom, components: lines }),
-        planned_qty: qty.replace(',', '.').trim(), source_warehouse_id: Number(source), dest_warehouse_id: dest ? Number(dest) : null,
+        order_date: date, planned_qty: qty.replace(',', '.').trim(), source_warehouse_id: Number(source), dest_warehouse_id: dest ? Number(dest) : null,
         responsible_id: resp ? Number(resp) : null, notes: notes.trim() || null,
       },
     }, {
@@ -113,6 +117,7 @@ export function DsaFormModal({ open, onClose, order }: { open: boolean; onClose:
           </Select>
           {free && n > 0 && n > free.free && <span className="text-xs text-red-700">Only {fmtQty(free.free, 2)} {product?.unit} free here; confirmation will be refused.</span>}
         </label>
+        <label className="space-y-1"><span className="text-xs text-muted-foreground">Date *</span><Input id="dsa-date" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Responsible person</span>
           <Select value={resp} onChange={(e) => setResp(e.target.value)}><option value="">Me</option>{(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></label>
         <label className="space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">Notes</span><Textarea rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></label>
@@ -179,7 +184,7 @@ export function DisassemblyListPage() {
         {rows.map((o) => (
           <button key={o.id} type="button" onClick={() => navigate(`/disassembly/orders/${o.id}`)} className="block w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0"><div className="font-medium">{o.product_name}</div><div className="text-xs text-muted-foreground">{o.number} · {fmtQty(o.planned_qty, 2)} {o.base_unit} · {o.source_warehouse}</div></div>
+              <div className="min-w-0"><div className="font-medium">{o.product_name}</div><div className="text-xs text-muted-foreground">{o.number} · {fmtDate(o.order_date)} · {fmtQty(o.planned_qty, 2)} {o.base_unit} · {o.source_warehouse}</div></div>
               <DsaStatusBadge status={o.status} />
             </div>
           </button>

@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
 import { invalidTo } from '@/lib/notify'
+import { docDateError, today } from '@/lib/today'
 import { LineImagesCell } from '@/components/itemRequests/RequestImages'
 import { LineSerials } from '@/components/npbg/LineSerials'
 
@@ -19,6 +20,7 @@ interface Target {
   id: number
   number: string
   status: ItemRequestStatus
+  request_date?: string | null
   requester_name: string | null
   can_approve: boolean
   can_handover: boolean
@@ -238,6 +240,7 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
   const [receiver, setReceiver] = useState(sale ? '' : req.requester_name ?? '')
   const [editingReceiver, setEditingReceiver] = useState(!req.requester_name)
   const [signature, setSignature] = useState<string | null>(null)
+  const [date, setDate] = useState(today())
   const [err, setErr] = useState<string | null>(null)
   // the requester named a representative: they pick up with the requester's one-time code (scanned)
   const [byProxy, setByProxy] = useState(!!req.proxy && !isSale(req))
@@ -261,13 +264,15 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
   const ready = !!photo && !!signature && snDone && (byProxy ? digits.length === 6 : receiver.trim() !== '')
   const submit = () => {
     setErr(null)
+    const dateErr = docDateError(date, sale ? 'ship date' : 'handover date')
+    if (dateErr) return invalidTo(setErr, dateErr, 'handover-date')
     const short = snLines.find((l) => (serials[l.id] ?? []).length !== qtyOf[l.id])
     if (short) return invalidTo(setErr, `Select ${qtyOf[short.id]} serial number(s) for ${short.deskripsi ?? short.kode_barang}.`)
     if (!photo) return invalidTo(setErr, sale ? 'Take the photo of the goods first.' : 'Take the handover proof photo first.', 'handover-photo')
     if (byProxy && digits.length !== 6) return invalidTo(setErr, 'Scan the representative QR or type the code (6 digits).', 'Representative code')
     if (!byProxy && !receiver.trim()) return invalidTo(setErr, sale ? 'Fill in who takes the goods.' : 'Fill in the recipient name.', sale ? 'Taken by' : 'Recipient name')
     if (!signature) return invalidTo(setErr, sale ? 'Ask who takes the goods to sign.' : 'Ask the recipient to sign.', 'handover-sign')
-    handover.mutate({ photo, signature, received_by: byProxy ? (req.proxy?.name ?? 'Wakil') : receiver.trim(), note: sale && vehicle.trim() ? `Vehicle / tracking no.: ${vehicle.trim()}` : undefined, proxy_code: byProxy ? digits : undefined,
+    handover.mutate({ date, photo, signature, received_by: byProxy ? (req.proxy?.name ?? 'Wakil') : receiver.trim(), note: sale && vehicle.trim() ? `Vehicle / tracking no.: ${vehicle.trim()}` : undefined, proxy_code: byProxy ? digits : undefined,
       handed: fulfillment ? qtyOf : undefined, drop: drop?.length ? drop : undefined, reasons: reasons && Object.keys(reasons).length ? reasons : undefined,
       serials: snLines.length ? Object.fromEntries(snLines.map((l) => [l.id, serials[l.id] ?? []])) : undefined }, {
       onSuccess: () => { onClose(); onDone?.() },
@@ -291,6 +296,10 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
             <div className="text-xs text-muted-foreground">{req.origin?.address || 'No delivery address on the Sales Order'}</div>
           </div>
         )}
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="handover-date">{sale ? 'Ship date' : 'Handover date'} *</Label>
+          <Input id="handover-date" type="date" className="w-44" max={today()} min={req.request_date ?? undefined} value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
         {req.proxy && !sale && (
           // the requester named a representative: who comes, and their code checked here
           <section className="space-y-2">

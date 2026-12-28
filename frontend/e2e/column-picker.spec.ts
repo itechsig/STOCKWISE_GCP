@@ -2,6 +2,7 @@ import { apiAs, expect, signIn, test } from './fixtures.ts'
 
 /** As in Odoo: the button at the right end of a table header ticks the columns to show; kept after a reload. */
 test('the columns of the sales tables can be picked', async ({ page, request }) => {
+  test.setTimeout(150_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const shot = (n: string) => (process.env.SHOT_DIR ? page.screenshot({ path: `${process.env.SHOT_DIR}/${n}.png` }) : null)

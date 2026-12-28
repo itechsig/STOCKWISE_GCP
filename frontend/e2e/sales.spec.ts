@@ -93,16 +93,21 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await expect(page.getByLabel('Terms & Condition')).toHaveValue('Franco gudang')
   await page.getByPlaceholder(/Search the Product Master/).fill(item.code)
   await page.getByRole('button', { name: new RegExp(item.code.replace(/[.]/g, '\\.')) }).first().click()
+  // picked up from the item's warehouse in the Product Master, filled in by itself
+  await expect(page.getByLabel('Warehouse 1').locator('option:checked')).toHaveText('E2E-GU')
   await page.getByLabel('Quantity 1').fill('2,5')
   await expect(page.getByText('Rp 31.251,25').first()).toBeVisible()
   await page.locator('#delivery-method').selectOption('PICKUP')
   await shot('t-so')
+  if (process.env.SHOT_DIR) { await page.setViewportSize({ width: 390, height: 844 }); await page.getByLabel('Warehouse 1').scrollIntoViewIfNeeded(); await shot('t-so-phone'); await page.setViewportSize({ width: 1440, height: 900 }) }
   await page.getByRole('button', { name: 'Save draft' }).click()
   await page.waitForURL(/sales-orders\/\d+$/)
   const so = await get(`/sales-orders/${page.url().split('/').pop()}`)
   expect(so).toMatchObject({ subtotal: 31251.25, contact_person: 'Budi', terms_conditions: 'Franco gudang', payment_terms: '60 Days' })
   expect(so.billing_address).toContain('Jl. Tagih 1')
   expect(so.delivery_address).toContain('Jl. Kirim 1')
+  expect(so.lines[0].warehouse).toBe('E2E-GU')
+  await expect(page.getByRole('cell', { name: 'E2E-GU' })).toBeVisible()
   await shot('t-so-detail')
   // sent to approval straight from the form
   await page.goto(`/sales-orders/${so.id}/edit`)

@@ -113,7 +113,12 @@ class SyncEngine
         $count = ['created' => 0, 'updated' => 0, 'skipped' => 0, 'conflicts' => 0, 'failed' => 0];
         foreach ($page['records'] as $source) {
             ['record' => $record, 'errors' => $errors] = $this->mapper->map($sync->mapping->fields, $source);
-            $id = (string) ($record['external_id'] ?? $record['code'] ?? $record['name'] ?? '');
+            $id = (string) ($record['external_id'] ?? $record['code'] ?? $record['name'] ?? $record['delivery_number'] ?? $record['order_number'] ?? '');
+            if ($sync->mapping->entity === 'deliveries' && blank($record['order_number'] ?? null)) {
+                $count['skipped']++; // the DMS also delivers for others: no order of ours in it
+
+                continue;
+            }
             if ($errors) {
                 $count['failed']++;
                 $this->note($run, 'ERROR', $id, self::text($errors), $source);

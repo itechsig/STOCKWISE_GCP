@@ -6,6 +6,7 @@ import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { MO_STATUS, bomText, fmtDate, fmtQty, useMos, useMrpUsers, useSaveMo, type Mo, type MoDetail, type MrpItem } from '@/features/mrp/api'
 import { BomPicker, MoStatusBadge, MrpItemPicker, Tabs } from '@/components/mrp/MrpParts'
+import { docDateError, today } from '@/lib/today'
 import { MaterialRows, SourceChoice, leftoverLines, materialLines, type MaterialRow, type OrderSource } from '@/components/mrp/OrderParts'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
@@ -30,6 +31,7 @@ const columns: Column<Mo>[] = [
   { key: 'number', header: 'MO', cell: (m) => <div className="flex items-center gap-1.5 whitespace-nowrap text-[13px]">{m.number}{m.priority === 'URGENT' && <Badge variant="danger">Urgent</Badge>}</div> },
   { key: 'qty', header: 'Planned / Output', className: 'text-right', cell: (m) => <span className="whitespace-nowrap tabular-nums">{fmtQty(m.planned_qty, 2)} / <b>{fmtQty(m.output_qty, 2)}</b> <span className="text-muted-foreground">{m.base_unit}</span></span> },
   { key: 'resp', header: 'Responsible', cell: (m) => <span className="text-muted-foreground">{m.responsible_name ?? '-'}</span> },
+  { key: 'order_date', header: 'Date', cell: (m) => <span className="whitespace-nowrap">{fmtDate(m.order_date)}</span> },
   { key: 'date', header: 'Planned', cell: (m) => <span className="whitespace-nowrap text-muted-foreground">{fmtDate(m.planned_start)} – {fmtDate(m.planned_finish)}</span> },
   {
     key: 'status', header: 'Status',
@@ -45,6 +47,7 @@ export function MoFormModal({ open, onClose, mo }: { open: boolean; onClose: () 
   const [product, setProduct] = useState<{ id: number; code: string | null; description: string | null; unit: string | null } | null>(
     mo ? { id: mo.item_id, code: mo.product_code, description: mo.product_name, unit: mo.base_unit } : null)
   const [qty, setQty] = useState(mo ? String(mo.planned_qty) : '')
+  const [date, setDate] = useState(mo?.order_date ?? today())
   const [start, setStart] = useState(mo?.planned_start ?? '')
   const [finish, setFinish] = useState(mo?.planned_finish ?? '')
   const [resp, setResp] = useState(mo?.responsible_id ? String(mo.responsible_id) : '')
@@ -62,6 +65,8 @@ export function MoFormModal({ open, onClose, mo }: { open: boolean; onClose: () 
     setErr(null)
     if (!product) return invalidTo(setErr, mo || withoutBom ? 'Select the finished product.' : 'Select the BoM.', 'mo-product')
     if (!(Number(qty.replace(',', '.')) > 0)) return invalidTo(setErr, 'Planned quantity must be more than 0.', 'Planned quantity')
+    const dateErr = docDateError(date)
+    if (dateErr) return invalidTo(setErr, dateErr, 'mo-date')
     const { lines, error } = materialLines(materials)
     if (error) return setErr(error)
     if (withoutBom && lines.length === 0) return invalidTo(setErr, 'Without a BoM, add at least one material.', 'Add a material')
@@ -72,7 +77,7 @@ export function MoFormModal({ open, onClose, mo }: { open: boolean; onClose: () 
       id: mo?.id,
       data: {
         ...(mo ? {} : { ...(withoutBom ? { item_id: product.id, without_bom: true } : { bom_id: bom!.id }), components: lines, ...(left.lines.length ? { leftovers: left.lines } : {}) }),
-        planned_qty: qty.replace(',', '.').trim(), planned_start: start || null, planned_finish: finish || null,
+        planned_qty: qty.replace(',', '.').trim(), order_date: date, planned_start: start || null, planned_finish: finish || null,
         responsible_id: resp ? Number(resp) : null, priority, notes: notes.trim() || null,
       },
     }, {
@@ -100,11 +105,12 @@ export function MoFormModal({ open, onClose, mo }: { open: boolean; onClose: () 
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Planned quantity {product?.unit ? `(${product.unit})` : ''}</span>
           <Input inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
           {bom && bom.output !== 1 && Number(qty.replace(',', '.')) > 0 && <span className="block text-xs text-muted-foreground">1 BoM makes {fmtQty(bom.output)} {product?.unit}: this is {fmtQty(Number(qty.replace(',', '.')) / bom.output)} × the BoM</span>}</label>
-        <label className="space-y-1"><span className="text-xs text-muted-foreground">Priority</span>
-          <Select value={priority} onChange={(e) => setPriority(e.target.value as 'NORMAL' | 'URGENT')}><option value="NORMAL">Normal</option><option value="URGENT">Urgent</option></Select></label>
+        <label className="space-y-1"><span className="text-xs text-muted-foreground">Date *</span><Input id="mo-date" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Planned start</span><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Planned finish</span><Input type="date" value={finish} onChange={(e) => setFinish(e.target.value)} /></label>
-        <label className="space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">Responsible person</span>
+        <label className="space-y-1"><span className="text-xs text-muted-foreground">Priority</span>
+          <Select value={priority} onChange={(e) => setPriority(e.target.value as 'NORMAL' | 'URGENT')}><option value="NORMAL">Normal</option><option value="URGENT">Urgent</option></Select></label>
+        <label className="space-y-1"><span className="text-xs text-muted-foreground">Responsible person</span>
           <Select value={resp} onChange={(e) => setResp(e.target.value)}><option value="">Me</option>{(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></label>
         <label className="space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">Notes</span><Textarea rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></label>
       </div>
@@ -151,7 +157,7 @@ export function MoListPage() {
         {rows.map((m) => (
           <button key={m.id} type="button" onClick={() => navigate(`/mrp/orders/${m.id}`)} className="block w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0"><div className="font-medium">{m.product_name}</div><div className="text-xs text-muted-foreground">{m.number} · {fmtQty(m.planned_qty, 2)} {m.base_unit} · output {fmtQty(m.output_qty, 2)}</div></div>
+              <div className="min-w-0"><div className="font-medium">{m.product_name}</div><div className="text-xs text-muted-foreground">{m.number} · {fmtDate(m.order_date)} · {fmtQty(m.planned_qty, 2)} {m.base_unit} · output {fmtQty(m.output_qty, 2)}</div></div>
               <MoStatusBadge status={m.status} />
             </div>
           </button>

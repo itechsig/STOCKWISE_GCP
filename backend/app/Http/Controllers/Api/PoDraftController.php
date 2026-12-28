@@ -292,6 +292,7 @@ class PoDraftController extends Controller
             'line_ids' => ['required', 'array', 'min:1', 'max:200'],
             'line_ids.*' => ['integer'],
             'vendor_id' => ['required', 'integer', 'exists:vendors,id'],
+            'date' => \App\Support\DocDate::rule(),
             'expected_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'lines' => ['nullable', 'array'],

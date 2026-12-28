@@ -20,7 +20,7 @@ class MrpProduction extends Model
 
     protected function casts(): array
     {
-        $casts = ['planned_start' => 'date', 'planned_finish' => 'date'];
+        $casts = ['order_date' => 'date', 'planned_start' => 'date', 'planned_finish' => 'date'];
         foreach (['confirmed', 'started', 'finished', 'done', 'cancelled', 'reversed', 'accurate_recorded', 'submitted', 'approved_manager', 'approved_director'] as $step) {
             $casts["{$step}_at"] = 'datetime';
         }

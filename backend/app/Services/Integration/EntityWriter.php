@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\Unit;
 use App\Models\Vendor;
 use App\Models\Warehouse;
+use App\Services\DeliveryTracking;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\Uom\CategoryUomRules;
 use App\Support\CustomerAddress;
@@ -47,6 +48,12 @@ class EntityWriter
         'vendors' => ['Vendors', [
             'external_id' => ['string', false, 'Id in the other system (default: the code or name)'], 'code' => ['string', false, 'Vendor code'], 'name' => ['string', true, 'Vendor name'],
             'address' => ['string', false, 'Address'], 'phone' => ['string', false, 'Phone'], 'email' => ['string', false, 'Email'], 'is_active' => ['boolean', false, 'Active']]],
+        // not a master: where the DMS says a delivery is, shown on its Sales Order (DeliveryTracking)
+        'deliveries' => ['Deliveries of sales orders (DMS)', [
+            'order_number' => ['string', true, 'Number of the STOCKWISE sales order; other deliveries are passed over'], 'status' => ['string', true, 'Status in the DMS; the usual words are understood, others need Translate codes'],
+            'delivery_number' => ['string', false, 'Number of the delivery in the DMS'], 'status_label' => ['string', false, 'Status as shown on the order (default: the status as the DMS writes it)'],
+            'happened_at' => ['datetime', false, 'When the status changed (default: when it was read)'], 'driver' => ['string', false, 'Driver'], 'vehicle' => ['string', false, 'Vehicle or plate number'],
+            'delivery_order' => ['string', false, 'STOCKWISE delivery order it carries'], 'received_by' => ['string', false, 'Who received the goods'], 'note' => ['string', false, 'Remarks, or why it failed']]],
     ];
 
     /**
@@ -57,6 +64,9 @@ class EntityWriter
      */
     public function write(Integration $integration, string $entity, array $record, string $rule = 'EXTERNAL_WINS', bool $force = false): string
     {
+        if ($entity === 'deliveries') {
+            return app(DeliveryTracking::class)->pulled($integration, $record) ? self::UPDATED : self::SKIPPED;
+        }
         $external = trim((string) ($record['external_id'] ?? $record['code'] ?? $record['name'] ?? ''));
         if ($external === '') {
             throw ValidationException::withMessages(['external_id' => 'The record has no id, code or name.']);

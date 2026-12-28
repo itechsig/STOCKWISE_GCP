@@ -229,7 +229,7 @@ class ItemRequestService
                 'needed_date' => $data['needed_date'] ?? null,
                 'note' => $data['note'] ?? null,
                 'status' => 'MENUNGGU',
-            ]);
+            ] + \App\Support\DocDate::column('item_requests', 'request_date', $data['request_date'] ?? null));
             foreach ($data['lines'] as $line) {
                 $item = ! empty($line['item_id']) ? Item::with('unit:id,code')->find($line['item_id']) : null;
                 $made = $request->lines()->create([

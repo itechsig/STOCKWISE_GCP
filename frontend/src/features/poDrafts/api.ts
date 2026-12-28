@@ -192,7 +192,7 @@ export function usePoDraftActions() {
       onSuccess: done,
     }),
     submit: useMutation({
-      mutationFn: async (body: { line_ids: number[]; vendor_id: number; expected_date?: string | null; notes?: string | null; lines: { id: number; qty: number; unit_price: number; unit_id?: number }[] }) =>
+      mutationFn: async (body: { line_ids: number[]; vendor_id: number; date?: string; expected_date?: string | null; notes?: string | null; lines: { id: number; qty: number; unit_price: number; unit_id?: number }[] }) =>
         (await api.post<{ data: { id: number; number: string; total: number; lines: number } }>('/api/po-draft-lines/submit', body)).data.data,
       meta: { successMessage: 'Draft PO created and submitted to the Director.' },
       onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) },

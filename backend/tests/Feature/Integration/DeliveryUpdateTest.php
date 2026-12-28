@@ -8,6 +8,7 @@ use App\Services\DeliveryTracking;
 use App\Support\SchemaCache;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 
 /** The DMS reports the delivery of a Sales Order; the order shows it. */
@@ -52,6 +53,69 @@ class DeliveryUpdateTest extends IntegrationTestCase
         // a second delivery of the same order stands beside the first
         $this->say($key, ['order_number' => $o->number, 'delivery_number' => 'DMS-2', 'status' => 'FAILED', 'note' => 'Toko tutup'])->assertCreated();
         $this->assertSame(['DMS-2', 'DMS-1'], array_column($this->getJson("/api/sales-orders/{$o->id}")->json('data.deliveries'), 'number'));
+    }
+
+    public function test_the_dms_is_read_and_its_own_words_are_shown(): void
+    {
+        $o = $this->order('SO/XII/26/001');
+        $this->order('SO/JNE', 'CONFIRMED', 'COURIER');
+        $url = "/api/sales-orders/{$o->id}";
+        // no connection: nothing is asked, nothing is said
+        $this->postJson("{$url}/read-dms")->assertOk()->assertJsonPath('data', null);
+
+        $i = $this->integration();
+        $rows = [['no' => 'TRIP-9', 'ref' => 'SO/XII/26/001', 'state' => 'Dalam Perjalanan', 'drv' => ['name' => 'Joko'], 'plat' => 'L 1 AB', 'upd' => '2026-12-24T09:00:00+07:00'],
+            ['no' => 'TRIP-8', 'ref' => 'OTHER SYSTEM', 'state' => 'Selesai'], ['no' => 'TRIP-7', 'ref' => 'SO/JNE', 'state' => 'Selesai'], ['no' => 'TRIP-6', 'ref' => null, 'state' => 'Tahap 1']];
+        $down = false;
+        Http::fake(function () use (&$rows, &$down) {
+            return $down ? Http::response('oops', 500) : Http::response(['data' => $rows]);
+        });
+        $e = $this->postJson("/api/integrations/{$i->id}/endpoints", ['name' => 'trips', 'method' => 'GET', 'path' => '/trips', 'options' => ['records_path' => 'data']])->assertCreated()->json('data.id');
+        $map = ['order_number' => 'ref', 'delivery_number' => 'no', 'status' => 'state', 'driver' => 'drv.name', 'vehicle' => 'plat', 'happened_at' => 'upd'];
+        $m = $this->postJson("/api/integrations/{$i->id}/mappings", ['name' => 'm', 'direction' => 'IN', 'entity' => 'deliveries',
+            'fields' => array_map(fn ($t, $s) => ['target_field' => $t, 'source_path' => $s, 'data_type' => $t === 'happened_at' ? 'datetime' : 'string', 'is_required' => in_array($t, ['order_number', 'status'], true)], array_keys($map), $map)])->assertOk()->json('data.id');
+        $sync = $this->postJson('/api/integrations/syncs', ['integration_id' => $i->id, 'name' => 's', 'endpoint_id' => $e, 'mapping_id' => $m, 'mode' => 'FULL', 'every_minutes' => 1, 'batch_size' => 100,
+            'retry_minutes' => 1, 'conflict_rule' => 'EXTERNAL_WINS', 'is_active' => true])->assertCreated()->json('data.id');
+        $read = function () use ($url) {
+            $this->travel(1)->minutes();
+
+            return $this->postJson("{$url}/read-dms")->assertOk()->json('data');
+        };
+        $steps = fn () => array_map(fn ($s) => [$s['status'], $s['label']], $this->getJson($url)->json('data.deliveries.0.steps') ?? []);
+
+        $this->assertTrue($read()['ok']);
+        $this->assertSame(['SUCCESS', 0], [DB::table('integration_sync_runs')->value('status'), DB::table('integration_sync_errors')->count()]);
+        $this->assertSame([['ON_THE_WAY', 'Dalam Perjalanan']], $steps());
+        $this->assertSame(['TRIP-9', 'Joko', 'L 1 AB'], array_values(array_intersect_key($this->getJson($url)->json('data.deliveries.0'), ['number' => 1, 'driver' => 1, 'vehicle' => 1])));
+        $this->getJson('/api/sales-orders?search=26/001')->assertJsonPath('data.0.tracking_label', 'Dalam Perjalanan');
+        $this->assertSame(1, DB::table(DeliveryTracking::TABLE)->count()); // the other two are not ours to show
+
+        // read again: the DMS moved its time, not the delivery
+        $rows[0]['upd'] = '2026-12-24T09:05:00+07:00';
+        $read();
+        $this->assertCount(1, $steps());
+        // asked twice at once: the DMS is asked once
+        $before = DB::table('integration_sync_runs')->count();
+        $this->postJson("{$url}/read-dms")->assertOk();
+        $this->assertSame($before, DB::table('integration_sync_runs')->count());
+
+        // a word that says nothing here is reported, and the order keeps what it knew
+        $rows[0]['state'] = 'Tahap 7';
+        $read();
+        $this->assertCount(1, $steps());
+        $this->assertStringContainsString('Tahap 7', DB::table('integration_sync_errors')->value('message'));
+
+        $down = true;
+        $this->assertFalse($read()['ok']);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.dms.ok', false)->assertJsonPath('data.deliveries.0.status', 'ON_THE_WAY');
+        // back again, done, with a time before what is known: it is still how things are now
+        [$down, $rows[0]['state'], $rows[0]['upd']] = [false, 'Selesai', '2026-12-24T08:00:00+07:00'];
+        $this->assertTrue($read()['ok']);
+        $this->assertSame([['DELIVERED', 'Selesai'], ['ON_THE_WAY', 'Dalam Perjalanan']], $steps());
+        $this->assertSame('CONFIRMED', $o->refresh()->status);
+        // switched off: no longer asked
+        $this->postJson("/api/integrations/syncs/{$sync}/toggle", ['is_active' => false])->assertOk();
+        $this->assertNull($read());
     }
 
     public function test_what_is_refused(): void

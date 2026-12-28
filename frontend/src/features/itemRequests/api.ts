@@ -58,6 +58,8 @@ export interface ItemRequest {
   /** "Jaringan Kantor" / "Outside Office" / "Tidak Diketahui" */
   requester_location: string | null
   divisi: string | null
+  /** the date of the request (created_at says when it was entered) */
+  request_date: string | null
   needed_date: string | null
   note: string | null
   /** admin gudang's note at the verification (for the approvers and the requester) */
@@ -267,6 +269,7 @@ export interface NewRequestLine {
 }
 
 export interface ItemRequestCreatePayload {
+  request_date?: string
   /** up to 3 images (data URLs) shown from the request to its end */
   images?: string[]
   form_type?: FormType
@@ -552,6 +555,8 @@ export function useDecideRequest(id: number) {
 }
 
 export interface HandoverPayload {
+  /** the day of the handover / shipment (default today) */
+  date?: string
   /** JPEG data URL of the handover */
   photo: string
   /** PNG data URL of the receiver's signature */

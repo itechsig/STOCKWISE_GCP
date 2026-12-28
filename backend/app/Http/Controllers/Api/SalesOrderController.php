@@ -13,6 +13,7 @@ use App\Services\Mrp\MrpQty;
 use App\Services\SalesOrderPurchasing;
 use App\Services\SalesOrderService;
 use App\Services\SalesPrices;
+use App\Services\Integration\DeliveryPull;
 use App\Services\WarehouseGate;
 use App\Support\LooseSearch;
 use App\Support\Prices;
@@ -48,7 +49,7 @@ class SalesOrderController extends Controller
         $tracked = app(DeliveryTracking::class)->of(collect($page->items())->pluck('id')->all());
 
         return response()->json([
-            'data' => collect($page->items())->map(fn (SalesOrder $o) => $this->summary($o) + ['tracking' => $tracked->get($o->id)[0]['status'] ?? null, 'delivery' => in_array($o->status, ['CONFIRMED', 'DONE'], true) ? $this->service->delivery($o)['state'] : null]),
+            'data' => collect($page->items())->map(fn (SalesOrder $o) => $this->summary($o) + ['tracking' => $tracked->get($o->id)[0]['status'] ?? null, 'tracking_label' => $tracked->get($o->id)[0]['label'] ?? null, 'delivery' => in_array($o->status, ['CONFIRMED', 'DONE'], true) ? $this->service->delivery($o)['state'] : null]),
             'meta' => ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
         ]);
     }
@@ -82,6 +83,7 @@ class SalesOrderController extends Controller
         // what the warehouse has of each item (free = on hand − reserved): a guide, the stock leaves only at the handover
         $stock = DB::table('inventory')->whereIn('item_id', $lines->pluck('item_id')->filter())->groupBy('item_id')
             ->selectRaw('item_id, SUM(actual_qty) - SUM(COALESCE(reserved_qty, 0)) free')->pluck('free', 'item_id');
+        $warehouses = SalesOrderService::warehouseReady() ? DB::table('warehouses')->whereIn('id', $lines->pluck('warehouse_id')->filter())->pluck('code', 'id') : collect();
         $sq = SalesOrderService::fromQuotationsOnly() && $o->sales_quotation_id ? \App\Models\SalesQuotation::find($o->sales_quotation_id) : null;
         $current = $sq && $o->quotation_version_id && (int) $o->quotation_version_id !== $sq->id ? \App\Models\SalesQuotation::find($o->quotation_version_id) : $sq;
 
@@ -111,6 +113,7 @@ class SalesOrderController extends Controller
                 'free' => $l->item_id === null && ! $l->non_stock,
                 'non_stock' => (bool) $l->non_stock,
                 'available' => $l->item_id ? MrpQty::num($stock[(int) $l->item_id] ?? 0) : null,
+                'warehouse_id' => $l->warehouse_id, 'warehouse' => $warehouses[$l->warehouse_id ?? 0] ?? null,
                 'qty' => MrpQty::num($l->qty), 'unit' => $l->unit, 'base_qty' => MrpQty::num($l->base_qty), 'base_unit' => $l->base_unit,
                 'price' => $money ? (float) $l->price : null, 'discount_pct' => $money ? (float) $l->discount_pct : null, 'line_total' => $money ? (float) $l->line_total : null, 'note' => $l->note,
                 // where its price comes from; none yet = it needs a quotation first
@@ -129,11 +132,23 @@ class SalesOrderController extends Controller
             'prepared' => $dos->contains(fn ($d) => in_array($d->status, ItemRequestFulfillmentService::OPEN, true)),
             // where the DMS says the delivery is
             'deliveries' => app(DeliveryTracking::class)->of([$o->id])->get($o->id, []),
+            // the connection that reads it there; null = none is set up
+            'dms' => $o->delivery_method === 'DELIVERY' && in_array($o->status, ['CONFIRMED', 'DONE'], true) ? DeliveryPull::state() : null,
             'shipments' => $this->service->shipments($o), 'can_deliver' => $o->status === 'CONFIRMED' && SalesOrderService::deliveredReady() && request()->user()->hasAnyPermission('so.process', 'item_request.handover'),
             'delivery_orders' => $dos->map(fn ($d) => ['no' => $d->no_npbg, 'id' => (int) ($doIds[$d->no_npbg] ?? 0), 'status' => $d->status])->values(),
             'activity' => DB::table('sales_order_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.sales_order_id', $o->id)->orderByDesc('e.id')
                 ->get(['e.id', 'e.action', 'e.note', 'e.created_at', 'u.name as user_name'])->map(fn ($e) => ['id' => $e->id, 'action' => $e->action, 'note' => $money || $e->action !== 'UPDATED' ? $e->note : null, 'user_name' => $e->user_name, 'at' => $this->iso($e->created_at)]),
         ]]);
+    }
+
+    /** Somebody looks at an order delivered by us: read the DMS now. */
+    public function readDms(SalesOrder $order, DeliveryPull $pull): JsonResponse
+    {
+        if ($order->status === 'CONFIRMED' && $order->delivery_method === 'DELIVERY') {
+            $pull->refresh();
+        }
+
+        return response()->json(['data' => DeliveryPull::state()]);
     }
 
     /** The number a new document will get if it is saved now. Only shown: it is taken when saving. */
@@ -293,7 +308,11 @@ class SalesOrderController extends Controller
 
     public function units(\App\Models\Item $item, \App\Services\UomConverter $uom): JsonResponse
     {
-        return response()->json(['data' => $uom->orderUnits($item)]);
+        // and where it is picked up from: its warehouse in the master, or another one
+        $kept = SalesOrderService::warehouseReady() && $item->product_kind !== 'JASA';
+
+        return response()->json(['data' => $uom->orderUnits($item), 'warehouse_id' => $kept ? $item->default_warehouse_id : null,
+            'warehouses' => $kept ? \App\Models\Warehouse::where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']) : []]);
     }
 
     private function input(Request $request): array
@@ -319,6 +338,8 @@ class SalesOrderController extends Controller
             'lines.*.description' => ['nullable', 'string', 'max:400'],
             ...SalesRows::rules(),
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
+            // picked up from; empty = the item's warehouse in the Product Master
+            'lines.*.warehouse_id' => ['nullable', 'integer'],
             'lines.*.price' => ['nullable'],
             'lines.*.discount_pct' => ['nullable'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],

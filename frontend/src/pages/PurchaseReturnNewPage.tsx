@@ -7,6 +7,7 @@ import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { docDateError, today } from '@/lib/today'
 import { cn } from '@/lib/utils'
 import { invalidTo } from '@/lib/notify'
 
@@ -57,6 +58,7 @@ export function PurchaseReturnNewPage() {
   const [qty, setQty] = useState<Record<number, string>>({})
   const [reason, setReason] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
+  const [date, setDate] = useState(today())
   const [err, setErr] = useState<string | null>(null)
 
   useEffect(() => { setQty({}) }, [noRi])
@@ -70,10 +72,12 @@ export function PurchaseReturnNewPage() {
     if (picked.length === 0) return invalidTo(setErr, 'Tick the items to return.')
     const over = picked.find((l) => Number(qty[l.ri_id]) > l.returnable)
     if (over) return invalidTo(setErr, `Quantity ${over.deskripsi_barang} maximum ${fmtQty(over.returnable)}.`, `Return quantity ${over.deskripsi_barang}`)
+    const dateErr = docDateError(date, 'return date')
+    if (dateErr) return invalidTo(setErr, dateErr, 'return-date')
     if (!reason.trim()) return invalidTo(setErr, 'Select or write a return reason.', 'or write another reason')
     if (!photo) return invalidTo(setErr, 'Upload a photo of the returned item.', 'return-photo')
     create.mutate({
-      no_ri: noRi!, reason: reason.trim(), photo,
+      no_ri: noRi!, tgl_retur: date, reason: reason.trim(), photo,
       lines: picked.map((l) => ({ ri_id: l.ri_id, qty: Number(qty[l.ri_id]) })),
     }, { onSuccess: (d) => navigate(`/purchase-returns/${d.id}`, { replace: true }), onError: (e) => setErr(apiErrorMessage(e)) })
   }
@@ -127,7 +131,12 @@ export function PurchaseReturnNewPage() {
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-sm font-semibold">Reason</h2>
+            <h2 className="text-sm font-semibold"><label htmlFor="return-date">Return date *</label></h2>
+            <Input id="return-date" type="date" className="w-44" min={ri.data?.tgl_ri ?? undefined} max={today()} value={date} onChange={(e) => setDate(e.target.value)} />
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold">Reason *</h2>
             <div className="flex flex-wrap gap-1.5">
               {RETURN_REASONS.map((r) => (
                 <button key={r} type="button" onClick={() => setReason(r)}

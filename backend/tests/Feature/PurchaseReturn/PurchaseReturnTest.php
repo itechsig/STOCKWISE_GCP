@@ -94,4 +94,14 @@ class PurchaseReturnTest extends TestCase
             ->assertForbidden();
         $this->assertSame(1, PurchaseReturn::count());
     }
+
+    public function test_the_return_date_is_between_the_receipt_and_today(): void
+    {
+        [$a] = $this->ri();
+        $this->actingAsRole('super_admin');
+        $send = fn (?string $date) => $this->postJson('/api/purchase-returns', ['no_ri' => 'RI/NA/26/X/050', 'reason' => 'Rusak', 'photo' => self::PNG, 'tgl_retur' => $date, 'lines' => [['ri_id' => $a->id, 'qty' => 1]]]);
+        $send('2026-10-19')->assertStatus(422)->assertJsonValidationErrors('tgl_retur');
+        $send(now('Asia/Jakarta')->addDay()->toDateString())->assertStatus(422)->assertJsonValidationErrors('tgl_retur');
+        $send('2026-10-20')->assertCreated()->assertJsonPath('data.tgl_retur', '2026-10-20');
+    }
 }

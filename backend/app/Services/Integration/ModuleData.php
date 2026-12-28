@@ -235,10 +235,11 @@ trait ModuleData
     {
         $made = DB::table('mrp_production_entries')->where('kind', 'OUTPUT')->whereNull('voided_at')->groupBy('mrp_production_id')->selectRaw('mrp_production_id, SUM(base_qty) as made');
         $q = DB::table('mrp_productions as p')->leftJoinSub($made, 'm', 'm.mrp_production_id', '=', 'p.id')->select('p.*', 'm.made');
-        $this->document($q, $f, 'p.number', 'p.created_at', $since, 'p.updated_at', 'p.status', time: true);
+        $dated = \App\Support\SchemaCache::hasColumn('mrp_productions', 'order_date');
+        $this->document($q, $f, 'p.number', $dated ? 'p.order_date' : 'p.created_at', $since, 'p.updated_at', 'p.status', time: ! $dated);
 
         return $this->withLines($q, 'p.id', DB::table('mrp_production_components as l')->orderBy('l.id')->select('l.*', 'l.mrp_production_id as owner_id'), 'l.mrp_production_id',
-            fn ($r) => ['number' => $r->number, 'date' => self::localDate($r->created_at), 'status' => $r->status, 'item_code' => $r->product_code, 'item_name' => $r->product_name, 'planned_qty' => (float) $r->planned_qty, 'finished_qty' => (float) $r->made,
+            fn ($r) => ['number' => $r->number, 'date' => self::date($r->order_date ?? null) ?? self::localDate($r->created_at), 'status' => $r->status, 'item_code' => $r->product_code, 'item_name' => $r->product_name, 'planned_qty' => (float) $r->planned_qty, 'finished_qty' => (float) $r->made,
                 'unit' => $r->base_unit, 'bom_number' => $r->bom_code, 'planned_start' => self::date($r->planned_start), 'planned_finish' => self::date($r->planned_finish), 'done_at' => self::time($r->done_at)],
             fn ($l) => ['item_code' => $l->product_code, 'description' => $l->description, 'qty' => (float) $l->required_qty, 'unit' => $l->base_unit]);
     }
@@ -246,10 +247,11 @@ trait ModuleData
     private function qDisassemblies(array $f, ?string $since): array
     {
         $q = DB::table('disassembly_orders');
-        $this->document($q, $f, 'number', 'created_at', $since, time: true);
+        $dated = \App\Support\SchemaCache::hasColumn('disassembly_orders', 'order_date');
+        $this->document($q, $f, 'number', $dated ? 'order_date' : 'created_at', $since, time: ! $dated);
 
         return $this->withLines($q, 'id', DB::table('disassembly_components as l')->orderBy('l.id')->select('l.*', 'l.disassembly_order_id as owner_id'), 'l.disassembly_order_id',
-            fn ($r) => ['number' => $r->number, 'date' => self::localDate($r->created_at), 'status' => $r->status, 'item_code' => $r->product_code, 'item_name' => $r->product_name, 'planned_qty' => (float) $r->planned_qty, 'done_qty' => (float) $r->done_qty,
+            fn ($r) => ['number' => $r->number, 'date' => self::date($r->order_date ?? null) ?? self::localDate($r->created_at), 'status' => $r->status, 'item_code' => $r->product_code, 'item_name' => $r->product_name, 'planned_qty' => (float) $r->planned_qty, 'done_qty' => (float) $r->done_qty,
                 'unit' => $r->base_unit, 'done_at' => self::time($r->done_at)],
             fn ($l) => ['item_code' => $l->product_code, 'description' => $l->description, 'qty' => (float) $l->planned_qty, 'unit' => $l->base_unit]);
     }

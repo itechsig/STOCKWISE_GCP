@@ -6,6 +6,7 @@ import { apiErrorMessage } from '@/lib/api'
 import { usePoDraftActions, usePoDraftLines, usePoLineUnits, type PoDraftLine, type PoQuote, type PoStage } from '@/features/poDrafts/api'
 import { useSaveVendor, useVendors } from '@/features/purchasing/api'
 import { useAuth } from '@/auth/AuthContext'
+import { docDateError, today } from '@/lib/today'
 import { LastUpdate } from '@/components/purchasing/LastUpdate'
 import { PageHeader } from '@/components/PageHeader'
 import { InBaseUom } from '@/components/UomEquivalent'
@@ -1057,6 +1058,7 @@ function EditItemModal({ item, onClose }: { item: PoDraftLine; onClose: () => vo
 function CreatePoModal({ vendorId, vendorName, lines, left, onClose, onDone }: { vendorId: number; vendorName: string; lines: PoDraftLine[]; left: number; onClose: () => void; onDone: (po: { id: number }) => void }) {
   const act = usePoDraftActions()
   const quote = (l: PoDraftLine) => l.quotes.find((q) => q.vendor_id === vendorId)
+  const [date, setDate] = useState(today())
   const [expected, setExpected] = useState(() => lines.map((l) => quote(l)?.eta).filter(Boolean).sort().at(-1) ?? '')
   const [notes, setNotes] = useState('')
   const [qty, setQty] = useState<Record<number, string>>({})
@@ -1079,10 +1081,12 @@ function CreatePoModal({ vendorId, vendorName, lines, left, onClose, onDone }: {
   const total = lines.reduce((t, l) => t + (num(qtyOf(l)) || 0) * (num(priceOf(l)) || 0), 0)
   const submit = () => {
     setErr(null)
+    const dateErr = docDateError(date, 'PO date')
+    if (dateErr) return invalidTo(setErr, dateErr, 'cp-date')
     const bad = lines.find((l) => !(num(qtyOf(l)) > 0) || priceOf(l).trim() === '' || !(num(priceOf(l)) >= 0))
     if (bad) return invalidTo(setErr, `Fill in qty (> 0) and price of ${bad.description}.`, `${num(qtyOf(bad)) > 0 ? 'Price' : 'Qty'} ${bad.description}`)
     act.submit.mutate({
-      line_ids: lines.map((l) => l.id), vendor_id: vendorId, expected_date: expected || null, notes: notes.trim() || null,
+      line_ids: lines.map((l) => l.id), vendor_id: vendorId, date, expected_date: expected || null, notes: notes.trim() || null,
       lines: lines.map((l) => ({ id: l.id, qty: num(qtyOf(l)), unit_price: num(priceOf(l)), ...(unit[l.id] ? { unit_id: unit[l.id] } : {}) })),
     }, { onSuccess: onDone, onError: (e) => setErr(apiErrorMessage(e)) })
   }
@@ -1095,7 +1099,8 @@ function CreatePoModal({ vendorId, vendorName, lines, left, onClose, onDone }: {
         <Button size="sm" disabled={act.submit.isPending} onClick={submit}>{act.submit.isPending && <Loader2 className="size-4 animate-spin" />} Create Draft PO & submit</Button>
       </>}>
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-[11rem_11rem_minmax(0,1fr)]">
+          <div className="space-y-1"><Label htmlFor="cp-date">PO date *</Label><Input id="cp-date" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div className="space-y-1"><Label htmlFor="cp-exp">Estimated arrival</Label><Input id="cp-exp" type="date" value={expected} onChange={(e) => setExpected(e.target.value)} /></div>
           <div className="space-y-1"><Label htmlFor="cp-notes">Remarks</Label><Input id="cp-notes" value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} placeholder="empty = From Draft PO · Purchase Request no." /></div>
         </div>

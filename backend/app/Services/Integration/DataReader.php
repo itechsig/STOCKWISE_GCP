@@ -39,7 +39,7 @@ class DataReader
         'receipts' => ['Receipts', 'number', ['number' => 'string', 'date' => 'date', 'vendor' => 'string', 'po_number' => 'string', 'delivery_note' => 'string', 'updated_at' => 'datetime', 'items' => self::LINE + ['price' => 'decimal']]],
         'purchase_requests' => ['Purchase requests', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'division' => 'string', 'requester' => 'string', 'needed_date' => 'date', 'note' => 'string', 'updated_at' => 'datetime', 'items' => self::LINE]],
         'purchase_orders' => ['Purchase orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'vendor' => 'string', 'created_by' => 'string', 'created_by_id' => 'integer', 'division' => 'string', 'expected_date' => 'date', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['qty_received' => 'decimal', 'price' => 'decimal', 'total' => 'decimal']]],
-        'sales_orders' => ['Sales orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'customer' => 'string', 'customer_po' => 'string', 'delivery_date' => 'date', 'delivery_address' => 'string', 'delivery_method' => 'string', 'delivery_note' => 'string', 'created_by' => 'string', 'created_by_id' => 'integer', 'division' => 'string', 'created_at' => 'datetime', 'responsible' => 'string', 'responsible_id' => 'integer', 'confirmed_by' => 'string', 'confirmed_at' => 'datetime', 'done_by' => 'string', 'done_at' => 'datetime', 'subtotal' => 'decimal', 'tax' => 'decimal', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['price' => 'decimal', 'discount_percent' => 'decimal', 'total' => 'decimal'], 'pickups' => self::PICKUP]],
+        'sales_orders' => ['Sales orders', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'customer' => 'string', 'customer_po' => 'string', 'delivery_date' => 'date', 'delivery_address' => 'string', 'delivery_method' => 'string', 'delivery_note' => 'string', 'created_by' => 'string', 'created_by_id' => 'integer', 'division' => 'string', 'created_at' => 'datetime', 'responsible' => 'string', 'responsible_id' => 'integer', 'confirmed_by' => 'string', 'confirmed_at' => 'datetime', 'done_by' => 'string', 'done_at' => 'datetime', 'subtotal' => 'decimal', 'tax' => 'decimal', 'total' => 'decimal', 'updated_at' => 'datetime', 'items' => self::LINE + ['warehouse_code' => 'string', 'warehouse_name' => 'string', 'warehouse_address' => 'string', 'price' => 'decimal', 'discount_percent' => 'decimal', 'total' => 'decimal'], 'pickups' => self::PICKUP]],
         'stock_opnames' => ['Stock opnames', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'warehouse_code' => 'string', 'method' => 'string', 'posted_at' => 'datetime', 'updated_at' => 'datetime', 'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'system_qty' => 'decimal', 'counted_qty' => 'decimal', 'difference' => 'decimal']]],
     ] + self::MODULES;
 
@@ -190,12 +190,13 @@ class DataReader
     private function qRequests(array $f, ?string $since): array
     {
         $q = DB::table('item_requests');
-        $this->document($q, $f, 'number', 'created_at', $since, time: true);
+        $dated = \App\Support\SchemaCache::hasColumn('item_requests', 'request_date');
+        $this->document($q, $f, 'number', $dated ? 'request_date' : 'created_at', $since, time: ! $dated);
 
         return [$q, 'id', function (Collection $c) {
             $lines = DB::table('item_request_lines')->whereIn('item_request_id', $c->pluck('id'))->orderBy('id')->get()->groupBy('item_request_id');
 
-            return $c->map(fn ($r) => ['number' => $r->number, 'date' => Carbon::parse($r->created_at)->timezone(self::ZONE)->toDateString(), 'status' => $r->status, 'requester' => $r->requester_name,
+            return $c->map(fn ($r) => ['number' => $r->number, 'date' => self::date($r->request_date ?? null) ?? Carbon::parse($r->created_at)->timezone(self::ZONE)->toDateString(), 'status' => $r->status, 'requester' => $r->requester_name,
                 'division' => $r->divisi, 'needed_date' => self::date($r->needed_date), 'note' => $r->note, 'updated_at' => self::time($r->updated_at),
                 'items' => $this->lines($lines->get($r->id), fn ($l) => ['item_code' => $l->kode_barang, 'description' => $l->deskripsi_barang, 'qty' => (float) $l->qty,
                     'unit' => $l->satuan, 'qty_approved' => self::num($l->approved_qty), 'qty_given' => (float) $l->fulfilled_qty])]);
@@ -256,6 +257,8 @@ class DataReader
         return [$q, 'id', function (Collection $c) {
             $lines = SalesRows::counted(DB::table('sales_order_lines'))->whereIn('sales_order_id', $c->pluck('id'))->orderBy('sort')->orderBy('id')->get()->groupBy('sales_order_id');
             [$pickups, $changed] = $this->pickups($c->pluck('id'));
+            // where each item is to be picked up from, as the order says; what was really prepared is in pickups
+            $from = DB::table('warehouses')->whereIn('id', $lines->flatten(1)->map(fn ($l) => $l->warehouse_id ?? null)->filter()->unique())->get()->keyBy('id');
             $people = $this->people($c->flatMap(fn ($r) => [$r->created_by, $r->responsible_id, $r->confirmed_by, $r->done_by]));
 
             return $c->map(fn ($r) => ['number' => $r->number, 'date' => self::date($r->order_date), 'status' => $r->status, 'customer' => $r->customer_name,
@@ -265,6 +268,7 @@ class DataReader
                 'confirmed_by' => $people->get($r->confirmed_by)?->name, 'confirmed_at' => self::time($r->confirmed_at), 'done_by' => $people->get($r->done_by)?->name, 'done_at' => self::time($r->done_at),
                 'subtotal' => (float) $r->subtotal, 'tax' => (float) $r->ppn_amount, 'total' => (float) $r->total, 'updated_at' => self::time(max($r->updated_at, $changed->get($r->id))),
                 'items' => $this->lines($lines->get($r->id), fn ($l) => ['item_code' => $l->item_code, 'description' => $l->description, 'qty' => (float) $l->qty, 'unit' => $l->unit,
+                    'warehouse_code' => $from->get($l->warehouse_id ?? 0)?->code, 'warehouse_name' => $from->get($l->warehouse_id ?? 0)?->name, 'warehouse_address' => $from->get($l->warehouse_id ?? 0)?->address ?? null,
                     'price' => (float) $l->price, 'discount_percent' => (float) $l->discount_pct, 'total' => (float) $l->line_total]),
                 'pickups' => $pickups->get($r->id, [])]);
         }];

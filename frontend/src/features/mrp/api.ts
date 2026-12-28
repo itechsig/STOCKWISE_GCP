@@ -108,6 +108,7 @@ export interface Mo {
   consumed_qty: number
   scrap_qty: number
   scrap_product_qty: number
+  order_date: string | null
   planned_start: string | null
   planned_finish: string | null
   responsible_id: number | null
@@ -338,7 +339,7 @@ export function useBomStep(id: number) {
   }
 }
 
-export interface MoPayload { item_id?: number; bom_id?: number; without_bom?: boolean; components?: { item_id: number; qty: string }[]; leftovers?: { item_id: number; qty: string }[]; planned_qty?: string; planned_start?: string | null; planned_finish?: string | null; responsible_id?: number | null; priority?: 'NORMAL' | 'URGENT'; notes?: string | null }
+export interface MoPayload { item_id?: number; bom_id?: number; without_bom?: boolean; components?: { item_id: number; qty: string }[]; leftovers?: { item_id: number; qty: string }[]; planned_qty?: string; order_date?: string; planned_start?: string | null; planned_finish?: string | null; responsible_id?: number | null; priority?: 'NORMAL' | 'URGENT'; notes?: string | null }
 
 export function useSaveMo() {
   const qc = useQueryClient()

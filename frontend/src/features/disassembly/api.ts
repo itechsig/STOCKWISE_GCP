@@ -52,6 +52,7 @@ export interface Dsa {
   source_warehouse: string | null
   responsible_id: number | null
   responsible_name: string | null
+  order_date: string | null
   created_at: string | null
   done_at: string | null
   accurate_recorded: boolean
@@ -205,7 +206,7 @@ export function useDsaUsers(enabled = true) {
 
 // ------------------------------------------------------------------ mutations
 
-export interface DsaPayload { item_id?: number; without_bom?: boolean; components?: { item_id: number; qty: string }[]; planned_qty?: string; source_warehouse_id?: number; dest_warehouse_id?: number | null; responsible_id?: number | null; notes?: string | null }
+export interface DsaPayload { order_date?: string; item_id?: number; without_bom?: boolean; components?: { item_id: number; qty: string }[]; planned_qty?: string; source_warehouse_id?: number; dest_warehouse_id?: number | null; responsible_id?: number | null; notes?: string | null }
 
 export function useSaveDsa() {
   const qc = useQueryClient()

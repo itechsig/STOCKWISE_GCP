@@ -25,7 +25,7 @@ class ItemRequest extends Model
 
     protected function casts(): array
     {
-        return ['needed_date' => 'date', 'processed_at' => 'datetime', 'handed_over_at' => 'datetime'];
+        return ['request_date' => 'date', 'needed_date' => 'date', 'processed_at' => 'datetime', 'handed_over_at' => 'datetime'];
     }
 
     public function lines(): HasMany

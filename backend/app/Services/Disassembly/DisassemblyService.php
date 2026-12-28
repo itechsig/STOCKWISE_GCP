@@ -91,7 +91,7 @@ class DisassemblyService
                 'responsible_id' => $data['responsible_id'] ?? $user->id,
                 'notes' => $this->text($data['notes'] ?? null),
                 'status' => 'DRAFT', 'created_by' => $user->id,
-            ]);
+            ] + \App\Support\DocDate::column('disassembly_orders', 'order_date', $data['order_date'] ?? null));
             if ($bom) {
                 $this->snapshotComponents($order, $bom, $qty);
             }
@@ -130,7 +130,7 @@ class DisassemblyService
                 'planned_qty' => $qty, 'source_warehouse_id' => $source, 'dest_warehouse_id' => $dest,
                 'responsible_id' => array_key_exists('responsible_id', $data) ? ($data['responsible_id'] ?? $user->id) : $order->responsible_id,
                 'notes' => array_key_exists('notes', $data) ? $this->text($data['notes']) : $order->notes,
-            ]);
+            ] + (empty($data['order_date']) ? [] : \App\Support\DocDate::column('disassembly_orders', 'order_date', $data['order_date'])));
             if ($replan) {
                 $order->components()->where('qty_per_unit', '>', 0)->delete();
                 $this->snapshotComponents($order, $bom, $qty);

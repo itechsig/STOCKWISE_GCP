@@ -544,4 +544,48 @@ class ItemRequestApprovalTest extends TestCase
         $this->postJson('/api/public/request-status/lookup', ['name' => '  rina   AYU '])->assertOk()->assertJsonPath('data.tokens', [$sent['track_token']]);
         $this->postJson('/api/public/request-status/lookup', ['name' => 'Rin'])->assertNotFound();
     }
+
+    public function test_the_dates_of_the_request_and_of_its_handover_are_typed(): void
+    {
+        $day = fn (int $ago) => now('Asia/Jakarta')->subDays($ago)->toDateString();
+        $this->stock(20);
+        [$id] = $this->verifiedRequest(10);
+        // today unless another day is typed
+        $this->getJson("/api/item-requests/{$id}")->assertJsonPath('data.request_date', $day(0));
+        ItemRequest::whereKey($id)->update(['request_date' => $day(5)]);
+        $this->getJson('/api/item-requests?date_from='.$day(5).'&date_to='.$day(5))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/item-requests?date_from='.$day(0))->assertOk()->assertJsonCount(0, 'data');
+
+        $f = $this->approveBoth($id)['fulfillments'][0];
+        $this->actingAsRole('admin_gudang');
+        $send = fn (string $date) => $this->postJson("/api/item-requests/{$id}/fulfillments/{$f['id']}/handover", ['photo' => self::PNG, 'signature' => self::PNG, 'received_by' => 'Siti', 'date' => $date]);
+        $send($day(-1))->assertStatus(422)->assertJsonValidationErrors('date'); // tomorrow
+        $send($day(6))->assertStatus(422)->assertJsonValidationErrors('date'); // before it was asked
+        $done = $send($day(2))->assertOk()->json('data.fulfillments.0');
+        $this->assertSame($day(2), \Illuminate\Support\Carbon::parse($done['handed_at'])->timezone('Asia/Jakarta')->toDateString());
+        $this->assertSame($day(2), Npbg::firstOrFail()->tgl_npbg->toDateString(), 'the Delivery Order is not dated after its handover');
+    }
+
+    public function test_a_request_date_is_never_later_than_today(): void
+    {
+        $this->actingAsRole('karyawan');
+        $body = ['needed_date' => '2027-12-31', 'lines' => [['deskripsi_barang' => 'kertas', 'qty' => 1, 'satuan' => 'RIM']]];
+        $this->postJson('/api/item-requests', $body + ['request_date' => now('Asia/Jakarta')->addDay()->toDateString()])->assertStatus(422)->assertJsonValidationErrors('request_date');
+        $day = now('Asia/Jakarta')->subDays(3)->toDateString();
+        $this->postJson('/api/item-requests', $body + ['request_date' => $day])->assertCreated()->assertJsonPath('data.request_date', $day);
+    }
+
+    public function test_requests_work_while_the_date_column_is_not_there(): void
+    {
+        \Illuminate\Support\Facades\Schema::table('item_requests', fn ($t) => $t->dropColumn('request_date'));
+        \App\Support\SchemaCache::forget();
+        try {
+            $this->actingAsRole('karyawan');
+            $this->postJson('/api/item-requests', ['needed_date' => '2027-12-31', 'lines' => [['deskripsi_barang' => 'kertas', 'qty' => 1, 'satuan' => 'RIM']]])
+                ->assertCreated()->assertJsonPath('data.request_date', \App\Support\DocDate::today());
+            $this->getJson('/api/item-requests?date_from=2020-01-01')->assertOk()->assertJsonCount(1, 'data');
+        } finally {
+            \App\Support\SchemaCache::forget();
+        }
+    }
 }

@@ -52,7 +52,7 @@ export interface So {
   /** once approved: how much the warehouse handed over */
   delivery: Delivery | null
   /** the DMS's word on it, once there is one */
-  tracking?: TrackingStatus | null
+  tracking?: TrackingStatus | null; tracking_label?: string | null
 }
 
 export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {
@@ -63,6 +63,8 @@ export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {
   non_stock?: boolean
   /** free stock of the item now (a guide; stock leaves at the Delivery Order handover) */
   available?: number | null
+  /** picked up from: the item's warehouse in the Product Master, unless changed here */
+  warehouse_id?: number | null; warehouse?: string | null
   /** typed freely, not matched to the Product Master yet */
   free?: boolean
   qty: number; unit: string | null; base_qty: number; base_unit: string | null
@@ -82,9 +84,12 @@ export const TRACKING: Record<TrackingStatus, { label: string; variant: Variant 
   ON_THE_WAY: { label: 'On the way', variant: 'warning' }, ARRIVED: { label: 'Arrived', variant: 'warning' }, DELIVERED: { label: 'Delivered', variant: 'success' },
   FAILED: { label: 'Delivery failed', variant: 'danger' }, CANCELLED: { label: 'Delivery cancelled', variant: 'danger' },
 }
+/** the status in the DMS's own words when it gives them, coloured by the step it stands for */
+export const trackingText = (t: { status: TrackingStatus; label?: string | null }) => t.label || TRACKING[t.status].label
+
 export interface SoDelivery {
-  number: string; status: TrackingStatus; at: string; delivery_order: string | null; driver: string | null; vehicle: string | null; received_by: string | null
-  steps: { id: number; status: TrackingStatus; at: string; note: string | null }[]
+  number: string; status: TrackingStatus; label?: string | null; at: string; delivery_order: string | null; driver: string | null; vehicle: string | null; received_by: string | null
+  steps: { id: number; status: TrackingStatus; label?: string | null; at: string; note: string | null }[]
 }
 
 export interface SoShipment { id: number; no: string | null; shipped_at: string | null; taken_by: string | null; note: string | null; delivered: { on: string; to: string | null; note: string | null; by: string | null; at: string | null } | null }
@@ -131,6 +136,8 @@ export interface SoDetail extends So {
   /** what left the warehouse, and what the customer received */
   shipments: SoShipment[]
   deliveries?: SoDelivery[]
+  /** the connection that reads the deliveries from the DMS; null = none is set up */
+  dms?: { ok: boolean; checked_at: string | null } | null
   /** what was not in stock: the document buying it is in now */
   purchasing?: { item: string; number: string; step: 'PR' | 'PO' | 'DONE' | 'REJECTED'; stage: string }[]
   /** goods lie ready for the handover */
@@ -170,7 +177,7 @@ export interface SoPayload {
   customer_id: number; customer_po: string | null; order_date: string; delivery_date: string | null; delivery_address: string | null; billing_address: string | null; contact_person: string | null; terms_conditions: string | null; payment_terms: string | null; ppn_rate: number; notes: string | null
   delivery_method: import('@/components/sales/DeliveryMethod').DeliveryMethod; delivery_note: string | null
   /** item_id null = typed freely: the warehouse matches it to the Product Master when verifying the Item Request */
-  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: import('@/lib/salesRows').RowType; item_id: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null })[]
+  lines: (Partial<import('@/lib/salesRows').RowFlags> & { line_type?: import('@/lib/salesRows').RowType; item_id: number | null; /** null = the item's in the Product Master */ warehouse_id?: number | null; description: string; qty: string; unit: string | null; price: string; discount_pct: string; note: string | null })[]
 }
 
 const KEY = 'sales-orders'
@@ -183,6 +190,13 @@ export function useSo(id: number) {
   return useQuery({ queryKey: [KEY, id], queryFn: async () => (await api.get<{ data: SoDetail }>(`/api/sales-orders/${id}`)).data.data,
     // delivered by us: the DMS moves it along while the page is open
     refetchInterval: (q) => (q.state.data?.status === 'CONFIRMED' && q.state.data.delivery_method === 'DELIVERY' ? 10_000 : false) })
+}
+
+/** While an order delivered by us is open, the DMS is read every half minute; the order then shows what is new. */
+export function useReadDms(so: SoDetail) {
+  const qc = useQueryClient()
+  useQuery({ queryKey: ['so-read-dms', so.id], enabled: !!so.dms && so.status === 'CONFIRMED', refetchInterval: 30_000, retry: false, gcTime: 0,
+    queryFn: async () => { const { data } = await api.post<{ data: SoDetail['dms'] }>(`/api/sales-orders/${so.id}/read-dms`); void qc.invalidateQueries({ queryKey: [KEY, so.id] }); return data.data } })
 }
 
 /** The last price Sales Information has for a customer: per item, or per name for what was quoted without an item. */

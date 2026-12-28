@@ -18,7 +18,7 @@ class DisassemblyOrder extends Model
 
     protected function casts(): array
     {
-        $casts = ['accurate_refs' => 'array'];
+        $casts = ['accurate_refs' => 'array', 'order_date' => 'date'];
         foreach (['confirmed', 'started', 'finished', 'done', 'cancelled', 'reversed', 'accurate_recorded', 'submitted', 'approved_manager', 'approved_director'] as $step) {
             $casts["{$step}_at"] = 'datetime';
         }

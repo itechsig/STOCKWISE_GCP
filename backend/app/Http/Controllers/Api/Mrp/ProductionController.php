@@ -29,8 +29,8 @@ class ProductionController extends Controller
             $q->whereIn('status', $statuses);
         });
         $request->whenFilled('item_id', fn ($v) => $q->where('item_id', (int) $v));
-        $request->whenFilled('from', fn ($v) => $q->whereDate('created_at', '>=', $v));
-        $request->whenFilled('to', fn ($v) => $q->whereDate('created_at', '<=', $v));
+        $request->whenFilled('from', fn ($v) => \App\Support\DocDate::filter($q, 'mrp_productions', 'order_date', '>=', $v));
+        $request->whenFilled('to', fn ($v) => \App\Support\DocDate::filter($q, 'mrp_productions', 'order_date', '<=', $v));
         if ($request->boolean('not_in_accurate')) {
             $q->where('status', 'DONE')->whereNotNull('posting_batch')->whereNull('accurate_recorded_at');
         }
@@ -284,6 +284,7 @@ class ProductionController extends Controller
             'leftovers' => [$create ? 'nullable' : 'prohibited', 'array', 'max:200'],
             'leftovers.*.item_id' => ['required', 'integer'],
             'leftovers.*.qty' => ['required'],
+            'order_date' => \App\Support\DocDate::rule(),
             'planned_start' => ['nullable', 'date'],
             'planned_finish' => ['nullable', 'date'],
             'responsible_id' => ['nullable', 'integer', 'exists:users,id'],
@@ -327,7 +328,7 @@ class ProductionController extends Controller
             'consumed_qty' => MrpQty::num($totals['CONSUME'] ?? 0),
             'scrap_qty' => MrpQty::num($totals['SCRAP'] ?? 0),
             'scrap_product_qty' => MrpQty::num($totals['SCRAP_PRODUCT'] ?? 0),
-            'planned_start' => $date($mo->planned_start), 'planned_finish' => $date($mo->planned_finish),
+            'order_date' => \App\Support\DocDate::of($mo, 'order_date'), 'planned_start' => $date($mo->planned_start), 'planned_finish' => $date($mo->planned_finish),
             'responsible_id' => $mo->responsible_id, 'responsible_name' => $mo->responsible?->name,
             'started_at' => $iso($mo->started_at), 'done_at' => $iso($mo->done_at),
             'accurate_recorded' => (bool) $mo->accurate_recorded_at, 'reversed' => (bool) $mo->reversed_at,

@@ -231,6 +231,7 @@ export function MoDetailPage() {
         <DocSection title="Information">
           <MetaList items={[
             { label: 'BoM', value: mo.mrp_bom_id ? <Link to={`/mrp/boms/${mo.mrp_bom_id}`} className="text-primary hover:underline">{bomText(mo)}</Link> : 'Without BoM' },
+            { label: 'Date', value: fmtDate(mo.order_date) },
             { label: 'Planned dates', value: `${fmtDate(mo.planned_start)} – ${fmtDate(mo.planned_finish)}` },
             { label: 'Responsible', value: mo.responsible_name },
             { label: 'Created', value: `${mo.created_by_name ?? '-'} · ${fmtDateTime(mo.created_at)}` },

@@ -281,6 +281,7 @@ export function DisassemblyDetailPage() {
         <DocSection title="Information">
           <MetaList items={[
             { label: 'BoM', value: o.mrp_bom_id ? <Link to={`/mrp/boms/${o.mrp_bom_id}`} className="text-primary hover:underline">{bomText(o)}</Link> : 'Without BoM' },
+            { label: 'Date', value: fmtDate(o.order_date) },
             { label: 'Source warehouse', value: o.source_warehouse },
             { label: 'Components go to', value: o.dest_warehouse ?? 'Same as source' },
             { label: 'Responsible', value: o.responsible_name },

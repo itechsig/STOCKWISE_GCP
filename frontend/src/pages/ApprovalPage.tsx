@@ -194,9 +194,11 @@ export function ApprovalPage() {
   // desktop: keep something open
   // the first task as the list shows it (grouped per module)
   const firstShown = ORDER.flatMap((k) => shown.filter((t) => t.kind === k))[0]
+  // a link names a document: its list may still be on the way, so do not open another one meanwhile
+  const awaited = selKey !== null && (requests.isLoading || buying.isLoading || decided.isLoading || adjustments.isLoading)
   useEffect(() => {
-    if (!selected && firstShown && window.matchMedia('(min-width: 1024px)').matches) select(firstShown.key)
-  }, [selected, firstShown?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!selected && !awaited && firstShown && window.matchMedia('(min-width: 1024px)').matches) select(firstShown.key)
+  }, [selected, awaited, firstShown?.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loading = (requests.isLoading && !requests.data) || (buying.isLoading && !buying.data && buying.fetchStatus !== 'idle') || (decided.isLoading && decided.fetchStatus !== 'idle')
 
@@ -432,7 +434,7 @@ function RequestDetail({ task, r, gudang, lines, history, onBack, onDone }: {
             <ApprovalActions req={r} onDone={onDone} handover={openF ? draft : undefined} />
           </div>
         )} />
-      <Facts items={[...((isSale(r) ? [['Delivery address', r.origin?.address]] : []) as [string, React.ReactNode][]), ['Source', r.origin ? <OriginBadge origin={r.origin} withNumber /> : r.source_label ?? '-'], ['Verified by', r.verified_step?.user_name], ['Needed', fmtDate(r.needed_date)]]} />
+      <Facts items={[...((isSale(r) ? [['Delivery address', r.origin?.address]] : []) as [string, React.ReactNode][]), ['Source', r.origin ? <OriginBadge origin={r.origin} withNumber /> : r.source_label ?? '-'], ['Verified by', r.verified_step?.user_name], ['Request date', fmtDate(r.request_date)], ['Needed', fmtDate(r.needed_date)]]} />
       {(purpose || r.verify_note) && (
         <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t px-4 py-3 text-sm">
           {purpose && <><dt className="text-muted-foreground">Purpose</dt><dd className="whitespace-pre-wrap">{purpose}</dd></>}
@@ -926,7 +928,7 @@ function MoApproval({ task, onBack, onDone }: { task: Task; onBack: () => void; 
       <DetailHeader task={task} onBack={onBack} link={`/mrp/orders/${mo.id}`}
         actions={mo.approval?.can_decide && <DecisionBar approveLabel={`Approve (${mo.approval.stage === 'MANAGER' && !mo.approval.skips_manager ? 'Manager' : 'Director'})`} busy={decide.isPending} returnTo="the warehouse" withNote
           onApprove={(n) => run('APPROVE', n)} onReturn={(n) => run('RETURN', n)} />} />
-      <Facts items={[['Make', `${fmtQty(mo.planned_qty)} ${mo.base_unit ?? ''}`], ['BoM', bomText(mo)], ['Planned', [fmtDate(mo.planned_start), fmtDate(mo.planned_finish)].filter(Boolean).join(' – ') || '-'], ['Responsible', mo.responsible_name]]} />
+      <Facts items={[['Make', `${fmtQty(mo.planned_qty)} ${mo.base_unit ?? ''}`], ['BoM', bomText(mo)], ['Date', fmtDate(mo.order_date)], ['Planned', [fmtDate(mo.planned_start), fmtDate(mo.planned_finish)].filter(Boolean).join(' – ') || '-'], ['Responsible', mo.responsible_name]]} />
       <SentBy approval={mo.approval} notes={mo.notes} activity={mo.activity} />
       <LinesTable head={['Material', 'Required', 'On hand', 'Shortage']} numericFrom={1}
         rows={mo.components.map((c) => [
@@ -949,7 +951,7 @@ function DsaApproval({ task, onBack, onDone }: { task: Task; onBack: () => void;
       <DetailHeader task={task} onBack={onBack} link={`/disassembly/orders/${o.id}`}
         actions={o.approval?.can_decide && <DecisionBar approveLabel={`Approve (${o.approval.stage === 'MANAGER' && !o.approval.skips_manager ? 'Manager' : 'Director'})`} busy={decide.isPending} returnTo="the warehouse" withNote
           onApprove={(n) => run('APPROVE', n)} onReturn={(n) => run('RETURN', n)} />} />
-      <Facts items={[['Take apart', `${fmtQty(o.planned_qty)} ${o.base_unit ?? ''}`], ['BoM', bomText(o)], ['From', o.source_warehouse], ['Responsible', o.responsible_name]]} />
+      <Facts items={[['Take apart', `${fmtQty(o.planned_qty)} ${o.base_unit ?? ''}`], ['BoM', bomText(o)], ['Date', fmtDate(o.order_date)], ['From', o.source_warehouse], ['Responsible', o.responsible_name]]} />
       <SentBy approval={o.approval} notes={o.notes} activity={o.activity} />
       <LinesTable head={['Component', 'Expected']} numericFrom={1}
         rows={o.components.map((c) => [

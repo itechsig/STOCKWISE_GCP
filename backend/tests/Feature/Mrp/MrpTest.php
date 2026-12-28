@@ -741,4 +741,16 @@ class MrpTest extends TestCase
             'components' => [['item_id' => $this->cable->id, 'qty' => '7.5']], 'leftovers' => [['item_id' => $this->cable->id, 'qty' => '1.5']]])->assertCreated()->json('data');
         $this->assertEquals([1.5, false], [$mo['leftovers'][0]['qty'], $mo['leftovers'][0]['from_bom']]);
     }
+
+    public function test_the_date_of_an_order_is_typed(): void
+    {
+        $day = fn (int $ago) => now('Asia/Jakarta')->subDays($ago)->toDateString();
+        $this->activeBom();
+        $order = $this->postJson('/api/mrp/productions', ['item_id' => $this->panel->id, 'planned_qty' => 2, 'order_date' => $day(4)])->assertCreated()->json('data');
+        $this->assertSame($day(4), $order['order_date']);
+        $this->getJson('/api/mrp/productions?from='.$day(4).'&to='.$day(4))->assertOk()->assertJsonPath('data.0.order_date', $day(4));
+        $this->getJson('/api/mrp/productions?from='.$day(3))->assertOk()->assertJsonCount(0, 'data');
+        $this->putJson("/api/mrp/productions/{$order['id']}", ['planned_qty' => 2, 'order_date' => $day(1)])->assertOk()->assertJsonPath('data.order_date', $day(1));
+        $this->putJson("/api/mrp/productions/{$order['id']}", ['planned_qty' => 2, 'order_date' => $day(-1)])->assertStatus(422)->assertJsonValidationErrors('order_date');
+    }
 }

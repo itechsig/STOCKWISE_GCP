@@ -36,8 +36,8 @@ class DisassemblyController extends Controller
             $q->whereIn('status', array_filter(array_map(fn ($s) => strtoupper(trim($s)), explode(',', (string) $v))));
         });
         $request->whenFilled('item_id', fn ($v) => $q->where('item_id', (int) $v));
-        $request->whenFilled('from', fn ($v) => $q->whereDate('created_at', '>=', $v));
-        $request->whenFilled('to', fn ($v) => $q->whereDate('created_at', '<=', $v));
+        $request->whenFilled('from', fn ($v) => \App\Support\DocDate::filter($q, 'disassembly_orders', 'order_date', '>=', $v));
+        $request->whenFilled('to', fn ($v) => \App\Support\DocDate::filter($q, 'disassembly_orders', 'order_date', '<=', $v));
         if ($request->boolean('not_in_accurate')) {
             $q->where('status', 'DONE')->whereNotNull('posting_batch')->whereNull('accurate_recorded_at');
         }
@@ -402,6 +402,7 @@ class DisassemblyController extends Controller
             'components.*.qty' => ['required'],
             'source_warehouse_id' => [$create ? 'required' : 'sometimes', 'integer'],
             'dest_warehouse_id' => ['nullable', 'integer'],
+            'order_date' => \App\Support\DocDate::rule(),
             'responsible_id' => ['nullable', 'integer', 'exists:users,id'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ], ['source_warehouse_id.required' => 'Pilih gudang sumber.', 'planned_qty.required' => 'Isi jumlah yang dibongkar.']);
@@ -418,6 +419,7 @@ class DisassemblyController extends Controller
             'source_warehouse_id' => $o->source_warehouse_id,
             'source_warehouse' => $o->sourceWarehouse ? "{$o->sourceWarehouse->code} · {$o->sourceWarehouse->name}" : null,
             'responsible_id' => $o->responsible_id, 'responsible_name' => $o->responsible?->name,
+            'order_date' => \App\Support\DocDate::of($o, 'order_date'),
             'created_at' => $this->iso($o->created_at), 'done_at' => $this->iso($o->done_at),
             'accurate_recorded' => (bool) $o->accurate_recorded_at, 'reversed' => (bool) $o->reversed_at,
             'posts_stock' => (bool) $o->posting_batch, // only orders validated before the warehouse-door rule moved stock themselves

@@ -46,6 +46,9 @@ const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 const ALIAS: Record<string, string[]> = {
   external_id: ['id', 'uuid'], code: ['sku', 'productcode', 'itemcode', 'no', 'number', 'kode'], name: ['productname', 'itemname', 'description', 'title', 'nama'], unit: ['uom', 'satuan', 'unitcode'],
   category: ['kategori', 'categoryname', 'group'], phone: ['telephone', 'mobile', 'telepon', 'tlp'], address: ['alamat', 'street'], tax_no: ['npwp', 'vat', 'taxid'], is_active: ['active', 'isactive', 'enabled'],
+  order_number: ['ordernumber', 'orderno', 'sonumber', 'sono', 'salesorder', 'reference', 'referenceno', 'referencenumber', 'externalref'], delivery_number: ['deliveryno', 'tripnumber', 'shipmentnumber', 'requestnumber', 'ticketnumber'],
+  status: ['state', 'deliverystatus'], happened_at: ['statusupdatedat', 'statuschangedat', 'updatedat'], driver: ['drivername', 'supir', 'sopir'], vehicle: ['plate', 'platenumber', 'licenseplate', 'nopol', 'vehicleplate'],
+  received_by: ['receivedby', 'receivername', 'recipient', 'penerima'], note: ['notes', 'remarks', 'keterangan', 'catatan'],
 }
 
 function MappingEditor({ integration, mapping, onClose }: { integration: Integration; mapping: Mapping | null; onClose: () => void }) {

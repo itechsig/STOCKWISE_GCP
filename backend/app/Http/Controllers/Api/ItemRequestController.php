@@ -57,8 +57,8 @@ class ItemRequestController extends Controller
         if (! $user->hasPermission('item_request.view')) {
             $query->where('requester_id', $user->id); // a karyawan sees only their own
         }
-        $request->whenFilled('date_from', fn ($v) => $query->whereDate('created_at', '>=', $v));
-        $request->whenFilled('date_to', fn ($v) => $query->whereDate('created_at', '<=', $v));
+        $request->whenFilled('date_from', fn ($v) => \App\Support\DocDate::filter($query, 'item_requests', 'request_date', '>=', $v));
+        $request->whenFilled('date_to', fn ($v) => \App\Support\DocDate::filter($query, 'item_requests', 'request_date', '<=', $v));
         $request->whenFilled('form_type', fn ($v) => $query->where('form_type', strtoupper((string) $v)));
         $request->whenFilled('urgency', fn ($v) => $query->where('urgency', strtoupper((string) $v)));
         foreach (LooseSearch::words($request->string('search')->value()) as $s) {
@@ -339,6 +339,7 @@ class ItemRequestController extends Controller
             'divisi' => ['nullable', 'string', 'max:100'],
             'contact' => ['nullable', 'string', 'max:50'],
             // when it is needed: always asked (the warehouse and purchasing plan by it)
+            'request_date' => \App\Support\DocDate::rule(),
             'needed_date' => ['required', 'date'],
             'note' => ['nullable', 'string', 'max:2000'],
             'lines' => ['required', 'array', 'min:1', 'max:50'],
@@ -605,6 +606,8 @@ class ItemRequestController extends Controller
             'signature' => ['required', 'string', 'max:3000000'],
             'received_by' => ['required', 'string', 'max:150'],
             'note' => ['nullable', 'string', 'max:255'],
+            // the day the goods were handed over / shipped (default today)
+            'date' => \App\Support\DocDate::rule(),
             'handed' => ['nullable', 'array'],
             'handed.*' => ['numeric', 'min:0'],
             // lines whose part not handed over is closed (not needed any more)
@@ -625,7 +628,7 @@ class ItemRequestController extends Controller
             array_map('intval', $data['drop'] ?? []),
             collect($data['reasons'] ?? [])->mapWithKeys(fn ($t, $id) => [(int) $id => (string) $t])->all(),
             $data['proxy_code'] ?? null,
-            collect($data['serials'] ?? [])->mapWithKeys(fn ($list, $id) => [(int) $id => array_values($list)])->all());
+            collect($data['serials'] ?? [])->mapWithKeys(fn ($list, $id) => [(int) $id => array_values($list)])->all(), $data['date'] ?? null);
 
         return $this->show($request, $itemRequest->refresh());
     }
@@ -828,6 +831,7 @@ class ItemRequestController extends Controller
             // where the request came from (office network or not) — IpClassifier
             'requester_location' => $r->requester_location ? IpClassifier::label($r->requester_location) : null,
             'divisi' => $r->divisi,
+            'request_date' => \App\Support\DocDate::of($r, 'request_date'),
             'needed_date' => $r->needed_date?->toDateString(), 'note' => $r->note, 'verify_note' => $r->verify_note,
             'lines_count' => $r->lines_count ?? $r->lines()->count(),
             'open_lines_count' => $r->open_lines_count ?? $r->lines()->whereNull('decision')->count(),

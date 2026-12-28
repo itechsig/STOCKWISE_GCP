@@ -89,7 +89,7 @@ class ProductionService
                 'priority' => $data['priority'] ?? 'NORMAL',
                 'notes' => $this->text($data['notes'] ?? null),
                 'status' => 'DRAFT', 'created_by' => $user->id,
-            ]);
+            ] + \App\Support\DocDate::column('mrp_productions', 'order_date', $data['order_date'] ?? null));
             if ($bom) {
                 $this->snapshotComponents($mo, $bom, $qty);
                 $this->snapshotLeftovers($mo, $bom, $qty);
@@ -134,7 +134,7 @@ class ProductionService
                 'responsible_id' => array_key_exists('responsible_id', $data) ? ($data['responsible_id'] ?? $user->id) : $mo->responsible_id,
                 'priority' => $data['priority'] ?? $mo->priority,
                 'notes' => array_key_exists('notes', $data) ? $this->text($data['notes']) : $mo->notes,
-            ]);
+            ] + (empty($data['order_date']) ? [] : \App\Support\DocDate::column('mrp_productions', 'order_date', $data['order_date'])));
             if ($replan) {
                 $mo->components()->where('qty_per_unit', '>', 0)->delete();
                 $this->snapshotComponents($mo, $bom, $qty);

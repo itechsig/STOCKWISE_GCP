@@ -1040,6 +1040,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/next-number', [$c, 'nextNumber'])->middleware('permission:so.create')->name('api.sales-orders.next-number');
         Route::get('/items/{item}/units', [$c, 'units'])->whereNumber('item')->middleware('permission:so.create')->name('api.sales-orders.units');
         Route::get('/{order}', [$c, 'show'])->whereNumber('order')->middleware('permission:so.view')->name('api.sales-orders.show');
+        Route::post('/{order}/read-dms', [$c, 'readDms'])->whereNumber('order')->middleware(['permission:so.view', 'throttle:20,1'])->name('api.sales-orders.read-dms');
         Route::post('/', [$c, 'store'])->middleware(['permission:so.create', 'throttle:60,1'])->name('api.sales-orders.store');
         Route::put('/{order}', [$c, 'update'])->whereNumber('order')->middleware('permission:so.create')->name('api.sales-orders.update');
         Route::post('/{order}/submit', [$c, 'submit'])->whereNumber('order')->middleware(['permission:so.create', 'throttle:60,1'])->name('api.sales-orders.submit');

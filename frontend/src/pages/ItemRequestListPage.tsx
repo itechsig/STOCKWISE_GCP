@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
+import { docDateError, today } from '@/lib/today'
 import { cn } from '@/lib/utils'
 import { invalidTo } from '@/lib/notify'
 
@@ -175,6 +176,7 @@ function NewRequestModal({ open, onClose }: { open: boolean; onClose: () => void
     const defaults = (forms.data ?? []).map((f) => f.default_divisi).filter(Boolean)
     setDivisi((d) => (!d || defaults.includes(d) ? form?.default_divisi ?? '' : d))
   }, [form, forms.data, me.data])
+  const [requestDate, setRequestDate] = useState(today())
   const [neededDate, setNeededDate] = useState(kept?.neededDate ?? '')
   const [lines, setLines] = useState<DraftLine[]>(() => kept?.lines.map((l) => ({ ...l, key: emptyLine().key })) ?? [emptyLine()])
   const [err, setErr] = useState<string | null>(null)
@@ -186,11 +188,13 @@ function NewRequestModal({ open, onClose }: { open: boolean; onClose: () => void
     const lineErr = linesError(lines)
     if (lineErr) return invalidTo(setErr, lineErr, linesErrorField(lines))
     if (forOther && !person && !otherName.trim()) return invalidTo(setErr, 'Choose who the request is for, or type the name.', '…or the requester')
+    const dateErr = docDateError(requestDate, 'request date')
+    if (dateErr) return invalidTo(setErr, dateErr, 'new-request-date')
     if (!neededDate) return invalidTo(setErr, 'Fill in when the items are needed (Needed by).', 'new-date')
     create.mutate({
       on_behalf: forOther ? (person ? { employee_id: person.id } : { name: otherName.trim() }) : null,
       form_type: formType, form_detail: form?.detail_label ? detail.trim() || null : null,
-      divisi: divisi.trim() || null, contact: contact.trim() || null, needed_date: neededDate || null, lines: toPayloadLines(lines),
+      divisi: divisi.trim() || null, contact: contact.trim() || null, request_date: requestDate, needed_date: neededDate || null, lines: toPayloadLines(lines),
     }, {
       onSuccess: (r) => { draft.clear(); onClose(); setLines([emptyLine()]); setDetail(''); navigate(`/item-requests/${r.id}`) },
       onError: (e) => setErr(apiErrorMessage(e)),
@@ -227,15 +231,15 @@ function NewRequestModal({ open, onClose }: { open: boolean; onClose: () => void
             <Label htmlFor="new-position">Position</Label>
             <Input id="new-position" value={forOther ? person?.position ?? '' : me.data?.position ?? ''} readOnly disabled />
           </div>
-          <div className="hidden lg:block" />
+          <div className="space-y-1.5"><Label htmlFor="new-divisi">Division</Label><Input id="new-divisi" value={divisi} maxLength={100} onChange={(e) => setDivisi(e.target.value)} placeholder="e.g. Maintenance" /></div>
+          <div className="space-y-1.5"><Label htmlFor="new-request-date">Request date *</Label><Input id="new-request-date" type="date" required max={today()} value={requestDate} onChange={(e) => setRequestDate(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="new-date">Needed by *</Label><Input id="new-date" type="date" required min={requestDate || undefined} value={neededDate} onChange={(e) => setNeededDate(e.target.value)} /></div>
           <div className="space-y-1.5">
             <Label htmlFor="new-form">Form type</Label>
             <Select id="new-form" value={formType} onChange={(e) => setFormType(e.target.value as FormType)}>
               {(forms.data ?? []).map((f) => <option key={f.type} value={f.type}>{f.label}</option>)}
             </Select>
           </div>
-          <div className="space-y-1.5"><Label htmlFor="new-divisi">Division</Label><Input id="new-divisi" value={divisi} maxLength={100} onChange={(e) => setDivisi(e.target.value)} placeholder="e.g. Maintenance" /></div>
-          <div className="space-y-1.5"><Label htmlFor="new-date">Needed by *</Label><Input id="new-date" type="date" required value={neededDate} onChange={(e) => setNeededDate(e.target.value)} /></div>
           {form?.detail_label && <FormExtraFields form={form} detail={detail} onDetail={setDetail} idPrefix="new" />}
         </section>
         <RequestLinesEditor lines={lines} onChange={setLines} />
@@ -295,7 +299,7 @@ export function ItemRequestListPage() {
         </div>
       ),
     },
-    { key: 'tgl', header: 'Date', cell: (r) => <span className="whitespace-nowrap tabular-nums">{fmtDate(r.created_at)}</span> },
+    { key: 'tgl', header: 'Date', cell: (r) => <span className="whitespace-nowrap tabular-nums">{fmtDate(r.request_date)}</span> },
     {
       key: 'pemohon',
       header: 'For',
@@ -411,7 +415,7 @@ export function ItemRequestListPage() {
                   {r.origin && <OriginBadge origin={r.origin} withNumber />}
                   <div className="font-medium">{isSale(r) ? r.origin?.customer : r.requester_name ?? '-'}{!isSale(r) && r.divisi && <span className="font-normal text-muted-foreground"> · {r.divisi}</span>}</div>
                   <div className="truncate text-sm">{r.items_preview?.[0] ?? '-'}{r.lines_count > 1 ? <span className="text-muted-foreground"> +{r.lines_count - 1}</span> : null}</div>
-                  <div className="text-xs text-muted-foreground">{r.number} · {fmtDate(r.created_at)}</div>
+                  <div className="text-xs text-muted-foreground">{r.number} · {fmtDate(r.request_date)}</div>
                 </div>
                 <RequestStatusBadge status={r.status} label={r.status_label} />
               </div>

@@ -84,9 +84,13 @@ class PurchaseReturnService
                 }
             }
             $first = $ri->first();
+            $date = $data['tgl_retur'] ?? \App\Support\DocDate::today();
+            if ($first->tgl_ri && $date < $first->tgl_ri->toDateString()) {
+                throw ValidationException::withMessages(['tgl_retur' => 'Tanggal retur tidak boleh sebelum tanggal RI ('.$first->tgl_ri->format('d/m/Y').').']);
+            }
             $return = PurchaseReturn::create([
                 'number' => $this->numbers->nextShort('RTR'),
-                'tgl_retur' => $data['tgl_retur'] ?? now()->toDateString(),
+                'tgl_retur' => $date,
                 'no_ri' => $data['no_ri'],
                 'no_po' => $ri->pluck('no_po')->filter()->first(),
                 'vendor' => $first->vendor,

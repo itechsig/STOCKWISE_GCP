@@ -13,6 +13,7 @@ use App\Models\SalesOrderLine;
 use App\Models\SalesQuotation;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\Mrp\ApprovesOrders;
 use App\Services\Mrp\MrpQty;
 use App\Services\Notifications\NotificationDispatcher;
@@ -95,6 +96,24 @@ class SalesOrderService
         return SchemaCache::hasColumn('sales_order_lines', 'item_request_line_id');
     }
 
+    /** the warehouse of each line is kept (its migration ran) */
+    public static function warehouseReady(): bool
+    {
+        return SchemaCache::hasColumn('sales_order_lines', 'warehouse_id');
+    }
+
+    /** where an item is picked up from, unless the order says otherwise: its warehouse in the Product Master */
+    private static function usualWarehouse(?Item $item): array
+    {
+        return self::warehouseReady() ? ['warehouse_id' => $item && $item->product_kind !== 'JASA' ? $item->default_warehouse_id : null] : [];
+    }
+
+    /** The warehouse an order takes an item from. */
+    public static function pickupWarehouse(int $orderId, int $itemId): ?int
+    {
+        return self::warehouseReady() ? SalesOrderLine::where(['sales_order_id' => $orderId, 'item_id' => $itemId])->whereNotNull('warehouse_id')->orderBy('sort')->value('warehouse_id') : null;
+    }
+
     /**
      * Admin gudang matched an item typed freely in a Sales Order to the master, in the Item Request asking for it: the
      * Sales Order line follows (its delivery is then counted on that item).
@@ -110,7 +129,7 @@ class SalesOrderService
         }
         $base = MrpQty::floor2((string) $line->qty);
         $so->update(['item_id' => $item->id, 'item_code' => $item->code, 'base_qty' => $base, 'base_unit' => $item->unit?->code,
-            'unit_ratio' => MrpQty::cmp((string) $so->qty, '0') > 0 ? bcdiv($base, MrpQty::dec($so->qty), 6) : '1']);
+            'unit_ratio' => MrpQty::cmp((string) $so->qty, '0') > 0 ? bcdiv($base, MrpQty::dec($so->qty), 6) : '1'] + self::usualWarehouse($item));
     }
 
     public static function approvalReady(): bool
@@ -514,7 +533,7 @@ class SalesOrderService
     /** @return list<array<string, mixed>> */
     private function linesFrom(SalesQuotation $q): array
     {
-        return $q->rows()->get()->map(fn ($l) => [
+        return $q->rows()->with('item')->get()->map(fn ($l) => self::usualWarehouse($l->item) + [
             'item_id' => $l->item_id, 'item_code' => $l->item_code, 'description' => $l->description, 'qty' => $l->qty, 'unit' => $l->unit,
             'unit_ratio' => $l->unit_ratio, 'base_qty' => $l->base_qty, 'base_unit' => $l->base_unit, 'price' => $l->price, 'discount_pct' => $l->discount_pct,
             'line_total' => $l->line_total, 'note' => $l->note, 'sort' => $l->sort, 'non_stock' => $l->line_type === 'TEXT' || SalesRows::isText($l), 'sales_quotation_line_id' => $l->id,
@@ -546,6 +565,7 @@ class SalesOrderService
         }
         $items = Item::whereIn('id', collect($data['lines'] ?? [])->pluck('item_id')->filter())->get()->keyBy('id');
         $units = Unit::all()->keyBy('code');
+        $warehouses = self::warehouseReady() ? Warehouse::where('is_active', true)->pluck('id')->flip() : collect();
         $lines = [];
         $subtotal = '0';
         // in the order typed (validation rebuilds the array field by field: a line without an item may come after)
@@ -606,11 +626,18 @@ class SalesOrderService
             }
             $price = UomConverter::roundDec($price, 2);
             $total = $this->lineTotal($qty, $price, $disc);
+            $from = self::usualWarehouse($item);
+            if ($from && ! $service && ! empty($l['warehouse_id'])) {
+                if (! $warehouses->has((int) $l['warehouse_id'])) {
+                    throw ValidationException::withMessages(["lines.{$i}.warehouse_id" => "Gudang {$item->code} tidak ditemukan atau tidak aktif."]);
+                }
+                $from = ['warehouse_id' => (int) $l['warehouse_id']];
+            }
             $flags = SalesRows::flags($l);
             if (! ($flags['is_optional'] ?? false) || $flags['optional_selected']) {
                 $subtotal = bcadd($subtotal, $total, 2);
             }
-            $lines[] = $flags + ($hit ? ['sales_information_id' => $hit['sales_information_id']] : []) + [
+            $lines[] = $flags + $from + ($hit ? ['sales_information_id' => $hit['sales_information_id']] : []) + [
                 'item_id' => $item->id, 'item_code' => $item->code, 'description' => mb_substr((string) $item->description, 0, 400),
                 'qty' => $qty, 'unit' => $unitText, 'unit_ratio' => $ratio, 'base_qty' => MrpQty::floor2($baseQty), 'base_unit' => $service ? null : $base->code,
                 'price' => $price, 'discount_pct' => UomConverter::roundDec($disc, 2), 'line_total' => $total, 'note' => $this->text($l['note'] ?? null, 255), 'sort' => $i,

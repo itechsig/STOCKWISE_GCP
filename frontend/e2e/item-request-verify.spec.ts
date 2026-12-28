@@ -34,7 +34,7 @@ test('verify a request inside its item list', async ({ page, request }) => {
   await reason.fill('sisanya masih ada')
   await page.getByRole('button', { name: 'Send to approval' }).click()
 
-  await expect(page.getByRole('heading', { name: /Your approval/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Your approval/ })).toBeVisible({ timeout: 30_000 }) // the test server answers one request at a time
   await shot('approval')
   await page.getByLabel('Approval notes').fill('segera ya')
   await page.getByRole('button', { name: /^Approve/ }).click()

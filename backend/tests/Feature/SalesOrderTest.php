@@ -397,6 +397,52 @@ class SalesOrderTest extends TestCase
         $this->assertEquals([$a->code => ['HANDED_OVER', $a->address, 'Budi (driver)', ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['HANDED_OVER', 'Jl. Gudang B', 'Budi (driver)', ['PEN.001' => 3]]], $stops());
     }
 
+    public function test_each_item_names_its_warehouse_and_the_goods_and_the_api_follow_it(): void
+    {
+        $home = DB::table('inventory')->where('item_id', $this->pen->id)->value('warehouse_id');
+        $other = Warehouse::factory()->create(['code' => 'GD-B', 'address' => 'Jl. Gudang B'])->id;
+        $this->pen->update(['default_warehouse_id' => $home]);
+        app(StockLedgerService::class)->openingBalance($this->pen->id, $other, 20); // less than at home
+        DB::table('inventory')->where(['item_id' => $this->pen->id, 'warehouse_id' => $home])->update(['actual_qty' => 50]);
+        $sales = $this->actingAsRole('sales');
+        $this->getJson("/api/sales-orders/items/{$this->pen->id}/units")->assertOk()->assertJsonPath('warehouse_id', $home);
+        $at = fn ($o) => $o->lines()->where('item_id', $this->pen->id)->value('warehouse_id');
+        $payload = $this->payload();
+        $pen = collect($payload['lines'])->search(fn ($l) => ($l['item_id'] ?? null) === $this->pen->id);
+        // nothing chosen: the master's
+        $o = $this->legacy($sales, $payload);
+        $this->assertSame($home, $at($o));
+        $service = app(SalesOrderService::class);
+        $payload['lines'][$pen]['warehouse_id'] = $other;
+        $service->update($o->refresh(), $sales, $payload);
+        $this->assertSame($other, $at($o));
+        $line = collect(app(DataReader::class)->page('sales_orders', [], false)->first()['items'])->firstWhere('item_code', 'PEN.001');
+        $this->assertSame(['GD-B', 'Jl. Gudang B'], [$line['warehouse_code'], $line['warehouse_address']]);
+        $this->assertSame($other, SalesOrderService::pickupWarehouse($o->id, $this->pen->id));
+        // a warehouse that is not used any more is refused
+        Warehouse::whereKey($other)->update(['is_active' => false]);
+        try {
+            $service->update($o->refresh(), $sales, $payload);
+            $this->fail('accepted');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertStringContainsString('Gudang PEN.001', $e->getMessage());
+        }
+    }
+
+    public function test_the_goods_are_held_in_the_warehouse_the_order_names(): void
+    {
+        $other = Warehouse::factory()->create(['code' => 'GD-B'])->id;
+        app(StockLedgerService::class)->openingBalance($this->pen->id, $other, 12); // the other one holds more
+        [$id, $url] = $this->approved();
+        DB::table('sales_order_lines')->where(['sales_order_id' => $id, 'item_id' => $this->pen->id])->update(['warehouse_id' => $other]);
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $this->actingAsRole('super_admin');
+        $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
+        $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $this->approveRequest($ir);
+        $this->assertEquals([$other], DB::table('stock_movements')->where(['item_id' => $this->pen->id, 'movement_type' => 'RESERVATION'])->pluck('warehouse_id')->all());
+    }
+
     public function test_its_goods_are_shipped_to_the_customer_and_told_apart_from_other_requests(): void
     {
         [$id, $url] = $this->approved();

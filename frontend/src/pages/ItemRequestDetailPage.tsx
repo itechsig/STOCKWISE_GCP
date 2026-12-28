@@ -1054,6 +1054,7 @@ function Facts({ req, overdue }: { req: ItemRequestDetail; overdue: boolean }) {
   // the automatic note of a document's request only repeats that document
   const note = req.note && !(o && req.note.includes(o.number)) ? req.note : null
   const facts: [string, React.ReactNode][] = [
+    ['Request date', fmtDate(req.request_date)],
     [o?.label ?? 'Form', o ? <Link to={path!} className="text-primary hover:underline">{o.number}</Link> : req.form_label],
     [req.form_detail_label ?? 'Detail', o ? null : req.form_detail],
     ['Sales', sale ? req.requester_name : null],

@@ -101,7 +101,7 @@ class PublishedApiController extends Controller
     public function storeDeliveryUpdate(Request $request, DeliveryTracking $tracking): JsonResponse
     {
         $data = $request->validate([
-            'order_number' => ['required', 'string', 'max:80'], 'delivery_number' => ['required', 'string', 'max:80'], 'status' => ['required', Rule::in(DeliveryTracking::STATUSES)],
+            'order_number' => ['required', 'string', 'max:80'], 'delivery_number' => ['required', 'string', 'max:80'], 'status' => ['required', Rule::in(DeliveryTracking::STATUSES)], 'status_label' => ['nullable', 'string', 'max:80'],
             'happened_at' => ['nullable', 'date', 'after:2020-01-01'], 'delivery_order' => ['nullable', 'string', 'max:60'], 'driver' => ['nullable', 'string', 'max:120'], 'vehicle' => ['nullable', 'string', 'max:60'],
             'received_by' => ['nullable', 'string', 'max:150'], 'note' => ['nullable', 'string', 'max:500'],
         ], ['status.in' => 'The status must be one of: '.implode(', ', DeliveryTracking::STATUSES).'.']);

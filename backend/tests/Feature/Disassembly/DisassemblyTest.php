@@ -470,4 +470,15 @@ class DisassemblyTest extends TestCase
         // the picker offers items without a BoM too
         $this->assertContains($extra->id, array_column($this->getJson('/api/disassembly/items?all=1&q=STK.009')->json('data'), 'id'));
     }
+
+    public function test_the_date_of_an_order_is_typed(): void
+    {
+        $day = fn (int $ago) => now('Asia/Jakarta')->subDays($ago)->toDateString();
+        $order = $this->order(2, ['order_date' => $day(4)]);
+        $this->assertSame($day(4), $order['order_date']);
+        $this->getJson('/api/disassembly/orders?from='.$day(4).'&to='.$day(4))->assertOk()->assertJsonPath('data.0.order_date', $day(4));
+        $this->getJson('/api/disassembly/orders?from='.$day(3))->assertOk()->assertJsonCount(0, 'data');
+        $this->putJson("/api/disassembly/orders/{$order['id']}", ['planned_qty' => 2, 'order_date' => $day(1)])->assertOk()->assertJsonPath('data.order_date', $day(1));
+        $this->putJson("/api/disassembly/orders/{$order['id']}", ['planned_qty' => 2, 'order_date' => $day(-1)])->assertStatus(422)->assertJsonValidationErrors('order_date');
+    }
 }

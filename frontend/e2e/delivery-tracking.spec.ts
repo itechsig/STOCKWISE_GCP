@@ -36,8 +36,16 @@ test('the DMS reports a delivery and the open Sales Order follows', async ({ pag
   await shot('dt-way')
   await tell(3, { status: 'DELIVERED', received_by: 'Ibu Sinta', note: 'lengkap' })
   await expect(page.getByText('Delivered to Ibu Sinta · lengkap')).toBeVisible({ timeout: 20_000 })
+  // the DMS's own word is shown instead of ours; with a connection to it, when it was last read
+  let dmsState: object = { ok: true, checked_at: new Date().toISOString() }
+  await page.route(`**/api/sales-orders/${so.id}`, async (r) => { const res = await r.fetch(); const json = await res.json(); json.data.dms = dmsState; await r.fulfill({ response: res, json }) })
+  await tell(4, { status: 'DELIVERED', status_label: 'Selesai - POD diterima' })
+  await expect(page.getByText('Selesai - POD diterima').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(/^DMS · /)).toBeVisible()
   await page.getByText('Delivery tracking').scrollIntoViewIfNeeded()
   await shot('dt-desktop')
+  dmsState = { ok: false, checked_at: null }
+  await expect(page.getByText('DMS cannot be reached')).toBeVisible({ timeout: 20_000 })
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.getByText('Delivery tracking').scrollIntoViewIfNeeded()
