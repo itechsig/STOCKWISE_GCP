@@ -30,7 +30,7 @@ import { DragRow, RowList } from '@/components/sales/RowDrag'
 import { ColumnPicker } from '@/components/ColumnPicker'
 import { PaymentTermField } from '@/components/sales/PaymentTermField'
 import { termOf, usePaymentTerms } from '@/features/salesOrders/paymentTerms'
-import { useHiddenColumns } from '@/components/ColumnVisibility'
+import { useFormColumns } from '@/components/ColumnVisibility'
 import { isHead, NO_FLAGS, flagsOf, groupItems, isCounted, rowNumbers, type RowType, type SalesRow } from '@/lib/salesRows'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -174,11 +174,13 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
   // a price already on an older order is kept as it is
   const [lines, setLines] = useState<Line[]>(() => kept ? kept.lines.map((l) => ({ ...l, key: emptyLine().key })) : [...(so?.lines ?? []).map((l) => ({ ...flagsOf(l), row: l.line_type ?? 'ITEM', key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: l.qty ? typed(l.qty) : '', note: l.note ?? '', price: l.price ? typed(l.price) : '', discount: l.discount_pct ? typed(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), ...(so?.lines.length ? [] : [emptyLine()])])
   const [err, setErr] = useState<string | null>(null)
-  const [hidden, toggleCol] = useHiddenColumns('stockwise:so-form-hidden-columns')
-  const withNote = !hidden.has('note')
-  // a unit still to be filled in cannot be hidden
+  // what is still to be filled in cannot be hidden
   const unitless = lines.some((l) => l.row === 'ITEM' && l.description.trim() !== '' && !l.unit.trim())
-  const withUnit = unitless || !hidden.has('unit')
+  const qtyless = lines.some((l) => l.row === 'ITEM' && l.description.trim() !== '' && /^[0.,\s]*$/.test(l.qty))
+  const [hidden, toggleCol] = useFormColumns('stockwise:so-form-hidden-columns', { qty: qtyless, unit: unitless })
+  const withNote = !hidden.has('note')
+  const withQty = !hidden.has('qty')
+  const withUnit = !hidden.has('unit')
   const withPrice = !!si && !hidden.has('price')
   const withSubtotal = !!si && !hidden.has('subtotal')
   // how the goods reach the customer: always asked
@@ -298,7 +300,7 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       <section className="grid min-w-0 gap-x-4 gap-y-4 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Customer *" wide><CustomerPicker value={customer} onChange={pickCustomer} /></Field>
           <Field label="SO no."><div className="flex h-9 items-center truncate rounded-md border bg-muted/40 px-3 text-sm">{so?.number ?? nextNumber ?? '…'}</div></Field>
-          <Field label="Order date *" htmlFor="so-date"><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></Field>
+          <Field label="Payment terms" htmlFor="so-terms"><PaymentTermField id="so-terms" value={paymentTerms} onChange={setTypedPayment} /></Field>
         <Field wide label="Invoicing address" htmlFor="so-bill">
           {customer && billing
             ? <AddressField key={customer.id} id="so-bill" addresses={customerAddresses(master, 'invoicing')} value={h.billing_address} onChange={(a) => setH((x) => ({ ...x, billing_address: a }))} text={addressText('invoicing')} />
@@ -312,19 +314,19 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
         {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">This customer has no address in the master yet: type it here, or add it in Master Data › Customers.</p>}
         <Field wide label="Delivery method *" htmlFor="delivery-method"><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field>
           <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
-          <Field label="Payment terms" htmlFor="so-terms"><PaymentTermField id="so-terms" value={paymentTerms} onChange={setTypedPayment} /></Field>
+          <Field label="Order date *" htmlFor="so-date"><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></Field>
           <Field wide label="PIC (requested by)" htmlFor="so-pic">
             <Input id="so-pic" list="so-pics" maxLength={150} disabled={!customer || !billing} placeholder={customer ? 'Who asked for it at the customer' : 'Select the customer first'} value={h.contact_person} onChange={set('contact_person')} />
             <datalist id="so-pics">{pics.map((p) => <option key={p} value={p} />)}</datalist></Field>
           <Field wide label="Customer PO no." htmlFor="so-po"><Input id="so-po" maxLength={60} value={h.customer_po} onChange={set('customer_po')} /></Field>
       </section>
 
-      <div ref={root} style={{ '--cols': `1.5rem minmax(0,1fr) ${withNote ? 'minmax(6rem,0.45fr) ' : ''}6.5rem ${withUnit ? '7.5rem ' : ''}${withPrice ? '8.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
+      <div ref={root} style={{ '--cols': `1.5rem minmax(0,1fr) ${withNote ? 'minmax(6rem,0.45fr) ' : ''}${withQty ? '6.5rem ' : ''}${withUnit ? '7.5rem ' : ''}${withPrice ? '8.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
         <FormSection title="Items" hint={`${filled.length} items · prices come from Sales Information`} flush>
           <datalist id="so-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
           <div className="hidden lg:grid-cols-[var(--cols)] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
-            <span>#</span><span>Item *</span>{withNote && <span>Note</span>}<span className="text-right">Quantity *</span>{withUnit && <span>Unit</span>}{withPrice && <span className="text-right">Price</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
-            <ColumnPicker className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'note', label: 'Note' }, { key: 'unit', label: 'Unit', locked: unitless }, ...(si ? [{ key: 'price', label: 'Price' }, { key: 'subtotal', label: 'Subtotal' }] : [])]} />
+            <span>#</span><span>Item *</span>{withNote && <span>Note</span>}{withQty && <span className="text-right">Quantity *</span>}{withUnit && <span>Unit</span>}{withPrice && <span className="text-right">Price</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
+            <ColumnPicker className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'item', label: 'Item', locked: true }, { key: 'note', label: 'Note' }, { key: 'qty', label: 'Quantity', locked: qtyless }, { key: 'unit', label: 'Unit', locked: unitless }, ...(si ? [{ key: 'price', label: 'Price' }, { key: 'subtotal', label: 'Subtotal' }] : [])]} />
           </div>
           <RowList rows={lines} onRows={setRows} label="Drag row">
             {lines.map((l, i) => {
@@ -343,7 +345,7 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
                   <RowMarks row={l} onSelect={(selected) => change(l.key, { selected })} onClear={(off) => change(l.key, off)} />
                 </div>
                 {withNote && <Cell label="Note" className="col-span-2 lg:col-span-1"><Input aria-label={`Notes ${numbers[i]}`} maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} /></Cell>}
-                <Cell label="Quantity"><Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${numbers[i]}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
+                {withQty && <Cell label="Quantity"><Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${numbers[i]}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>}
                 {withUnit && <Cell label="Unit">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
                   : <Input list="so-units" aria-label={`Unit ${numbers[i]}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>}
                 {withPrice && <PriceCell line={l} price={customer && l.description.trim() ? priceOf(prices, l) : undefined} />}

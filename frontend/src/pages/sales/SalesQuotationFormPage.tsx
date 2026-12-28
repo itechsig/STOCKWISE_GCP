@@ -27,7 +27,7 @@ import { DragRow, RowList } from '@/components/sales/RowDrag'
 import { ColumnPicker } from '@/components/ColumnPicker'
 import { PaymentTermField } from '@/components/sales/PaymentTermField'
 import { termOf, usePaymentTerms } from '@/features/salesOrders/paymentTerms'
-import { useHiddenColumns } from '@/components/ColumnVisibility'
+import { useFormColumns } from '@/components/ColumnVisibility'
 import { isHead, rowType, NO_FLAGS, flagsOf, groupItems, isCounted, rowNumbers, type RowType, type SalesRow } from '@/lib/salesRows'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -161,14 +161,19 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
     key: `l${l.id}`, type: l.line_type === 'FREE' || l.line_type === 'TEXT' ? l.line_type : 'ITEM', kind: l.line_type === 'TEXT' ? 'TEXT' : l.kind, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit,
     qty: typed(l.qty), price: money(l.price), discount: l.discount_pct ? typed(l.discount_pct) : '', note: l.note ?? '',
   }))))
-  const [hidden, toggleCol] = useHiddenColumns('stockwise:sq-form-hidden-columns')
   // a discount already typed always shows: it changes the money
   const discounted = lines.some((l) => l.discount.trim() !== '' && l.discount.trim() !== '0')
-  const withNote = !hidden.has('note')
-  // a unit still to be filled in cannot be hidden
+  // what is still to be filled in cannot be hidden
   const unitless = lines.some((l) => l.row === 'ITEM' && !l.unit.trim())
-  const withUnit = unitless || !hidden.has('unit')
-  const withDiscount = discounted || !hidden.has('discount')
+  const empty = (v: string) => /^[0.,\s]*$/.test(v)
+  const qtyless = lines.some((l) => l.row === 'ITEM' && empty(l.qty))
+  const priceless = lines.some((l) => l.row === 'ITEM' && empty(l.price))
+  const [hidden, toggleCol] = useFormColumns('stockwise:sq-form-hidden-columns', { qty: qtyless, unit: unitless, price: priceless, discount: discounted })
+  const withNote = !hidden.has('note')
+  const withQty = !hidden.has('qty')
+  const withUnit = !hidden.has('unit')
+  const withPrice = !hidden.has('price')
+  const withDiscount = !hidden.has('discount')
   const withSubtotal = !hidden.has('subtotal')
   const [tab, setTab] = useState<Kind>((old?.draft.kind as Kind) ?? 'BARANG')
   const [draft, setDraft] = useState<Draft>(() => old?.draft ?? blankDraft('BARANG'))
@@ -300,7 +305,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
               : <CustomerPicker value={customer} onChange={pickCustomer} />}
           </Field>
           <Fixed label="No Quotation" value={sq ? sq.label : nextNumber ?? '…'} />
-          <Field label="Tanggal Pembuatan" htmlFor="sq-date"><Input id="sq-date" type="date" value={h.quotation_date} onChange={set('quotation_date')} /></Field>
+          <Field label="Payment Terms" htmlFor="sq-payment"><PaymentTermField id="sq-payment" value={paymentTerms} onChange={setTypedPayment} /></Field>
         <Field wide label="Alamat Penagihan" htmlFor="sq-ws">
           <Select id="sq-ws" value={h.billing_address} disabled={!customer || opts.data?.billing_ready === false} onChange={set('billing_address')}>
             <option value="">{customer ? 'Pilih Alamat Penagihan' : 'Pilih Nama Customer dulu'}</option>
@@ -317,7 +322,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
             : <Input id="sq-ship" disabled placeholder="Pilih Nama Customer dulu" />}
         </Field>
           <Field label="Tanggal Berlaku *" htmlFor="sq-valid"><Input id="sq-valid" type="date" min={h.quotation_date} value={h.valid_until} onChange={set('valid_until')} /></Field>
-          <Field label="Payment Terms" htmlFor="sq-payment"><PaymentTermField id="sq-payment" value={paymentTerms} onChange={setTypedPayment} /></Field>
+          <Field label="Tanggal Pembuatan" htmlFor="sq-date"><Input id="sq-date" type="date" value={h.quotation_date} onChange={set('quotation_date')} /></Field>
           <Field label="Contact Person" htmlFor="sq-contact" wide={opts.data?.contact_ready === false}>
             <Input id="sq-contact" list="sq-contacts" maxLength={150} placeholder={customer ? 'Pilih / ketik Contact Person' : 'Pilih Nama Customer dulu'} disabled={!customer} value={h.contact_person} onChange={set('contact_person')} />
             <datalist id="sq-contacts">{(opts.data?.contacts ?? []).map((c) => <option key={c} value={c} />)}</datalist>
@@ -369,10 +374,10 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
           </div>
         </div>
 
-        <div style={{ '--cols': `1.5rem minmax(0,1fr) ${withNote ? 'minmax(6rem,0.45fr) ' : ''}6rem ${withUnit ? '7rem ' : ''}8.5rem ${withDiscount ? '4.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
+        <div style={{ '--cols': `1.5rem minmax(0,1fr) ${withNote ? 'minmax(6rem,0.45fr) ' : ''}${withQty ? '6rem ' : ''}${withUnit ? '7rem ' : ''}${withPrice ? '8.5rem ' : ''}${withDiscount ? '4.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
             <div className="hidden lg:grid-cols-[var(--cols)] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
-              <span>#</span><span>Item</span>{withNote && <span>Catatan</span>}<span className="text-right">Qty</span>{withUnit && <span>Satuan</span>}<span className="text-right">Harga</span>{withDiscount && <span className="text-right">Disc %</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
-              <ColumnPicker label="Kolom" className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'note', label: 'Catatan' }, { key: 'unit', label: 'Satuan', locked: unitless }, { key: 'discount', label: 'Disc %', locked: discounted }, { key: 'subtotal', label: 'Subtotal' }]} />
+              <span>#</span><span>Item</span>{withNote && <span>Catatan</span>}{withQty && <span className="text-right">Qty</span>}{withUnit && <span>Satuan</span>}{withPrice && <span className="text-right">Harga</span>}{withDiscount && <span className="text-right">Disc %</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
+              <ColumnPicker label="Kolom" className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'item', label: 'Item', locked: true }, { key: 'note', label: 'Catatan' }, { key: 'qty', label: 'Qty', locked: qtyless }, { key: 'unit', label: 'Satuan', locked: unitless }, { key: 'price', label: 'Harga', locked: priceless }, { key: 'discount', label: 'Disc %', locked: discounted }, { key: 'subtotal', label: 'Subtotal' }]} />
             </div>
             {lines.length === 0 && <p className="px-4 py-8 text-center text-sm text-muted-foreground">Belum ada item. Cari barang, jasa atau liquid di atas lalu klik Add to list.</p>}
             <RowList rows={lines} onRows={setLines} label="Geser baris">
@@ -395,10 +400,10 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
                     {l.item_id && <SiHint rows={si.data ?? []} line={l} onUse={(price, unit) => change(l.key, { price: money(price), ...(unit ? { unit } : {}) })} />}
                   </div>
                   {withNote && <Cell label="Catatan" className="col-span-2 lg:col-span-1"><Input aria-label="Catatan baris" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} /></Cell>}
-                  <Cell label="Qty"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Jumlah" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
+                  {withQty && <Cell label="Qty"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Jumlah" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>}
                   {withUnit && <Cell label="Satuan">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
                     : <Input aria-label="Satuan" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>}
-                  <Cell label="Harga"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Harga" value={l.price} onChange={(e) => change(l.key, { price: e.target.value })} onBlur={() => change(l.key, { price: typedMoney(l.price) })} /></Cell>
+                  {withPrice && <Cell label="Harga"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Harga" value={l.price} onChange={(e) => change(l.key, { price: e.target.value })} onBlur={() => change(l.key, { price: typedMoney(l.price) })} /></Cell>}
                   {withDiscount && <Cell label="Disc %"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Diskon" placeholder="0" value={l.discount} onChange={(e) => change(l.key, { discount: e.target.value })} /></Cell>}
                   {withSubtotal && <div className="col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right"><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className={cn('font-medium', !isCounted(l) && 'font-normal text-muted-foreground')}>{rupiah(lineTotal(l))}</span></div>}
                   <div className="absolute right-2 top-2 lg:static">{menu}</div>

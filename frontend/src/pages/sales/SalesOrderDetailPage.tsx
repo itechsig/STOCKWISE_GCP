@@ -54,7 +54,11 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   const stockCols = optional.filter((c) => on(c.key)).length
   const noted = so.lines.some((l) => !isText(l) && l.note)
   const note = noted && on('note')
-  const picks = [...(noted ? [{ key: 'note', label: 'Note' }] : []), ...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : [])]
+  const qty = on('qty')
+  const sub = sale && on('subtotal')
+  // every column but the subtotal
+  const span = 2 + (qty ? 1 : 0) + (note ? 1 : 0) + stockCols + (price ? 1 : 0) + (discount ? 1 : 0)
+  const picks = [{ key: 'item', label: 'Item', locked: true }, ...(noted ? [{ key: 'note', label: 'Note' }] : []), { key: 'qty', label: 'Qty' }, ...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : []), ...(sale ? [{ key: 'subtotal', label: 'Subtotal' }] : [])]
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
   const unit = (u: string | null) => <span className="text-xs text-muted-foreground"> {u}</span>
@@ -64,14 +68,14 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
       <div className="overflow-x-auto">
         <table className={cn('w-full text-[13px]', delivery && '[&_tr>:last-child]:pr-11')}>
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
-            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th>{note && <th className={cn(th, 'min-w-[9rem]')}>Note</th>}<th className={cn(th, 'text-right')}>Qty</th>
+            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th>{note && <th className={cn(th, 'min-w-[9rem]')}>Note</th>}{qty && <th className={cn(th, 'text-right')}>Qty</th>}
             {delivery && on('stock') && <th className={cn(th, 'text-right')}>In stock</th>}
             {progress && <>{on('asked') && <th className={cn(th, 'text-right')}>Asked</th>}{on('shipped') && <th className={cn(th, 'text-right')}>Shipped</th>}{on('remaining') && <th className={cn(th, 'text-right')}>Remaining</th>}</>}
-            {price && <th className={cn(th, 'text-right')}>Price</th>}{discount && <th className={cn(th, 'text-right')}>Disc.</th>}{sale && <th className={cn(th, 'text-right')}>Subtotal</th>}
+            {price && <th className={cn(th, 'text-right')}>Price</th>}{discount && <th className={cn(th, 'text-right')}>Disc.</th>}{sub && <th className={cn(th, 'text-right')}>Subtotal</th>}
           </tr></thead>
           <tbody className="divide-y">
             {so.lines.map((l, i) => {
-              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sale} span={(note ? 1 : 0) + (sale ? 3 + stockCols + (price ? 1 : 0) + (discount ? 1 : 0) : 2 + stockCols)} />
+              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sub} span={sub ? span : span - 1} />
               const noStock = !isCounted(l) ? 'Not selected' : l.free ? 'Not matched yet' : l.non_stock ? 'Text line · no stock' : l.kind === 'JASA' ? 'Service' : null
               const short = l.available != null && l.available < l.base_qty - l.issued
               return (
@@ -83,7 +87,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                     <RowMarks row={l} />
                   </td>
                   {note && <td className="px-4 py-3 text-muted-foreground">{l.note}</td>}
-                  <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}{unit(l.unit)}{l.unit !== l.base_unit && !l.free && l.base_unit && <div className="text-[11px] font-normal text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>
+                  {qty && <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}{unit(l.unit)}{l.unit !== l.base_unit && !l.free && l.base_unit && <div className="text-[11px] font-normal text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>}
                   {stockCols > 0 && (noStock ? <td colSpan={stockCols} className="px-4 py-3 text-right text-xs text-muted-foreground">{noStock}</td> : <>
                     {on('stock') && <td className={cn(num, short && 'text-red-700 dark:text-red-400')}>{l.available == null ? '' : <>{fmtQty(l.available)}{unit(l.base_unit)}</>}
                       {short && <div className="text-[11px]">short {fmtQty(l.base_qty - l.issued - l.available!)}</div>}</td>}
@@ -94,7 +98,7 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                   </>)}
                   {price && <td className={num}>{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{delivery && l.price_source && <div className="ml-auto max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>}
                   {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}
-                  {sale && <td className={cn(num, isCounted(l) ? 'font-medium' : 'text-muted-foreground')}>{l.price_missing ? '—' : rupiah(l.line_total)}</td>}
+                  {sub && <td className={cn(num, isCounted(l) ? 'font-medium' : 'text-muted-foreground')}>{l.price_missing ? '—' : rupiah(l.line_total)}</td>}
                 </tr>
               )
             })}

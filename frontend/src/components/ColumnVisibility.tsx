@@ -78,3 +78,16 @@ export function ColumnMenu<T>({
     </div>
   )
 }
+
+/**
+ * The same for the item table of a form: a hidden column with something still to fill in comes back, and stays
+ * until it is unticked again (it must not disappear while it is being typed in).
+ */
+export function useFormColumns(storageKey: string, need: Record<string, boolean>) {
+  const [hidden, toggle] = useHiddenColumns(storageKey)
+  const [back, setBack] = useState<string[]>([])
+  const fresh = Object.keys(need).filter((k) => need[k] && hidden.has(k) && !back.includes(k))
+  if (fresh.length > 0) setBack([...back, ...fresh])
+  const now = new Set([...hidden].filter((k) => !need[k] && !back.includes(k)))
+  return [now, (key: string) => (back.includes(key) ? setBack(back.filter((k) => k !== key)) : toggle(key))] as const
+}

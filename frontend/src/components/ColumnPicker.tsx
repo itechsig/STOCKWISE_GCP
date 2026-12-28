@@ -24,7 +24,7 @@ export function ColumnPicker({ columns, hidden, onToggle, label = 'Columns', cla
   if (columns.length === 0) return null
   const open = () => {
     const r = button.current!.getBoundingClientRect()
-    setAt({ top: Math.min(r.bottom + 4, window.innerHeight - 80), right: Math.max(document.documentElement.clientWidth - r.right, 8) })
+    setAt({ top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - (columns.length * 36 + 24))), right: Math.max(document.documentElement.clientWidth - r.right, 8) })
   }
   return (
     <>
