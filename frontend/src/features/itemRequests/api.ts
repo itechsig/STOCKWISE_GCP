@@ -367,6 +367,17 @@ export function usePurchasingApprovals(enabled: boolean) {
   })
 }
 
+/** What this user decided on every other document than an Item Request (the History tab). */
+export interface ApprovalDecision { type: 'PPB' | 'NPBG' | 'PO' | 'PI' | 'SADJ' | 'ADJ' | 'MO' | 'DSA' | 'SO' | 'SQ' | 'RIC'; id: number; number: string | null; title: string | null; subtitle: string; amount: number | null; decision: string; note: string | null; at: string }
+export function useApprovalHistory(enabled: boolean) {
+  return useQuery({
+    ...LIVE,
+    queryKey: ['item-requests', 'approvals', 'history'],
+    enabled,
+    queryFn: async () => (await api.get<{ data: ApprovalDecision[] }>('/api/approvals/purchasing', { params: { scope: 'done' } })).data.data,
+  })
+}
+
 /** The statuses of the approval flow, in order (the "Dalam approval" filter). */
 export const APPROVAL_STATUSES: ItemRequestStatus[] = ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN']
 

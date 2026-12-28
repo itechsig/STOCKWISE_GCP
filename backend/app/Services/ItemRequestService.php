@@ -346,11 +346,8 @@ class ItemRequestService
                     SalesOrderService::matched($line, $item);
                 }
             }
+            SalesOrderService::assertNotUnderReview($request);
             $request->update(['status' => self::statusOf($request->lines()->get()), 'processed_by' => $admin->id, 'processed_at' => now()]);
-            // the Manager and the Direktur approved these very goods with the Sales Order: straight to the warehouse
-            if ($request->status === 'APPROVAL_MANAGER' && ($origin['type'] ?? null) === RequestOrigin::SO) {
-                app(ItemRequestApprovalService::class)->approvedBySale($request, $admin, $origin);
-            }
         });
 
         $request->refresh()->load('lines');

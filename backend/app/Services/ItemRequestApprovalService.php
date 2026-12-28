@@ -118,21 +118,6 @@ class ItemRequestApprovalService
     }
 
     /**
-     * The goods of an approved Sales Order, verified: no second approval. The system gives from stock (Delivery Order)
-     * and buys the rest, as after the Direktur's approval.
-     *
-     * @param  array{number:string}  $origin
-     */
-    public function approvedBySale(ItemRequest $request, User $admin, array $origin): void
-    {
-        $this->log($request, 'ADMIN', 'VALIDASI', $admin);
-        $this->log($request, 'DIREKTUR', 'APPROVE', null, "Sudah disetujui lewat {$origin['number']}");
-        $request->update(['status' => 'DISIAPKAN']);
-        app(ItemRequestFulfillmentService::class)->allocate($request);
-        $this->notifyStage($request->refresh(), $admin->id, false);
-    }
-
-    /**
      * APPROVE (optionally changing line quantities) moves the request one step on; RETURN sends it
      * back to admin gudang to fix (with a reason); REJECT (with a reason) ends it.
      *
@@ -174,6 +159,7 @@ class ItemRequestApprovalService
                 $request->lines()->where('decision', 'NPBG')->update(['decision' => null, 'approved_qty' => null, 'decided_by' => null, 'decided_at' => null]);
                 $request->update(['status' => 'PERLU_PERBAIKAN']);
             } else {
+                SalesOrderService::assertNotUnderReview($request);
                 $changed = [];
                 foreach ($request->lines()->where('decision', 'NPBG')->get() as $l) {
                     if (! array_key_exists($l->id, $quantities)) {
@@ -182,6 +168,9 @@ class ItemRequestApprovalService
                     $q = round((float) $quantities[$l->id], 2);
                     if ($q <= 0) {
                         throw ValidationException::withMessages(["quantities.{$l->id}" => "Jumlah disetujui {$l->deskripsi_barang} harus lebih dari 0."]);
+                    }
+                    if ($q > (float) $l->qty + 0.0001 && RequestOrigin::isSale($request)) {
+                        throw ValidationException::withMessages(["quantities.{$l->id}" => "{$l->deskripsi_barang}: tidak boleh lebih dari jumlah di Sales Order."]);
                     }
                     if (abs($q - (float) $l->approved_qty) > 0.0001) {
                         $changed[] = "{$l->deskripsi_barang} {$this->num($l->approved_qty)}→{$this->num($q)}";
@@ -299,8 +288,8 @@ class ItemRequestApprovalService
             $onlyPpb = $lines->isNotEmpty() && $lines->every(fn ($l) => in_array($l->decision, ['PPB', 'TOLAK'], true)) && $lines->contains(fn ($l) => $l->decision === 'PPB');
             $steps[] = ['key' => 'SELESAI', 'label' => $onlyPpb ? 'Diteruskan ke pembelian (PPB)' : 'Selesai', 'at' => $iso($request->processed_at), 'by' => null, 'note' => null];
         } elseif ($hasNpbg) {
-            // a Sales Order was approved by both already
-            $sale = RequestOrigin::isSale($request) && ! $last('MANAGER') && ! in_array($request->status, ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR'], true);
+            // until 2026-12-28 the approval of the Sales Order counted for its request too
+            $sale = ! $last('MANAGER') && str_starts_with((string) $last('DIREKTUR')?->note, 'Sudah disetujui lewat');
             foreach ($sale ? ['DIREKTUR' => 'Disetujui lewat Sales Order'] : ['MANAGER' => 'Persetujuan Manajer', 'DIREKTUR' => 'Persetujuan Direktur'] as $stage => $label) {
                 $log = $last($stage);
                 $auto = $stage === 'MANAGER' && $log?->action === 'APPROVE' && str_starts_with((string) $log->note, 'Disetujui otomatis');

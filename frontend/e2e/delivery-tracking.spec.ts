@@ -15,7 +15,6 @@ test('the DMS reports a delivery and the open Sales Order follows', async ({ pag
   const so = (await ok(await api.post('/sales-orders', { customer_id: customer.id, order_date: today, delivery_method: 'DELIVERY', delivery_address: 'Jl. Kirim 1', billing_address: 'Jl. Kirim 1', contact_person: 'Budi', terms_conditions: 'x', ppn_rate: 11, lines: [{ item_id: item.id, qty: '1' }] }))).data as { id: number; number: string }
   await ok(await api.post(`/sales-orders/${so.id}/submit`, {}))
   await ok(await api.post(`/sales-orders/${so.id}/decide`, { action: 'APPROVE' }))
-  await ok(await api.post(`/sales-orders/${so.id}/decide`, { action: 'APPROVE' }))
 
   const key = (await ok(await api.post('/integrations/quick', { name: `DMS ${Date.now()}`, scopes: ['sales_orders.read', 'deliveries.update'] }))).plain_key
   const dms = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${key}`, Accept: 'application/json' } })

@@ -31,9 +31,13 @@ class PurchasingApprovalController extends Controller
         'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director',
         'so.approve_manager', 'so.approve_director', 'ri.correct_approve'];
 
-    /** GET /api/approvals/purchasing */
+    /** GET /api/approvals/purchasing: what waits for this user; scope=done: what they decided (ApprovalHistory) */
     public function index(Request $request): JsonResponse
     {
+        if ($request->input('scope') === 'done') {
+            return response()->json(['data' => \App\Services\ApprovalHistory::of($request->user())]);
+        }
+
         return response()->json(['data' => self::waiting($request->user())]);
     }
 
@@ -127,12 +131,12 @@ class PurchasingApprovalController extends Controller
             }
         }
 
-        // Sales Orders: Manager → Direktur
+        // Sales Orders: the Direktur
         $so = [];
-        if (SalesOrder::ready() && ($user->hasPermission('so.approve_manager') || $user->hasPermission('so.approve_director'))) {
+        if (SalesOrder::ready() && $user->hasPermission('so.approve_director')) {
             foreach (SalesOrder::with('responsible:id,name', 'lines')->where('status', 'WAITING')->orderBy('submitted_at')->orderBy('id')->get() as $o) {
                 if (SalesOrderService::canDecide($user, $o)) {
-                    $so[] = ['id' => $o->id, 'number' => $o->number, 'customer' => $o->customer_name, 'total' => (float) $o->total, 'step' => $o->approval_stage, 'lines' => $o->lines->count(),
+                    $so[] = ['id' => $o->id, 'number' => $o->number, 'customer' => $o->customer_name, 'total' => (float) $o->total, 'step' => SalesOrderService::stageOf($o), 'lines' => $o->lines->count(),
                         'responsible' => $o->responsible?->name, 'submitted_at' => $o->submitted_at?->toIso8601String(), 'items' => $o->lines->take(3)->pluck('description')->values()];
                 }
             }

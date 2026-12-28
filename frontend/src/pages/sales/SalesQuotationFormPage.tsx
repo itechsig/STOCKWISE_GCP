@@ -164,13 +164,16 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const [hidden, toggleCol] = useHiddenColumns('stockwise:sq-form-hidden-columns')
   // a discount already typed always shows: it changes the money
   const discounted = lines.some((l) => l.discount.trim() !== '' && l.discount.trim() !== '0')
+  const withNote = !hidden.has('note')
+  // a unit still to be filled in cannot be hidden
+  const unitless = lines.some((l) => l.row === 'ITEM' && !l.unit.trim())
+  const withUnit = unitless || !hidden.has('unit')
   const withDiscount = discounted || !hidden.has('discount')
   const withSubtotal = !hidden.has('subtotal')
   const [tab, setTab] = useState<Kind>((old?.draft.kind as Kind) ?? 'BARANG')
   const [draft, setDraft] = useState<Draft>(() => old?.draft ?? blankDraft('BARANG'))
   const [files, setFiles] = useState<File[]>([])
   /** the lines whose note is being filled in; a line that has one shows it anyway */
-  const [opened, setOpened] = useState<string[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const [err, setErr] = useState<string | null>(null)
   const si = useSiReference(customer?.id ?? null, [...lines, draft].flatMap((l) => (l.item_id ? [l.item_id] : [])), hasPermission('si.view'))
@@ -290,29 +293,14 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
       {sq?.decision?.value === 'REVISION' && sq.decision.note && <Card className="border-orange-300 bg-orange-50/60 p-3 text-sm dark:bg-orange-950/30">Permintaan Direktur: {sq.decision.note}</Card>}
 
       <DraftRestored draft={stored} onRestart={onReset} lang="id" />
-      <section className="grid min-w-0 gap-x-4 gap-y-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* the order of an ERP form, as in the Sales Order: what is required first (who, number, date, where to), the optional last */}
+      <section className="grid min-w-0 gap-x-4 gap-y-4 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Nama Customer *" wide>
             {sq && sq.revision > 0 ? <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm font-medium">{customer?.name}</div>
               : <CustomerPicker value={customer} onChange={pickCustomer} />}
           </Field>
           <Fixed label="No Quotation" value={sq ? sq.label : nextNumber ?? '…'} />
-          <Field label="Referensi RFQ" htmlFor="sq-rfq"><Input id="sq-rfq" maxLength={100} value={h.rfq_reference} onChange={set('rfq_reference')} /></Field>
-          <Field label="Contact Person" htmlFor="sq-contact" wide={!opts.data?.contact_ready}>
-            <Input id="sq-contact" list="sq-contacts" maxLength={150} placeholder={customer ? 'Pilih / ketik Contact Person' : 'Pilih Nama Customer dulu'} disabled={!customer} value={h.contact_person} onChange={set('contact_person')} />
-            <datalist id="sq-contacts">{(opts.data?.contacts ?? []).map((c) => <option key={c} value={c} />)}</datalist>
-          </Field>
-          {opts.data?.contact_ready && <>
-            <Field label="No. WA Customer" htmlFor="sq-wa">
-              <Input id="sq-wa" type="tel" maxLength={40} placeholder="0812 3456 7890" disabled={!customer} value={whatsapp} onChange={(e) => setSendTo((x) => ({ ...x, whatsapp: e.target.value }))} /></Field>
-          </>}
           <Field label="Tanggal Pembuatan" htmlFor="sq-date"><Input id="sq-date" type="date" value={h.quotation_date} onChange={set('quotation_date')} /></Field>
-          <Field label="Tanggal Berlaku *" htmlFor="sq-valid"><Input id="sq-valid" type="date" min={h.quotation_date} value={h.valid_until} onChange={set('valid_until')} /></Field>
-          <Field label="Payment Terms" htmlFor="sq-payment" wide={!opts.data?.contact_ready}><PaymentTermField id="sq-payment" value={paymentTerms} onChange={setTypedPayment} /></Field>
-          {opts.data?.contact_ready && (
-            <Field label="Email Customer" htmlFor="sq-email" wide>
-              <Input id="sq-email" type="email" maxLength={150} placeholder="pembelian@customer.co.id" disabled={!customer} value={email} onChange={(e) => setSendTo((x) => ({ ...x, email: e.target.value }))} />
-              <p className="text-xs text-muted-foreground">{opts.data.email_blocked ? `Belum terkirim otomatis: ${opts.data.email_blocked}` : 'Quotation terkirim otomatis ke sini setelah disetujui Direktur.'}</p></Field>
-          )}
         <Field wide label="Alamat Penagihan" htmlFor="sq-ws">
           <Select id="sq-ws" value={h.billing_address} disabled={!customer || opts.data?.billing_ready === false} onChange={set('billing_address')}>
             <option value="">{customer ? 'Pilih Alamat Penagihan' : 'Pilih Nama Customer dulu'}</option>
@@ -328,6 +316,22 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
             ? <AddressField key={customer.id} id="sq-ship" addresses={addresses} value={h.delivery_address} onChange={(a) => setH((x) => ({ ...x, delivery_address: a }))} text={{ placeholder: 'Pilih Alamat Pengiriman', other: 'Alamat lain (ketik)…', back: 'Pilih dari daftar' }} />
             : <Input id="sq-ship" disabled placeholder="Pilih Nama Customer dulu" />}
         </Field>
+          <Field label="Tanggal Berlaku *" htmlFor="sq-valid"><Input id="sq-valid" type="date" min={h.quotation_date} value={h.valid_until} onChange={set('valid_until')} /></Field>
+          <Field label="Payment Terms" htmlFor="sq-payment"><PaymentTermField id="sq-payment" value={paymentTerms} onChange={setTypedPayment} /></Field>
+          <Field label="Contact Person" htmlFor="sq-contact" wide={opts.data?.contact_ready === false}>
+            <Input id="sq-contact" list="sq-contacts" maxLength={150} placeholder={customer ? 'Pilih / ketik Contact Person' : 'Pilih Nama Customer dulu'} disabled={!customer} value={h.contact_person} onChange={set('contact_person')} />
+            <datalist id="sq-contacts">{(opts.data?.contacts ?? []).map((c) => <option key={c} value={c} />)}</datalist>
+          </Field>
+          {opts.data?.contact_ready !== false && <>
+            <Field label="No. WA Customer" htmlFor="sq-wa">
+              <Input id="sq-wa" type="tel" maxLength={40} placeholder="0812 3456 7890" disabled={!customer} value={whatsapp} onChange={(e) => setSendTo((x) => ({ ...x, whatsapp: e.target.value }))} /></Field>
+          </>}
+          {opts.data?.contact_ready !== false && (
+            <Field label="Email Customer" htmlFor="sq-email" wide>
+              <Input id="sq-email" type="email" maxLength={150} placeholder="pembelian@customer.co.id" disabled={!customer} value={email} onChange={(e) => setSendTo((x) => ({ ...x, email: e.target.value }))} />
+              <p className="text-xs text-muted-foreground">{opts.data?.email_blocked ? `Belum terkirim otomatis: ${opts.data.email_blocked}` : 'Quotation terkirim otomatis ke sini setelah disetujui Direktur.'}</p></Field>
+          )}
+          <Field label="Referensi RFQ" htmlFor="sq-rfq" wide><Input id="sq-rfq" maxLength={100} value={h.rfq_reference} onChange={set('rfq_reference')} /></Field>
       </section>
 
       <FormSection title="Item Quotation" hint={`${items.length} item`} flush>
@@ -365,13 +369,12 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
           </div>
         </div>
 
-        {lines.length === 0
-          ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Belum ada item. Cari barang, jasa atau liquid di atas lalu klik Add to list.</p>
-          : <div style={{ '--cols': `1.5rem minmax(0,1fr) 6rem 7rem 8.5rem ${withDiscount ? '4.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
+        <div style={{ '--cols': `1.5rem minmax(0,1fr) ${withNote ? 'minmax(6rem,0.45fr) ' : ''}6rem ${withUnit ? '7rem ' : ''}8.5rem ${withDiscount ? '4.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
             <div className="hidden lg:grid-cols-[var(--cols)] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
-              <span>#</span><span>Item</span><span className="text-right">Qty</span><span>Satuan</span><span className="text-right">Harga</span>{withDiscount && <span className="text-right">Disc %</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
-              <ColumnPicker label="Kolom" className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'discount', label: 'Disc %', locked: discounted }, { key: 'subtotal', label: 'Subtotal' }, { key: 'note', label: 'Catatan' }]} />
+              <span>#</span><span>Item</span>{withNote && <span>Catatan</span>}<span className="text-right">Qty</span>{withUnit && <span>Satuan</span>}<span className="text-right">Harga</span>{withDiscount && <span className="text-right">Disc %</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
+              <ColumnPicker label="Kolom" className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'note', label: 'Catatan' }, { key: 'unit', label: 'Satuan', locked: unitless }, { key: 'discount', label: 'Disc %', locked: discounted }, { key: 'subtotal', label: 'Subtotal' }]} />
             </div>
+            {lines.length === 0 && <p className="px-4 py-8 text-center text-sm text-muted-foreground">Belum ada item. Cari barang, jasa atau liquid di atas lalu klik Add to list.</p>}
             <RowList rows={lines} onRows={setLines} label="Geser baris">
               {lines.map((l, i) => {
                 const menu = <RowMenu rows={lines} row={l} no={numbers[i]} name={l.description.trim()} onRows={setLines} blank={blankRow} ready={lineActions} lang="id" />
@@ -391,20 +394,18 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
                     <RowMarks row={l} lang="id" onSelect={(selected) => change(l.key, { selected })} onClear={(off) => change(l.key, off)} />
                     {l.item_id && <SiHint rows={si.data ?? []} line={l} onUse={(price, unit) => change(l.key, { price: money(price), ...(unit ? { unit } : {}) })} />}
                   </div>
+                  {withNote && <Cell label="Catatan" className="col-span-2 lg:col-span-1"><Input aria-label="Catatan baris" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} /></Cell>}
                   <Cell label="Qty"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Jumlah" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
-                  <Cell label="Satuan">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
-                    : <Input aria-label="Satuan" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>
+                  {withUnit && <Cell label="Satuan">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
+                    : <Input aria-label="Satuan" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>}
                   <Cell label="Harga"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Harga" value={l.price} onChange={(e) => change(l.key, { price: e.target.value })} onBlur={() => change(l.key, { price: typedMoney(l.price) })} /></Cell>
                   {withDiscount && <Cell label="Disc %"><Input className="text-right tabular-nums" inputMode="decimal" aria-label="Diskon" placeholder="0" value={l.discount} onChange={(e) => change(l.key, { discount: e.target.value })} /></Cell>}
                   {withSubtotal && <div className="col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right"><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className={cn('font-medium', !isCounted(l) && 'font-normal text-muted-foreground')}>{rupiah(lineTotal(l))}</span></div>}
                   <div className="absolute right-2 top-2 lg:static">{menu}</div>
-                  {!(l.note || opened.includes(l.key))
-                    ? !hidden.has('note') && <button type="button" className="col-span-2 justify-self-start text-xs text-primary hover:underline lg:col-end-[-2] lg:col-start-2" onClick={() => setOpened((o) => [...o, l.key])}>+ Catatan</button>
-                    : <Input className="col-span-2 h-8 text-xs sm:text-xs lg:col-end-[-2] lg:col-start-2" aria-label="Catatan baris" placeholder="Catatan baris (opsional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />}
                 </DragRow>
               )})}
             </RowList>
-          </div>}
+          </div>
         {lineActions && <div className="flex flex-wrap gap-1 border-t px-2 py-1.5"><AddTextRow onAdd={(type) => setLines((ls) => [...ls, blankRow(type)])} /></div>}
         <div className="grid gap-x-8 gap-y-4 border-t p-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-3 max-lg:order-last">

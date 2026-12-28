@@ -62,6 +62,7 @@ class NpbgApprovalTest extends TestCase
         $this->postJson("/api/npbg/{$n['id']}/approval", ['action' => 'APPROVE'])->assertOk()->assertJsonPath('data.approval.status', 'DISETUJUI')->assertJsonPath('data.can_decide', false);
         $this->assertSame(2.0, $this->stock());
         $this->getJson('/api/approvals/purchasing')->assertJsonPath('data.total', 0);
+        $this->getJson('/api/approvals/purchasing?scope=done')->assertOk()->assertJsonPath('data.0.type', 'NPBG')->assertJsonPath('data.0.id', $n['id'])->assertJsonPath('data.0.decision', 'Approved');
     }
 
     public function test_manager_and_direktur_cannot_change_the_quantity(): void

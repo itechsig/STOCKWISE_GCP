@@ -15,6 +15,16 @@ export function soSteps(so: SoDetail): TimelineStep[] {
   const rejected = buying.filter((b) => b.step === 'REJECTED')
   const says = (rows: typeof buying) => (rows.length ? `${rows[0].number} · ${rows[0].stage}${rows.length > 1 ? ` · +${rows.length - 1} more` : ''}` : null)
   const waiting = approved && !closed && !shipped && (inPr.length > 0 || inPo.length > 0 || rejected.length > 0)
+  // the goods are asked with an Item Request: admin verifies it, the Manager and the Direktur approve it
+  const asked = so.requests ?? []
+  const ir = asked.findLast((r) => !['SELESAI', 'DITOLAK', 'DIBATALKAN'].includes(r.status)) ?? asked.at(-1)
+  const over = shipped || closed
+  const refused = !over && !!ir && ['DITOLAK', 'DIBATALKAN'].includes(ir.status)
+  const verifying = !over && !!ir && ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'].includes(ir.status)
+  const approving = !over && !!ir && ir.status.startsWith('APPROVAL_')
+  // not asked yet, or (services only) nothing to ask
+  const unasked = approved && !over && !ir && so.can_request
+  const cleared = approved && !refused && !verifying && !approving && !unasked
   // a cancelled delivery is followed by another one; the latest word counts
   const trip = so.deliveries?.find((d) => d.status !== 'CANCELLED')
   // the DMS carries the goods although the warehouse has not handed them over in STOCKWISE
@@ -23,15 +33,17 @@ export function soSteps(so: SoDetail): TimelineStep[] {
   const step = (key: string, label: string, state: TimelineStep['state'], at?: string | null, note?: string | null): TimelineStep => ({ key, label, state, at: at ?? null, by: null, note: note ?? null })
   return [
     step('order', 'Order', so.status === 'DRAFT' ? 'current' : 'done', so.created_at),
-    step('approval', 'Approval', approved ? 'done' : so.status === 'WAITING' ? 'current' : 'todo', approved ? so.approval?.director?.at : null,
-      so.status === 'WAITING' && so.approval?.stage ? `waiting ${so.approval.stage === 'MANAGER' ? 'Manager' : 'Direktur'}` : null),
+    step('approval', 'Director approval', approved ? 'done' : so.status === 'WAITING' ? 'current' : 'todo', approved ? so.approval?.director?.at : null, null),
+    step('verify', 'Verification', refused ? 'rejected' : cleared || approving ? 'done' : verifying || unasked ? 'current' : 'todo', null,
+      refused ? `${ir!.number} · ${ir!.status === 'DITOLAK' ? 'rejected' : 'cancelled'}` : verifying ? `${ir!.number} · ${ir!.status === 'PERLU_PERBAIKAN' ? 'sent back to admin' : 'waiting admin'}` : unasked ? 'not asked yet' : null),
+    step('goods', 'Approval', cleared ? 'done' : approving ? 'current' : 'todo', null, approving ? `waiting ${ir!.status === 'APPROVAL_MANAGER' ? 'Manager' : 'Director'}` : null),
     // only when something had to be bought
     ...(buying.length ? [
       step('pr', 'Purchase Request', !waiting ? 'done' : inPr.length ? 'current' : rejected.length ? 'rejected' : 'done', null, waiting ? says(inPr.length ? inPr : rejected) : null),
       step('po', 'Purchase Order', !waiting ? 'done' : inPo.length ? 'current' : 'todo', null, waiting ? says(inPo) : null),
     ] : []),
     // a closed order may have shipped only a part
-    step('warehouse', 'Warehouse', shipped ? 'done' : closed ? (so.delivery === 'PARTIAL' ? 'done' : 'skipped') : approved && (!waiting || so.prepared) ? 'current' : 'todo', null,
+    step('warehouse', 'Warehouse', shipped ? 'done' : closed ? (so.delivery === 'PARTIAL' ? 'done' : 'skipped') : moving || (cleared && (!waiting || so.prepared)) ? 'current' : 'todo', null,
       closed || shipped ? null : [so.delivery === 'PARTIAL' && 'partly shipped', moving ? 'handover not recorded' : so.prepared && 'ready for pickup'].filter(Boolean).join(' · ') || null),
     ...(so.delivery_method === 'DELIVERY' ? [step('delivery', 'On delivery', received ? 'done' : closed ? 'skipped' : trip?.status === 'FAILED' ? 'rejected' : trip || shipped ? 'current' : 'todo', null,
       received || !trip ? null : [TRACKING[trip.status].label, trip.driver].filter(Boolean).join(' · '))] : []),

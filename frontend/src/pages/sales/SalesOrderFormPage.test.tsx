@@ -35,12 +35,14 @@ it('the price comes from Sales Information, never typed; an item without one ask
   fireEvent.change(names()[1], { target: { value: 'buku' } })
   fireEvent.click(screen.getAllByText(/BUKU TULIS 58/).at(-1)!)
   fireEvent.change(screen.getByLabelText('Quantity 2'), { target: { value: '2' } })
-  expect(screen.getByText(/Rp 5.000,00 \/ PCS · disc. 10% · SQ\/XII\/26\/001/)).toBeInTheDocument()
+  expect(screen.getByText('Rp 5.000,00')).toBeInTheDocument()
+  expect(screen.getByText('disc. 10%')).toBeInTheDocument()
+  expect(screen.getByText(/SQ\/XII\/26\/001/)).toBeInTheDocument()
   expect(screen.getByText('No price in Sales Information yet')).toBeInTheDocument()
   expect(screen.getByText(/1 item\(s\) without a price/)).toBeInTheDocument()
   // the line's subtotal, and the total in the bar
   expect(screen.getAllByText('Rp 9.000,00')).toHaveLength(2)
-  fireEvent.click(screen.getByRole('radio', { name: /Picked up by the customer/ }))
+  fireEvent.change(document.querySelector('#delivery-method')!, { target: { value: 'PICKUP' } })
 
   // a name typed but not picked is not saved
   fireEvent.click(screen.getByRole('button', { name: /Add item/ }))

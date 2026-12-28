@@ -78,6 +78,13 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await expect(page.getByText(name).first()).toBeVisible()
   await shot('t-approval')
   expect((await api.post(`/sales-quotations/${sq}/decide`, { action: 'APPROVE' })).ok()).toBeTruthy()
+  // what was decided stays in the History, only to read
+  await page.goto(`/approvals?tab=done&sel=SQ-${sq}`)
+  await expect(page.getByText(name).first()).toBeVisible()
+  await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(item.code).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Approve|Reject)/ })).toHaveCount(0)
+  await shot('t-approval-history')
   expect((await api.post(`/sales-quotations/${sq}/respond`, { response: 'ACCEPTED', name: 'Budi' })).ok()).toBeTruthy()
 
   await page.goto('/sales-orders/new')
@@ -88,7 +95,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await page.getByRole('button', { name: new RegExp(item.code.replace(/[.]/g, '\\.')) }).first().click()
   await page.getByLabel('Quantity 1').fill('2,5')
   await expect(page.getByText('Rp 31.251,25').first()).toBeVisible()
-  await page.getByRole('radio', { name: /Picked up by the customer/ }).click()
+  await page.locator('#delivery-method').selectOption('PICKUP')
   await shot('t-so')
   await page.getByRole('button', { name: 'Save draft' }).click()
   await page.waitForURL(/sales-orders\/\d+$/)
@@ -97,5 +104,29 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   expect(so.billing_address).toContain('Jl. Tagih 1')
   expect(so.delivery_address).toContain('Jl. Kirim 1')
   await shot('t-so-detail')
+  // sent to approval straight from the form
+  await page.goto(`/sales-orders/${so.id}/edit`)
+  await page.getByRole('button', { name: 'Save & send to approval' }).click()
+  await page.waitForURL(/sales-orders\/\d+$/)
+  await expect(page.getByRole('button', { name: 'Send to approval' })).toHaveCount(0)
+  expect((await get(`/sales-orders/${so.id}`)).status).toBe('WAITING')
+  // the Direktur, then the Item Request: admin verifies, Manager and Direktur approve, the warehouse
+  const step = async (name: string) => { await page.reload(); await expect(page.getByText(name).filter({ visible: true }).first()).toBeVisible() }
+  expect((await api.post(`/sales-orders/${so.id}/decide`, { action: 'APPROVE' })).ok()).toBeTruthy()
+  await step('waiting admin')
+  await shot('t-so-verify')
+  const ir = (await get(`/sales-orders/${so.id}`)).requests[0].id
+  const asked = (await get(`/item-requests/${ir}`)).lines as { id: number; item_id: number }[]
+  expect((await api.post(`/item-requests/${ir}/process`, { lines: Object.fromEntries(asked.map((l) => [l.id, { item_id: l.item_id }])) })).ok()).toBeTruthy()
+  await step('waiting Manager')
+  await page.goto(`/approvals?focus=${ir}`)
+  await expect(page.getByText(name).first()).toBeVisible()
+  await shot('t-so-ir-approval')
+  await page.goto(`/sales-orders/${so.id}`)
+  expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' })).ok()).toBeTruthy()
+  await step('waiting Director')
+  expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' })).ok()).toBeTruthy()
+  await step('ready for pickup')
+  await shot('t-so-warehouse')
   expect(errors).toEqual([])
 })

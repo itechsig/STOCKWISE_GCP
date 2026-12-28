@@ -56,17 +56,19 @@ export function SqLines({ sq, pick }: { sq: SqDetail; /** the user may hide colu
   const po = sq.po.status !== null
   const discounted = sq.lines.some((l) => l.discount_pct)
   const discount = discounted && !hidden.has('discount')
-  const span = 3 + (price ? 1 : 0) + (discount ? 1 : 0)
+  const noted = sq.lines.some((l) => !isText(l) && l.note)
+  const note = noted && !hidden.has('note')
+  const span = 3 + (note ? 1 : 0) + (price ? 1 : 0) + (discount ? 1 : 0)
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
   const no = new Map(sq.lines.filter((l) => !isText(l)).map((l, i) => [l.id, i + 1]))
   return (
     <div className="relative">
-      {pick && <ColumnPicker className="absolute right-1.5 top-1.5 z-[1] bg-card" hidden={hidden} onToggle={toggle} columns={[{ key: 'price', label: 'Price' }, ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : [])]} />}
+      {pick && <ColumnPicker className="absolute right-1.5 top-1.5 z-[1] bg-card" hidden={hidden} onToggle={toggle} columns={[...(noted ? [{ key: 'note', label: 'Note' }] : []), { key: 'price', label: 'Price' }, ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : [])]} />}
       <div className="overflow-x-auto">
         <table className={cn('w-full text-[13px]', pick && '[&_tr>:last-child]:pr-11')}>
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
-            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th><th className={cn(th, 'text-right')}>Qty</th>{price && <th className={cn(th, 'text-right')}>Price</th>}
+            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th>{note && <th className={cn(th, 'min-w-[9rem]')}>Note</th>}<th className={cn(th, 'text-right')}>Qty</th>{price && <th className={cn(th, 'text-right')}>Price</th>}
             {discount && <th className={cn(th, 'text-right')}>Disc.</th>}<th className={cn(th, 'text-right')}>Subtotal</th>
             {po && <><th className={cn(th, 'text-right')}>PO qty</th><th className={cn(th, 'text-right')}>PO price</th></>}
           </tr></thead>
@@ -82,7 +84,8 @@ export function SqLines({ sq, pick }: { sq: SqDetail; /** the user may hide colu
                   {head && <tr className="bg-muted/30"><td colSpan={span + 1 + (po ? 2 : 0)} className="px-4 py-1.5 text-xs font-semibold">{l.section}</td></tr>}
                   <tr className="align-top">
                     <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{no.get(l.id)}</td>
-                    <td className="px-4 py-3"><div className="font-medium leading-snug">{l.description}</div><div className="mt-0.5 text-xs text-muted-foreground">{l.line_type === 'TEXT' ? 'Text line · no stock' : l.line_type === 'FREE' ? 'Free name · matched by the warehouse' : `${l.item_code}${l.kind === 'LIQUID' ? ' · Liquid' : l.kind === 'JASA' ? ' · Jasa' : ''}`}{l.note ? ` · ${l.note}` : ''}</div><RowMarks row={l} /></td>
+                    <td className="px-4 py-3"><div className="font-medium leading-snug">{l.description}</div><div className="mt-0.5 text-xs text-muted-foreground">{l.line_type === 'TEXT' ? 'Text line · no stock' : l.line_type === 'FREE' ? 'Free name · matched by the warehouse' : `${l.item_code}${l.kind === 'LIQUID' ? ' · Liquid' : l.kind === 'JASA' ? ' · Jasa' : ''}`}</div><RowMarks row={l} /></td>
+                    {note && <td className="px-4 py-3 text-muted-foreground">{l.note}</td>}
                     <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}<span className="text-xs font-normal text-muted-foreground"> {l.unit}</span></td>
                     {price && <td className={num}>{rupiah(l.price)}</td>}
                     {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}

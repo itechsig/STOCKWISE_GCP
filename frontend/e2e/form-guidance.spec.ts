@@ -59,7 +59,7 @@ test('a form left halfway is a draft', async ({ page, request }) => {
   await page.locator('[data-name]').first().fill(a.code)
   await item.click()
   await page.getByLabel('Quantity 1').fill('4')
-  await page.getByRole('radio').filter({ hasText: /pick/i }).first().click()
+  await page.locator('#delivery-method').selectOption('PICKUP')
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/sales-orders') && r.request().method() === 'POST')
   await page.getByRole('link', { name: 'Sales Orders' }).first().click()
   expect((await saved).status()).toBe(201)

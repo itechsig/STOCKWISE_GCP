@@ -197,6 +197,11 @@ class SalesQuotationTest extends TestCase
         $done = $this->postJson("{$at}/decide", ['action' => 'REJECT', 'note' => 'harga di bawah modal'])->assertOk()->assertJsonPath('data.status', 'REJECTED')->json('data');
         $this->assertSame(['REJECTED', 'harga di bawah modal'], [$done['decision']['value'], $done['decision']['note']]);
         $this->postJson("{$at}/decide", ['action' => 'APPROVE'])->assertStatus(422); // decided once
+        // in the History of who decided it: once, with the last decision; not in anybody else's
+        $past = $this->getJson('/api/approvals/purchasing?scope=done')->assertOk()->assertJsonCount(1, 'data')->json('data.0');
+        $this->assertSame(['SQ', $q['number'], 'Rejected', 'harga di bawah modal'], [$past['type'], $past['number'], $past['decision'], $past['note']]);
+        $this->actingAsRole('direktur');
+        $this->getJson('/api/approvals/purchasing?scope=done')->assertOk()->assertExactJson(['data' => []]);
         $this->asSales();
         $this->postJson("{$at}/confirm")->assertStatus(422)->assertSeeText('ditolak');
     }
@@ -293,6 +298,11 @@ class SalesQuotationTest extends TestCase
         $this->actingAsRole('admin_gudang');
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->json('data');
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        foreach (['manager', 'direktur'] as $role) {
+            $this->actingAsRole($role);
+            $this->postJson("/api/item-requests/{$ir['id']}/approval", ['action' => 'APPROVE'])->assertOk();
+        }
+        $this->actingAsRole('admin_gudang');
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->assertOk()->json('data');
         $f = $req['fulfillments'][0];
         $penLine = collect($req['lines'])->firstWhere('item_id', $this->pen->id)['id'];
@@ -368,6 +378,11 @@ class SalesQuotationTest extends TestCase
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->json('data');
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])
             ->assertStatus(422)->assertSeeText('ditinjau');
+        // nor may a request verified before be approved meanwhile
+        DB::table('item_requests')->where('id', $ir['id'])->update(['status' => 'APPROVAL_MANAGER']);
+        $this->actingAsRole('manager');
+        $this->postJson("/api/item-requests/{$ir['id']}/approval", ['action' => 'APPROVE'])->assertStatus(422)->assertSeeText('ditinjau');
+        DB::table('item_requests')->where('id', $ir['id'])->update(['status' => 'MENUNGGU']);
         $this->assertEquals(50, DB::table('inventory')->where('item_id', $this->pen->id)->value('actual_qty'));
 
         // withdrawn: the order goes on as it was

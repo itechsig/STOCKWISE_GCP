@@ -104,6 +104,22 @@ class SalesOrderTest extends TestCase
         return [$so->id, "/api/sales-orders/{$so->id}", $sales];
     }
 
+    /** The verified Item Request of an order: the Manager, then the Direktur approve it; only then the warehouse prepares it. */
+    private function approveRequest(int $ir): void
+    {
+        $this->assertSame('APPROVAL_MANAGER', ItemRequest::find($ir)->status);
+        $this->assertSame(0, DB::table('npbg')->count());
+        foreach (['manager' => 'APPROVAL_DIREKTUR', 'direktur' => 'DISIAPKAN'] as $role => $next) {
+            $this->actingAsRole($role);
+            $line = DB::table('item_request_lines')->where('item_request_id', $ir)->first();
+            $this->postJson("/api/item-requests/{$ir}/approval", ['action' => 'APPROVE', 'quantities' => [$line->id => $line->qty + 1]])->assertStatus(422); // never more than was sold
+            $this->postJson("/api/item-requests/{$ir}/approval", ['action' => 'APPROVE'])->assertOk();
+            if ($next !== 'DISIAPKAN') {
+                $this->assertSame($next, ItemRequest::find($ir)->status);
+            }
+        }
+    }
+
     /** A Sales Order made by hand before quotations existed (the legacy path, still in the service). */
     private function legacy(User $user, array $payload): SalesOrder
     {
@@ -183,8 +199,6 @@ class SalesOrderTest extends TestCase
         $done = $this->postJson("{$url}/submit")->assertOk()->json('data');
         $this->assertEquals(['WAITING', 100000, 11000, 111000], [$done['status'], $done['subtotal'], $done['ppn_amount'], $done['total']]);
 
-        $this->actingAsRole('manager');
-        $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk();
         $this->actingAsRole('direktur');
         $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk()->assertJsonPath('data.status', 'CONFIRMED')->assertJsonCount(1, 'data.requests');
         // the warehouse sees no price, nor where it came from
@@ -224,7 +238,7 @@ class SalesOrderTest extends TestCase
         $this->assertEquals(['KUNJUNGAN', null, 300000, 600000], [$o['lines'][0]['unit'], $o['lines'][0]['base_unit'], $o['lines'][0]['price'], $o['subtotal']]);
     }
 
-    public function test_a_legacy_order_is_still_approved_by_the_manager_then_the_direktur(): void
+    public function test_the_direktur_alone_approves_an_order(): void
     {
         $sales = $this->actingAsRole('sales');
         $o = $this->legacy($sales, $this->payload());
@@ -236,13 +250,17 @@ class SalesOrderTest extends TestCase
         $this->putJson($url, $this->payload())->assertStatus(422);
         $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertForbidden();
         $this->actingAsRole('manager');
-        $this->assertSame('MANAGER', $this->getJson('/api/approvals/purchasing')->assertOk()->json('data.so.0.step'));
+        $this->assertSame([], $this->getJson('/api/approvals/purchasing')->json('data.so') ?? []);
+        $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertForbidden();
+        $this->actingAsRole('direktur');
+        $this->assertSame('DIREKTUR', $this->getJson('/api/approvals/purchasing')->assertOk()->json('data.so.0.step'));
         $this->postJson("{$url}/decide", ['action' => 'RETURN', 'note' => 'diskon terlalu besar'])->assertOk()->assertJsonPath('data.status', 'DRAFT');
+        $this->getJson('/api/approvals/purchasing?scope=done')->assertOk()->assertJsonPath('data.0.type', 'SO')->assertJsonPath('data.0.decision', 'Sent back');
         Sanctum::actingAs($sales);
         $this->assertSame('diskon terlalu besar', $this->getJson($url)->json('data.approval.return_note'));
-        $this->postJson("{$url}/submit")->assertOk();
-        $this->actingAsRole('manager');
-        $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk()->assertJsonPath('data.approval.stage', 'DIREKTUR');
+        $this->postJson("{$url}/submit")->assertOk()->assertJsonPath('data.approval.stage', 'DIREKTUR');
+        // one sent before the Manager's step was dropped waits for the Direktur too
+        DB::table('sales_orders')->where('id', $o['id'])->update(['approval_stage' => 'MANAGER']);
         $this->actingAsRole('direktur');
         $this->assertSame(1, $this->getJson('/api/approvals/count')->json('data.total'));
         $this->postJson("{$url}/decide", ['action' => 'APPROVE', 'note' => 'lanjut'])->assertOk()->assertJsonPath('data.status', 'CONFIRMED');
@@ -271,7 +289,7 @@ class SalesOrderTest extends TestCase
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->assertOk()->json('data');
         $this->assertSame('Penjualan', $req['npbg_tipe']);
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
-        // approved with the Sales Order: straight to the warehouse
+        $this->approveRequest($ir['id']);
         $this->assertSame('DISIAPKAN', ItemRequest::find($ir['id'])->status);
         $this->assertSame(['Penjualan'], DB::table('npbg')->distinct()->pluck('tipe_npbg')->all());
         $this->assertSame(['PT PELANGGAN'], DB::table('npbg')->distinct()->pluck('pelanggan')->all());
@@ -296,6 +314,8 @@ class SalesOrderTest extends TestCase
         $ir = $this->getJson($url)->json('data.requests.0.id');
         $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
         $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $this->approveRequest($ir);
+        $this->actingAsRole('super_admin');
         $at = function () use ($url) {
             $d = $this->getJson($url)->assertOk()->json('data');
             $this->assertCount(1, $d['purchasing']); // the books are in stock
@@ -364,6 +384,9 @@ class SalesOrderTest extends TestCase
         $this->actingAsRole('super_admin');
         $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
         $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $this->assertNull($read($since)['pickups'][0] ?? null); // not before the approvals
+        $this->approveRequest($ir);
+        $this->actingAsRole('super_admin');
         $stops = fn () => collect($read($since)['pickups'])->mapWithKeys(fn ($p) => [$p['warehouse_code'] => [$p['status'], $p['warehouse_address'], $p['taken_by'], collect($p['items'])->pluck('qty', 'item_code')->all()]])->all();
         $a = DB::table('warehouses')->where('id', $first)->first();
         $this->assertEquals([$a->code => ['PREPARED', $a->address, null, ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['PREPARED', 'Jl. Gudang B', null, ['PEN.001' => 3]]], $stops());
@@ -396,7 +419,7 @@ class SalesOrderTest extends TestCase
 
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->json('data');
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
-        // approved with the Sales Order: straight to the warehouse
+        $this->approveRequest($ir['id']);
         $this->assertSame('DISIAPKAN', ItemRequest::find($ir['id'])->status);
         $this->assertSame(['Jl. Kirim 1'], DB::table('npbg')->distinct()->pluck('alamat_kirim')->all());
 
@@ -404,8 +427,8 @@ class SalesOrderTest extends TestCase
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->assertOk()->json('data');
         $this->assertSame('Siapkan pengiriman ke pelanggan', $req['status_label']);
         $this->assertStringContainsString('pengiriman', collect($req['timeline'])->firstWhere('key', 'SERAH_TERIMA')['label']);
-        $this->assertSame(['DIKIRIM', 'VALIDASI', 'DIREKTUR', 'SERAH_TERIMA'], array_column($req['timeline'], 'key'));
-        $this->assertSame(['Disetujui lewat Sales Order', 'done'], [$req['timeline'][2]['label'], $req['timeline'][2]['state']]);
+        $this->assertSame(['DIKIRIM', 'VALIDASI', 'MANAGER', 'DIREKTUR', 'SERAH_TERIMA'], array_column($req['timeline'], 'key'));
+        $this->assertSame(['done', 'done', 'current'], array_column(array_slice($req['timeline'], 2), 'state'));
         $this->assertSame(0, DB::table('item_requests')->where('status', 'like', 'APPROVAL%')->count());
         $this->assertSame([false, true], [$req['can_proxy'], $req['can_handover']]); // nobody collects it for the requester
         $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -496,8 +519,6 @@ class SalesOrderTest extends TestCase
         $url = "/api/sales-orders/{$o['id']}";
         $this->getJson($url)->assertJsonPath('data.lines.1.free', true)->assertJsonPath('data.lines.1.item_id', null);
         $this->postJson("{$url}/submit")->assertOk();
-        $this->actingAsRole('manager');
-        $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk();
         $this->actingAsRole('direktur');
         $this->postJson("{$url}/decide", ['action' => 'APPROVE'])->assertOk();
         Sanctum::actingAs($sales);

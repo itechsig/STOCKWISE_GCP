@@ -28,9 +28,9 @@ use Illuminate\Validation\ValidationException;
  * Sales Order.
  *
  *   DRAFT      editable
- *   WAITING    sent to approval: Manager, then Direktur (ApprovesOrders)
+ *   WAITING    sent to approval: the Direktur only (ApprovesOrders)
  *   CONFIRMED  approved: the goods are asked from the warehouse with an Item Request (customer and "Penjualan" filled in
- *              for its Delivery Order); the stock leaves at the Delivery Order handover, in part or in full
+ *              for its Delivery Order), which admin gudang verifies and the Manager, then the Direktur approve; the stock leaves at the Delivery Order handover, in part or in full
  *   DONE       everything was shipped and received by the customer, or closed with a reason
  *   CANCELLED  before anything was handed over
  *
@@ -121,6 +121,12 @@ class SalesOrderService
     public static function approvalModule(): string
     {
         return 'so';
+    }
+
+    /** The Direktur alone approves an order; the Manager approves the goods, with its Item Request. */
+    public static function stageOf(Model $order): ?string
+    {
+        return $order->status === 'WAITING' ? 'DIREKTUR' : null;
     }
 
     /**
@@ -409,7 +415,7 @@ class SalesOrderService
     /**
      * The one Sales Order of a confirmed quotation: its lines, prices and terms copied from the approved version
      * (Sales types nothing here, so nothing differs from what the Direktur approved). Already approved, so it goes
-     * to the warehouse at once, without a second approval.
+     * to the warehouse at once (its Item Request has the usual approvals).
      */
     public function fromQuotation(SalesQuotation $q, User $user, ?string $deliveryDate = null): SalesOrder
     {

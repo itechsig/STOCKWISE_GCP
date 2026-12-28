@@ -105,7 +105,7 @@ export function PublicSoForm({ token, session, me, onSignOut, onExpired }: { tok
         <CheckCircle2 className="size-12 text-emerald-600" />
         <h1 className="text-xl font-semibold tracking-tight">Sales Order sent</h1>
         <p className="text-xl font-semibold">{sent}</p>
-        <p className="max-w-sm text-sm text-muted-foreground">It goes to the Manager, then the Director for approval. After that the warehouse matches the items and ships them. Follow it in STOCKWISE, Sales Orders.</p>
+        <p className="max-w-sm text-sm text-muted-foreground">It goes to the Director for approval. After that the goods are asked from the warehouse. Follow it in STOCKWISE, Sales Orders.</p>
         <div className="flex w-full max-w-xs flex-col gap-2">
           <Button size="lg" onClick={() => { setSent(null); setCustomer(null); setLines([emptyLine()]); setH({ customer_po: '', delivery_date: '', delivery_address: '', notes: '' }) }}>Send another Sales Order</Button>
           <Button variant="ghost" onClick={onSignOut}><LogOut className="size-4" /> Out</Button>

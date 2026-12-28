@@ -18,7 +18,7 @@ it('a Sales Order link: the customer, the items picked from the Product Master, 
   fireEvent.change(screen.getByPlaceholderText(/Search the Product Master/), { target: { value: 'pulpen biru' } })
   fireEvent.change(screen.getByLabelText('Quantity 1'), { target: { value: '5' } })
   // typed, not picked: not sent
-  fireEvent.click(screen.getByRole('radio', { name: /Parcel \/ courier/ }))
+  fireEvent.change(screen.getByLabelText('Delivery method'), { target: { value: 'COURIER' } })
   fireEvent.click(screen.getByRole('button', { name: /Send Sales Order/ }))
   expect(document.activeElement).toHaveAttribute('aria-invalid', 'true')
   fireEvent.focus(screen.getByPlaceholderText(/Search the Product Master/))

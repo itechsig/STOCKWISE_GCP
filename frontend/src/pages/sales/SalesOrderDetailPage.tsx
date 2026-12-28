@@ -52,7 +52,9 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   const no = new Map(so.lines.filter((l) => !isText(l)).map((l, i) => [l.id, i + 1]))
   const optional = [...(delivery ? [{ key: 'stock', label: 'In stock' }] : []), ...(progress ? [{ key: 'asked', label: 'Asked' }, { key: 'shipped', label: 'Shipped' }, { key: 'remaining', label: 'Remaining' }] : [])]
   const stockCols = optional.filter((c) => on(c.key)).length
-  const picks = [...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : [])]
+  const noted = so.lines.some((l) => !isText(l) && l.note)
+  const note = noted && on('note')
+  const picks = [...(noted ? [{ key: 'note', label: 'Note' }] : []), ...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : [])]
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
   const unit = (u: string | null) => <span className="text-xs text-muted-foreground"> {u}</span>
@@ -62,14 +64,14 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
       <div className="overflow-x-auto">
         <table className={cn('w-full text-[13px]', delivery && '[&_tr>:last-child]:pr-11')}>
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
-            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th><th className={cn(th, 'text-right')}>Qty</th>
+            <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th>{note && <th className={cn(th, 'min-w-[9rem]')}>Note</th>}<th className={cn(th, 'text-right')}>Qty</th>
             {delivery && on('stock') && <th className={cn(th, 'text-right')}>In stock</th>}
             {progress && <>{on('asked') && <th className={cn(th, 'text-right')}>Asked</th>}{on('shipped') && <th className={cn(th, 'text-right')}>Shipped</th>}{on('remaining') && <th className={cn(th, 'text-right')}>Remaining</th>}</>}
             {price && <th className={cn(th, 'text-right')}>Price</th>}{discount && <th className={cn(th, 'text-right')}>Disc.</th>}{sale && <th className={cn(th, 'text-right')}>Subtotal</th>}
           </tr></thead>
           <tbody className="divide-y">
             {so.lines.map((l, i) => {
-              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sale} span={sale ? 3 + stockCols + (price ? 1 : 0) + (discount ? 1 : 0) : 2 + stockCols} />
+              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sale} span={(note ? 1 : 0) + (sale ? 3 + stockCols + (price ? 1 : 0) + (discount ? 1 : 0) : 2 + stockCols)} />
               const noStock = !isCounted(l) ? 'Not selected' : l.free ? 'Not matched yet' : l.non_stock ? 'Text line · no stock' : l.kind === 'JASA' ? 'Service' : null
               const short = l.available != null && l.available < l.base_qty - l.issued
               return (
@@ -77,9 +79,10 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                   <td className="px-4 py-3 pr-0 tabular-nums text-muted-foreground">{no.get(l.id)}</td>
                   <td className="px-4 py-3">
                     <div className="font-medium leading-snug">{l.description}</div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">{l.free ? <span className="text-amber-700">to be matched by the warehouse</span> : l.item_code}{l.note ? ` · ${l.note}` : ''}</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">{l.free ? <span className="text-amber-700">to be matched by the warehouse</span> : l.item_code}</div>
                     <RowMarks row={l} />
                   </td>
+                  {note && <td className="px-4 py-3 text-muted-foreground">{l.note}</td>}
                   <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}{unit(l.unit)}{l.unit !== l.base_unit && !l.free && l.base_unit && <div className="text-[11px] font-normal text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>
                   {stockCols > 0 && (noStock ? <td colSpan={stockCols} className="px-4 py-3 text-right text-xs text-muted-foreground">{noStock}</td> : <>
                     {on('stock') && <td className={cn(num, short && 'text-red-700 dark:text-red-400')}>{l.available == null ? '' : <>{fmtQty(l.available)}{unit(l.base_unit)}</>}
@@ -168,7 +171,7 @@ export function SalesOrderDetailPage() {
     {so.status === 'DRAFT' && can('so.create') && <Button size="sm" variant="outline" onClick={() => navigate(`/sales-orders/${so.id}/edit`)}><Pencil className="size-4" /> Edit</Button>}
     {so.status === 'DRAFT' && can('so.create') && <Button size="sm" onClick={() => setAsk('submit')}><Send className="size-4" /> Send to approval</Button>}
     {so.can_request && can('so.process') && <Button size="sm" disabled={step.requestGoods.isPending} onClick={async () => {
-      if (await confirmDialog({ message: `Ask the warehouse for the goods of ${so.number}? An Item Request is made; after its verification (no second approval) the warehouse ships them to ${so.customer_name} with a Delivery Order (Penjualan).`, confirmLabel: 'Create Item Request' }))
+      if (await confirmDialog({ message: `Ask the warehouse for the goods of ${so.number}? An Item Request is made; admin verifies it, the Manager and the Director approve it, then the warehouse prepares the goods for ${so.customer_name}.`, confirmLabel: 'Create Item Request' }))
         step.requestGoods.mutate(undefined, { onSuccess: (r) => toast.success(`Item Request ${r.number} created.`), onError })
     }}>{step.requestGoods.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackagePlus className="size-4" />} {backorder ? 'Create backorder' : 'Request from warehouse'}</Button>}
     {so.status === 'CONFIRMED' && can('so.process') && <Button size="sm" variant={finished ? 'default' : 'outline'} onClick={() => (finished ? step.close.mutate(null, done('Sales Order done.')) : setAsk('close'))}><CheckCircle2 className="size-4" /> {finished ? 'Done' : 'Close'}</Button>}
@@ -255,7 +258,7 @@ export function SalesOrderDetailPage() {
       )}
       {sale && so.attachments_ready && <SoDocuments so={so} canEdit={can('so.create') && !['DONE', 'CANCELLED'].includes(so.status)} />}
       {receiving && <DeliveredModal so={so} shipment={receiving} onClose={() => setReceiving(null)} />}
-      {ask === 'submit' && <NoteModal title={`Send ${so.number} to approval?`} description="The Manager, then the Direktur approve it. The order is locked meanwhile." label="Note (optional)" confirmLabel="Send" pending={step.submit.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.submit.mutate(n, done('Sent to approval.'))} />}
+      {ask === 'submit' && <NoteModal title={`Send ${so.number} to approval?`} description="The Director approves it; then the goods are asked with an Item Request. The order is locked meanwhile." label="Note (optional)" confirmLabel="Send" pending={step.submit.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.submit.mutate(n, done('Sent to approval.'))} />}
       {ask === 'close' && <NoteModal title={`Close ${so.number}?`} description="Not everything was shipped and received by the customer: write why it is closed." label="Reason" required confirmLabel="Close" pending={step.close.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.close.mutate(n, done('Sales Order closed.'))} />}
       {ask === 'cancel' && <NoteModal title={`Cancel ${so.number}?`} label={so.status === 'DRAFT' ? 'Reason (optional)' : 'Reason'} required={so.status !== 'DRAFT'} confirmLabel="Cancel Sales Order" pending={step.cancel.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.cancel.mutate(n, done('Sales Order cancelled.'))} />}
     </DocPage>

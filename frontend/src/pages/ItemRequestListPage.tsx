@@ -291,19 +291,18 @@ export function ItemRequestListPage() {
           <div className="flex items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold text-primary">
             {r.urgency === 'URGENT' && <AlertTriangle className="size-3.5 text-red-600" aria-label="Urgent" />}{r.number}
           </div>
-          <div className="whitespace-nowrap text-xs text-muted-foreground">{r.origin ? r.origin.number : r.form_label}</div>
+          {r.origin ? <OriginBadge origin={r.origin} withNumber /> : <div className="whitespace-nowrap text-xs text-muted-foreground">{r.form_label}</div>}
         </div>
       ),
     },
-    { key: 'asal', header: 'Type', cell: (r) => <OriginBadge origin={r.origin} /> },
     { key: 'tgl', header: 'Date', cell: (r) => <span className="whitespace-nowrap tabular-nums">{fmtDate(r.created_at)}</span> },
     {
       key: 'pemohon',
-      header: 'Requester / Customer',
+      header: 'For',
       cell: (r) => (
         <div className="leading-tight">
           <div className="whitespace-nowrap font-medium">{isSale(r) ? r.origin?.customer ?? '-' : r.requester_name ?? '-'}</div>
-          <div className="text-xs text-muted-foreground">{isSale(r) ? `Sales: ${r.requester_name ?? '-'}` : r.divisi ?? '-'}</div>
+          <div className="text-xs text-muted-foreground">{isSale(r) ? `Sales: ${r.requester_name ?? '-'}` : r.divisi}</div>
         </div>
       ),
     },
@@ -342,12 +341,8 @@ export function ItemRequestListPage() {
       className: 'text-right',
       cell: (r) => {
         const toVerify = canProcess && ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'].includes(r.status)
-        return (
-          <Button size="sm" variant={toVerify ? 'default' : 'outline'} className="h-8"
-            onClick={(e) => { e.stopPropagation(); navigate(`/item-requests/${r.id}`) }}>
-            {toVerify ? 'Verify' : 'Detail'}
-          </Button>
-        )
+        // the row itself opens the request
+        return toVerify && <Button size="sm" className="h-8" onClick={(e) => { e.stopPropagation(); navigate(`/item-requests/${r.id}`) }}>Verify</Button>
       },
     },
   ]
@@ -372,34 +367,24 @@ export function ItemRequestListPage() {
                 className={cn('flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm transition-colors',
                   on ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
                 {f.label}
-                <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>{countOf(f)}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        {/* whose request it is: an employee's own, a Sales Order's, production's */}
-        <div className="flex flex-wrap gap-1.5 border-b px-3 py-2" role="group" aria-label="Request type">
-          {ORIGINS.map((o) => {
-            const on = origin === o.key
-            const n = o.key ? data?.meta.origin_counts?.[o.key] : undefined
-            return (
-              <button key={o.key || 'all'} type="button" aria-pressed={on} onClick={() => set(setOrigin)(o.key)}
-                className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm', on ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:text-foreground')}>
-                {o.label}{n != null && <span className="text-xs tabular-nums">{n}</span>}
+                {countOf(f) > 0 && <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>{countOf(f)}</span>}
               </button>
             )
           })}
         </div>
 
         {/* filters */}
-        <div className="grid grid-cols-2 gap-2 border-b bg-muted/30 p-3 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_auto_auto]">
+        <div className="grid grid-cols-2 gap-2 border-b bg-muted/30 p-3 lg:grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,1fr))_auto_auto]">
           <div className="relative col-span-2 lg:col-span-1">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input className="h-9 bg-card pl-9" placeholder="Search no., requester, item…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Search" />
           </div>
           <Input type="date" className="h-9 bg-card" value={dateFrom} onChange={(e) => set(setDateFrom)(e.target.value)} aria-label="From date" title="From date" />
           <Input type="date" className="h-9 bg-card" value={dateTo} onChange={(e) => set(setDateTo)(e.target.value)} aria-label="To date" title="To date" />
+          {/* whose request it is: an employee's own, a Sales Order's, production's */}
+          <Select className="h-9 bg-card" value={origin} onChange={(e) => set(setOrigin)(e.target.value as '' | OriginGroup)} aria-label="Request type">
+            {ORIGINS.map((o) => { const n = o.key ? data?.meta.origin_counts?.[o.key] : undefined; return <option key={o.key || 'all'} value={o.key}>{o.label}{n ? ` (${n})` : ''}</option> })}
+          </Select>
           <Select className="h-9 bg-card" value={requester} onChange={(e) => set(setRequester)(e.target.value)} aria-label="Requester">
             <option value="">All requesters</option>
             {(data?.meta.requesters ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
@@ -408,7 +393,7 @@ export function ItemRequestListPage() {
             <option value="">All forms</option>
             {(forms.data ?? []).map((f) => <option key={f.type} value={f.type}>{f.label}</option>)}
           </Select>
-          <Button variant="ghost" size="sm" className={cn('col-span-2 h-9 lg:col-span-1', !filtered && 'hidden lg:inline-flex')} onClick={reset} disabled={!filtered}><X className="size-4" /> Reset</Button>
+          <Button variant="ghost" size="sm" className={cn('col-span-2 h-9 lg:col-span-1', !filtered && 'hidden')} onClick={reset}><X className="size-4" /> Reset</Button>
           {/* the table only shows from md up (phones get a plain list) */}
           <div className="hidden md:block">
             <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={['number', 'aksi']} hint="Choose the columns shown in the table." />

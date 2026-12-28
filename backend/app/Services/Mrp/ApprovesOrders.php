@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * A Manufacturing / Disassembly / Sales Order is approved before anything starts: DRAFT → WAITING (Manager, then Direktur) →
+ * A Manufacturing / Disassembly / Sales Order (that one by the Direktur only: stageOf) is approved before anything starts: DRAFT → WAITING (Manager, then Direktur) →
  * CONFIRMED, or back to DRAFT with a note. A Direktur without the Manager right may approve at the Manager step
  * (it then skips the Manager), as for an Item Request and a Purchase Request.
  */
@@ -28,6 +28,12 @@ trait ApprovesOrders
 
     abstract private function logStep(Model $order, string $action, User $user, ?string $from, ?string $to, ?string $note): void;
 
+    /** Whose turn it is while it waits. An order the Manager has no say in always waits for the Direktur. */
+    public static function stageOf(Model $order): ?string
+    {
+        return $order->status === 'WAITING' ? $order->approval_stage : null;
+    }
+
     /** May this user decide it now? */
     public static function canDecide(User $user, Model $order): bool
     {
@@ -37,7 +43,7 @@ trait ApprovesOrders
         $module = static::approvalModule();
 
         return $user->hasPermission("{$module}.approve_director")
-            || ($order->approval_stage === 'MANAGER' && $user->hasPermission("{$module}.approve_manager"));
+            || (static::stageOf($order) === 'MANAGER' && $user->hasPermission("{$module}.approve_manager"));
     }
 
     /** What the pages show of the approval (null until the migration has run). */
@@ -51,24 +57,28 @@ trait ApprovesOrders
         $module = static::approvalModule();
 
         return [
-            'stage' => $order->status === 'WAITING' ? $order->approval_stage : null,
+            'stage' => static::stageOf($order),
             'can_decide' => static::canDecide($user, $order),
-            'skips_manager' => $order->status === 'WAITING' && $order->approval_stage === 'MANAGER' && ! $user->hasPermission("{$module}.approve_manager"),
+            'skips_manager' => static::stageOf($order) === 'MANAGER' && ! $user->hasPermission("{$module}.approve_manager"),
             'submitted' => $step('submitted'), 'manager' => $step('approved_manager'), 'director' => $step('approved_director'),
             'return_note' => $order->status === 'DRAFT' ? $order->return_note : null,
         ];
     }
 
-    /** DRAFT → WAITING for the Manager. $order is locked and checked by the caller. */
+    /** DRAFT → WAITING for the Manager (or at once for the Direktur). $order is locked and checked by the caller. */
     private function submitToApproval(Model $order, User $user, ?string $note): void
     {
         $order->update([
             'status' => 'WAITING', 'approval_stage' => 'MANAGER', 'submitted_at' => now(), 'submitted_by' => $user->id, 'return_note' => null,
             'approved_manager_at' => null, 'approved_manager_by' => null, 'approved_director_at' => null, 'approved_director_by' => null,
         ]);
+        $direct = static::stageOf($order) === 'DIREKTUR';
+        if ($direct) {
+            $order->update(['approval_stage' => 'DIREKTUR']);
+        }
         $this->logStep($order, 'SUBMITTED', $user, 'DRAFT', 'WAITING', $note);
         $module = static::approvalModule();
-        $this->tell(fn () => NotificationDispatcher::toPermission("{$module}.approve_manager", $module, 'info', "{$order->number} menunggu approval Manager",
+        $this->tell(fn () => NotificationDispatcher::toPermission($module.($direct ? '.approve_director' : '.approve_manager'), $module, 'info', "{$order->number} menunggu approval ".($direct ? 'Direktur' : 'Manager'),
             "{$user->name} mengajukan ".$this->approvalSubject($order).'.', $this->approvalLink($order), $user->id));
     }
 
@@ -97,7 +107,7 @@ trait ApprovesOrders
                 return $order->refresh();
             }
             // the Manager's step; a Direktur without the Manager right approves it straight away
-            if ($order->approval_stage === 'MANAGER' && $user->hasPermission("{$module}.approve_manager")) {
+            if (static::stageOf($order) === 'MANAGER' && $user->hasPermission("{$module}.approve_manager")) {
                 $order->update(['approval_stage' => 'DIREKTUR', 'approved_manager_at' => now(), 'approved_manager_by' => $user->id]);
                 $this->logStep($order, 'APPROVED_MANAGER', $user, 'WAITING', 'WAITING', $note);
                 $this->tell(fn () => NotificationDispatcher::toPermission("{$module}.approve_director", $module, 'info', "{$order->number} menunggu approval Direktur",

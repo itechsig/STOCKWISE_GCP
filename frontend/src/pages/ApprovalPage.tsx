@@ -9,7 +9,7 @@ import { useOpnames } from '@/features/opname/api'
 import { useFlowActions, useOpnameDetail } from '@/features/opname/workflow'
 import { apiErrorMessage } from '@/lib/api'
 import { useAuth } from '@/auth/AuthContext'
-import { isSale, useApprovals, usePurchasingApprovals, type ApprovalRow } from '@/features/itemRequests/api'
+import { isSale, useApprovalHistory, useApprovals, usePurchasingApprovals, type ApprovalRow } from '@/features/itemRequests/api'
 import { useDecidePpb, usePpb } from '@/features/ppb/api'
 import { usePo, usePoAction } from '@/features/purchasing/api'
 import { useDecideNpbg, useNpbg } from '@/features/npbg/api'
@@ -106,7 +106,9 @@ export function ApprovalPage() {
   const requests = useApprovals(tab)
   // Stock Adjustment: the Stock Opnames whose variances wait for the Manager / Direktur
   const adjustments = useOpnames({ source: 'internal', status: 'WAITING_APPROVAL' }, tab === 'todo' && hasPermission('opname.approve'))
-  const buying = usePurchasingApprovals(tab === 'todo' && ['ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve', 'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director', 'sq.approve', 'ri.correct_approve'].some((p) => hasPermission(p)))
+  const mayDecide = ['ppb.approve_manager', 'ppb.approve_director', 'po.approve_director', 'npbg.approve_manager', 'npbg.approve_director', 'adjustment.approve', 'mrp.approve_manager', 'mrp.approve_director', 'disassembly.approve_manager', 'disassembly.approve_director', 'so.approve_manager', 'so.approve_director', 'sq.approve', 'ri.correct_approve'].some((p) => hasPermission(p))
+  const buying = usePurchasingApprovals(tab === 'todo' && mayDecide)
+  const decided = useApprovalHistory(tab === 'done' && mayDecide)
 
   // a Direktur without the Manager right sees the Manager step too and may approve it straight away
   const bypassNpbg = hasPermission('npbg.approve_director') && !hasPermission('npbg.approve_manager')
@@ -124,6 +126,13 @@ export function ApprovalPage() {
         preview: lines.map((l) => `${l.deskripsi_barang} ${fmtQty(gudang ? l.remaining : l.approved_qty ?? l.qty)}${l.satuan ? ` ${l.satuan}` : ''}`).join(', '),
         request: r,
       })
+    }
+    if (tab === 'done') {
+      for (const d of decided.data ?? []) {
+        out.push({ key: `${d.type}-${d.id}`, kind: d.type === 'SADJ' ? 'ADJ' : d.type === 'MO' || d.type === 'DSA' ? 'MFG' : d.type, id: d.id, number: d.number ?? '-', title: d.title ?? '-', subtitle: d.subtitle,
+          stage: d.decision, date: d.at, urgent: false, amount: d.amount ?? undefined, preview: d.note ?? '' })
+      }
+      return out.sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))
     }
     for (const n of buying.data?.npbg ?? []) {
       out.push({ key: `NPBG-${n.id}`, kind: 'NPBG', id: n.id, number: n.no_npbg, title: n.peminta ?? n.pelanggan ?? 'Delivery Order', subtitle: [n.pelanggan, n.divisi].filter(Boolean).join(' · '),
@@ -162,14 +171,14 @@ export function ApprovalPage() {
       out.push({ key: `${m.type}-${m.id}`, kind: 'MFG', id: m.id, number: m.number, title: m.product ?? '-', subtitle: [`${fmtQty(m.qty)} ${m.unit ?? ''}`, m.bom ?? 'without BoM', m.responsible].filter(Boolean).join(' · '),
         stage: m.step === 'DIREKTUR' ? 'Director Approval' : skips ? 'Director Approval (skips Manager)' : 'Manager Approval', date: m.submitted_at, urgent: m.urgent, preview: m.items.join(', ') })
     }
-    for (const o of tab === 'todo' ? adjustments.data?.data ?? [] : []) {
+    for (const o of adjustments.data?.data ?? []) {
       out.push({ key: `ADJ-${o.id}`, kind: 'ADJ', id: o.id, number: o.number, title: o.warehouse ? `${o.warehouse.code}${o.warehouse.name ? ` — ${o.warehouse.name}` : ''}` : 'Stock Opname',
         subtitle: [o.reviewer ? `sent by ${o.reviewer}` : null, o.diff_count != null ? `${o.diff_count} items differ` : null].filter(Boolean).join(' · '),
         stage: 'Manager / Director Approval', date: o.scheduled_date, urgent: false, preview: `${o.items_count ?? 0} items counted` })
     }
     // urgent first, then the oldest
-    return out.sort((a, b) => Number(b.urgent) - Number(a.urgent) || (tab === 'done' ? -1 : 1) * String(a.date ?? '').localeCompare(String(b.date ?? '')))
-  }, [requests.data, buying.data, adjustments.data, tab, bypassNpbg, bypassPpb, hasPermission])
+    return out.sort((a, b) => Number(b.urgent) - Number(a.urgent) || String(a.date ?? '').localeCompare(String(b.date ?? '')))
+  }, [requests.data, buying.data, decided.data, adjustments.data, tab, bypassNpbg, bypassPpb, hasPermission])
 
   // a module picked whose last task is done shows all again
   const kind = pickedKind && tasks.some((t) => t.kind === pickedKind) ? pickedKind : ''
@@ -189,7 +198,7 @@ export function ApprovalPage() {
     if (!selected && firstShown && window.matchMedia('(min-width: 1024px)').matches) select(firstShown.key)
   }, [selected, firstShown?.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loading = (requests.isLoading && !requests.data) || (buying.isLoading && !buying.data && buying.fetchStatus !== 'idle')
+  const loading = (requests.isLoading && !requests.data) || (buying.isLoading && !buying.data && buying.fetchStatus !== 'idle') || (decided.isLoading && decided.fetchStatus !== 'idle')
 
   return (
     <div className="space-y-4">
@@ -261,7 +270,8 @@ export function ApprovalPage() {
                             className={cn('w-full px-4 py-2.5 text-left transition-colors hover:bg-muted/50', selected?.key === t.key && 'bg-primary/5 shadow-[inset_3px_0_0_hsl(var(--primary))]')}>
                             <span className="flex items-baseline justify-between gap-2">
                               <span className="truncate text-sm font-semibold">{t.title}</span>
-                              {tab === 'todo' && a.text && <span className={cn('shrink-0 text-xs', a.late ? 'font-semibold text-red-600' : 'text-muted-foreground')}>{a.text}</span>}
+                              {tab === 'done' ? <span className="shrink-0 text-xs text-muted-foreground">{fmtDate(t.date)}</span>
+                                : a.text && <span className={cn('shrink-0 text-xs', a.late ? 'font-semibold text-red-600' : 'text-muted-foreground')}>{a.text}</span>}
                             </span>
                             <span className="mt-0.5 flex items-baseline justify-between gap-2 text-[13px] text-muted-foreground">
                               <span className="truncate">{t.number}</span>
@@ -630,10 +640,11 @@ function AdjDetail({ task, onBack, onDone }: { task: Task; onBack: () => void; o
                 <span key="n" className="text-xs text-muted-foreground">{l.review_note ?? l.note ?? ''}</span>,
               ])} />
           )}
-          <LostSerials lines={snLines} value={gone} onChange={setGone} />
+          {/* already decided (opened from the History): only read */}
+          {o.status === 'WAITING_APPROVAL' && <><LostSerials lines={snLines} value={gone} onChange={setGone} />
           <DecisionBar approveLabel="Approve & Post to stock" rejectLabel="Send back to review" busy={busy} withNote
             onApprove={(note) => act.approve.mutate({ note, serials: snLines.length ? gone : undefined }, { onSuccess: onDone, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })}
-            onReject={(note) => act.reject.mutate({ note }, { onSuccess: onDone, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })} />
+            onReject={(note) => act.reject.mutate({ note }, { onSuccess: onDone, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })} /></>}
         </>
       )}
     </div>
@@ -664,7 +675,7 @@ function RiCorrectionApproval({ task, onBack, onDone }: { task: Task; onBack: ()
       {stockDown > 0 && ri?.free_stock != null && stockDown > ri.free_stock + 0.0001 && (
         <p className="border-t bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Only {fmtQty(ri.free_stock)} {ri.base_satuan} free now, the correction takes {fmtQty(stockDown)}: approving will be refused until the goods are back.</p>
       )}
-      <p className="border-t px-4 py-2 text-xs text-muted-foreground">Approving changes the receipt, the stock{ri?.no_po ? ', the PO’s received quantity' : ''} and the serial numbers at once.</p>
+      {c.can.decide && <p className="border-t px-4 py-2 text-xs text-muted-foreground">Approving changes the receipt, the stock{ri?.no_po ? ', the PO’s received quantity' : ''} and the serial numbers at once.</p>}
     </Card>
   )
 }

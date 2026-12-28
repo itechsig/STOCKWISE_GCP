@@ -5,7 +5,7 @@ import { rowField } from '@/lib/fieldError'
 import { type CSSProperties, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus, Save, X } from 'lucide-react'
+import { Loader2, Plus, Save, Send, X } from 'lucide-react'
 import { api, apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { matchesWords } from '@/lib/search'
@@ -175,6 +175,11 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
   const [lines, setLines] = useState<Line[]>(() => kept ? kept.lines.map((l) => ({ ...l, key: emptyLine().key })) : [...(so?.lines ?? []).map((l) => ({ ...flagsOf(l), row: l.line_type ?? 'ITEM', key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: l.qty ? typed(l.qty) : '', note: l.note ?? '', price: l.price ? typed(l.price) : '', discount: l.discount_pct ? typed(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), ...(so?.lines.length ? [] : [emptyLine()])])
   const [err, setErr] = useState<string | null>(null)
   const [hidden, toggleCol] = useHiddenColumns('stockwise:so-form-hidden-columns')
+  const withNote = !hidden.has('note')
+  // a unit still to be filled in cannot be hidden
+  const unitless = lines.some((l) => l.row === 'ITEM' && l.description.trim() !== '' && !l.unit.trim())
+  const withUnit = unitless || !hidden.has('unit')
+  const withPrice = !!si && !hidden.has('price')
   const withSubtotal = !!si && !hidden.has('subtotal')
   // how the goods reach the customer: always asked
   const [method, setMethod] = useState<DeliveryMethod | ''>(kept?.method ?? so?.delivery_method ?? from?.delivery_method ?? '')
@@ -210,12 +215,13 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
   const worth = (l: Line, p: SiPrice) => Math.round(num(l.qty) * p.price * (100 - p.discount_pct)) / 100
   const subtotal = known.reduce((sum, { l, p }) => sum + worth(l, p!), 0)
   /** what a line comes to; null without a price, or in another unit than its price */
+  const [sending, setSending] = useState(false)
+  const busy = save.isPending || sending
   const amount = (l: Line) => {
     const p = si && customer && l.description.trim() ? priceOf(prices, l) : undefined
     return p && num(l.qty) > 0 && (!p.unit || !l.unit.trim() || l.unit.trim().toUpperCase() === p.unit) ? worth(l, p) : null
   }
 
-  /** saves the draft; with `quote`, then starts the quotation for its items without a price */
   const problem = (): [string, FieldTarget] | null => {
     if (!customer) return ['Select the customer.', 'Customer']
     if (filled.length === 0) return ['Fill in at least one item.', root.current?.querySelector<HTMLElement>('[data-name]')]
@@ -248,21 +254,35 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       toast.success(`${d.number} saved as draft.`)
     } : undefined,
   })
-  const submit = (quote = false) => {
+  /** saves the draft; then sends it to approval, or starts the quotation for its items without a price */
+  const submit = (then?: 'approval' | 'quote') => {
     const shown = nextNumber
     setErr(null)
     const wrong = problem()
     if (wrong) return invalidTo(setErr, ...wrong)
+    if (then === 'approval' && unpriced > 0) return setErr(`${unpriced} item(s) without a price in Sales Information: make the quotation first, or save it as a draft.`)
     draft.clear()
     save.mutate(payload(), {
       onSuccess: async (d) => {
-        toast.success(so ? 'Sales Order saved.' : `${d.number} created.${shown && shown !== d.number ? ` ${shown} was just taken by another order.` : ''}`)
+        if (then !== 'approval') toast.success(so ? 'Sales Order saved.' : `${d.number} created.${shown && shown !== d.number ? ` ${shown} was just taken by another order.` : ''}`)
         // the documents picked go up with the new order; a failure is said, the order stays
         if (!so && pending.length) {
           try { await uploadSoFiles(d.id, pending) } catch (e) { toast.error(`Documents not uploaded: ${apiErrorMessage(e)}`) }
         }
+        if (then === 'approval') {
+          setSending(true)
+          try {
+            await api.post(`/api/sales-orders/${d.id}/submit`, { note: null })
+            toast.success(`${d.number} sent to approval.`)
+          } catch (e) {
+            toast.error(`${d.number} is saved as a draft, but was not sent to approval: ${apiErrorMessage(e)}`)
+          } finally {
+            setSending(false)
+          }
+          for (const k of ['sales-orders', 'item-requests', 'approvals']) void qc.invalidateQueries({ queryKey: [k] })
+        }
         navigate(`/sales-orders/${d.id}`, { replace: true })
-        const ask = quote ? quotationFor(d) : null
+        const ask = then === 'quote' ? quotationFor(d) : null
         if (ask?.lines.length) navigate('/sales-quotations/new', { state: ask })
       },
       onError: (e) => { draft.resume(); setErr(apiErrorMessage(e)) },
@@ -275,16 +295,10 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       <PageHeader title={so ? `Edit ${so.number}` : 'New Sales Order'} />
       {si && priceList.data?.ready === false && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">Sales Orders cannot be made here until the database migration has run.</p>}
       <DraftRestored draft={draft} onRestart={onRestart} />
-      <section className="grid min-w-0 gap-x-4 gap-y-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid min-w-0 gap-x-4 gap-y-4 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Customer *" wide><CustomerPicker value={customer} onChange={pickCustomer} /></Field>
           <Field label="SO no."><div className="flex h-9 items-center truncate rounded-md border bg-muted/40 px-3 text-sm">{so?.number ?? nextNumber ?? '…'}</div></Field>
-          <Field label="Customer PO no." htmlFor="so-po"><Input id="so-po" maxLength={60} value={h.customer_po} onChange={set('customer_po')} /></Field>
-          <Field label="PIC (requested by)" htmlFor="so-pic">
-            <Input id="so-pic" list="so-pics" maxLength={150} disabled={!customer || !billing} placeholder={customer ? 'Who asked for it at the customer' : 'Select the customer first'} value={h.contact_person} onChange={set('contact_person')} />
-            <datalist id="so-pics">{pics.map((p) => <option key={p} value={p} />)}</datalist></Field>
           <Field label="Order date *" htmlFor="so-date"><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></Field>
-          <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
-          <Field label="Payment terms" htmlFor="so-terms"><PaymentTermField id="so-terms" value={paymentTerms} onChange={setTypedPayment} /></Field>
         <Field wide label="Invoicing address" htmlFor="so-bill">
           {customer && billing
             ? <AddressField key={customer.id} id="so-bill" addresses={customerAddresses(master, 'invoicing')} value={h.billing_address} onChange={(a) => setH((x) => ({ ...x, billing_address: a }))} text={addressText('invoicing')} />
@@ -296,15 +310,21 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
             : <Input id="so-addr" disabled placeholder="Select the customer first" />}
         </Field>
         {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">This customer has no address in the master yet: type it here, or add it in Master Data › Customers.</p>}
-        <div className="sm:col-span-2 lg:col-span-4"><Field label="Delivery method *"><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field></div>
+        <Field wide label="Delivery method *" htmlFor="delivery-method"><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field>
+          <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
+          <Field label="Payment terms" htmlFor="so-terms"><PaymentTermField id="so-terms" value={paymentTerms} onChange={setTypedPayment} /></Field>
+          <Field wide label="PIC (requested by)" htmlFor="so-pic">
+            <Input id="so-pic" list="so-pics" maxLength={150} disabled={!customer || !billing} placeholder={customer ? 'Who asked for it at the customer' : 'Select the customer first'} value={h.contact_person} onChange={set('contact_person')} />
+            <datalist id="so-pics">{pics.map((p) => <option key={p} value={p} />)}</datalist></Field>
+          <Field wide label="Customer PO no." htmlFor="so-po"><Input id="so-po" maxLength={60} value={h.customer_po} onChange={set('customer_po')} /></Field>
       </section>
 
-      <div ref={root} style={{ '--cols': `1.5rem minmax(0,1fr) 6.5rem 7.5rem ${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
+      <div ref={root} style={{ '--cols': `1.5rem minmax(0,1fr) ${withNote ? 'minmax(6rem,0.45fr) ' : ''}6.5rem ${withUnit ? '7.5rem ' : ''}${withPrice ? '8.5rem ' : ''}${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
         <FormSection title="Items" hint={`${filled.length} items · prices come from Sales Information`} flush>
           <datalist id="so-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
           <div className="hidden lg:grid-cols-[var(--cols)] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
-            <span>#</span><span>Item *</span><span className="text-right">Quantity *</span><span>Unit</span>{withSubtotal && <span className="text-right">Subtotal</span>}
-            <ColumnPicker className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[...(si ? [{ key: 'subtotal', label: 'Subtotal' }] : []), { key: 'note', label: 'Line note' }]} />
+            <span>#</span><span>Item *</span>{withNote && <span>Note</span>}<span className="text-right">Quantity *</span>{withUnit && <span>Unit</span>}{withPrice && <span className="text-right">Price</span>}{withSubtotal && <span className="text-right">Subtotal</span>}
+            <ColumnPicker className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[{ key: 'note', label: 'Note' }, { key: 'unit', label: 'Unit', locked: unitless }, ...(si ? [{ key: 'price', label: 'Price' }, { key: 'subtotal', label: 'Subtotal' }] : [])]} />
           </div>
           <RowList rows={lines} onRows={setRows} label="Drag row">
             {lines.map((l, i) => {
@@ -322,22 +342,20 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
                   {si && customer && priceList.data && l.description.trim() && <PriceNote line={l} price={priceOf(prices, l)} />}
                   <RowMarks row={l} onSelect={(selected) => change(l.key, { selected })} onClear={(off) => change(l.key, off)} />
                 </div>
+                {withNote && <Cell label="Note" className="col-span-2 lg:col-span-1"><Input aria-label={`Notes ${numbers[i]}`} maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} /></Cell>}
                 <Cell label="Quantity"><Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${numbers[i]}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
-                <Cell label="Unit">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
-                  : <Input list="so-units" aria-label={`Unit ${numbers[i]}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>
+                {withUnit && <Cell label="Unit">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
+                  : <Input list="so-units" aria-label={`Unit ${numbers[i]}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>}
+                {withPrice && <PriceCell line={l} price={customer && l.description.trim() ? priceOf(prices, l) : undefined} />}
                 {withSubtotal && <div className="col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right"><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className={cn('font-medium', !isCounted(l) && 'font-normal text-muted-foreground')}>{amount(l) == null ? '—' : rupiah(amount(l))}</span></div>}
                 <div className="absolute right-2 top-2 lg:static">{menu}</div>
-                {/* a note already written stays in sight */}
-                {(l.note || !hidden.has('note')) && <div className="col-span-2 lg:col-end-[-2] lg:col-start-2">
-                  <Input className="h-8 text-xs sm:text-xs" aria-label={`Notes ${numbers[i]}`} placeholder="Line note (optional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />
-                </div>}
               </DragRow>
             )})}
           </RowList>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm">
             <div className="flex flex-wrap items-center gap-1"><Button type="button" variant="outline" size="sm" onClick={add}><Plus className="size-4" /> Add item</Button>{lineActions && <AddTextRow onAdd={addText} />}</div>
             {si && customer && unpriced > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-amber-700 dark:text-amber-400">{unpriced} item(s) without a price in Sales Information: a quotation is needed first.</span>
-              {hasPermission('sq.create') && <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={() => submit(true)}>Save draft &amp; create quotation</Button>}</div>}
+              {hasPermission('sq.create') && <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={() => submit('quote')}>Save draft &amp; create quotation</Button>}</div>}
           </div>
           <div className="grid gap-x-4 gap-y-3 border-t p-4 sm:grid-cols-2">
         {billing && <Field label="Terms & Condition" htmlFor="so-tc" wide><Textarea id="so-tc" rows={4} maxLength={5000} placeholder="Filled in from the customer's default; can be changed here" value={terms} onChange={(e) => setTypedTerms(e.target.value)} /></Field>}
@@ -358,19 +376,31 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       <ActionBar error={err} summary={known.length === 0 ? <span className="text-muted-foreground">{filled.length} items</span>
         : sameUnits ? <><span className="text-muted-foreground">Total before PPN </span><span className="font-semibold tabular-nums">{rupiah(subtotal)}</span></>
           : <span className="text-muted-foreground">Totals are calculated when saved</span>}>
-        <Button type="button" disabled={save.isPending} onClick={() => submit()}>{save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save draft</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => submit()}><Save className="size-4" /> Save draft</Button>
+        <Button type="button" disabled={busy} onClick={() => submit('approval')}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Save &amp; send to approval</Button>
       </ActionBar>
     </div>
   )
 }
 
 /** The price a line takes from Sales Information, or that there is none. */
+const otherUnit = (line: Line, price: SiPrice) => !!price.unit && !!line.unit.trim() && line.unit.trim().toUpperCase() !== price.unit
+
+/** The price of Sales Information (never typed), per its own unit when the line has another one. */
+function PriceCell({ line, price }: { line: Line; price?: SiPrice }) {
+  return (
+    <div className="col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right"><span className="text-xs text-muted-foreground lg:hidden">Price</span>
+      <span>{price ? rupiah(price.price) : '—'}{price && (otherUnit(line, price) || !!price.discount_pct) && <span className="block text-[11px] text-muted-foreground">{[otherUnit(line, price) && `/ ${price.unit}`, price.discount_pct && `disc. ${fmtQty(price.discount_pct)}%`].filter(Boolean).join(' · ')}</span>}</span></div>
+  )
+}
+
+/** Where the price comes from. */
 function PriceNote({ line, price }: { line: Line; price?: SiPrice }) {
   if (!price) return <div className="mt-0.5 text-[11px] text-amber-700">No price in Sales Information yet</div>
-  const other = price.unit && line.unit.trim() && line.unit.trim().toUpperCase() !== price.unit
+  const other = otherUnit(line, price)
   return (
     <div className="mt-0.5 text-[11px] text-sky-700 dark:text-sky-300">
-      {rupiah(price.price)}{price.unit ? ` / ${price.unit}` : ''}{price.discount_pct ? ` · disc. ${fmtQty(price.discount_pct)}%` : ''} · {price.source}{price.date ? ` · ${fmtDate(price.date)}` : ''}{price.every_customer ? ' · every customer' : ''}
+      {price.source}{price.date ? ` · ${fmtDate(price.date)}` : ''}{price.every_customer ? ' · every customer' : ''}
       {other && <span className="text-amber-700"> · {line.item_id ? `converted to ${line.unit.trim().toUpperCase()} when saved` : `only in ${price.unit}`}</span>}
     </div>
   )
