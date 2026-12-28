@@ -6,11 +6,16 @@ import { Select } from '@/components/ui/select'
 
 export interface CustomerAddress { label: string; address: string }
 
-/** Every active address of a customer: the invoicing one first, then its delivery addresses. */
-export function customerAddresses(c: Customer | null | undefined): CustomerAddress[] {
+/**
+ * Every active address of a customer, named by what it is for: "Invoicing" and "Delivery (its name)". Those of the field
+ * itself come first, so an address that serves both is shown there under the field's own name.
+ */
+export function customerAddresses(c: Customer | null | undefined, first: 'invoicing' | 'delivery'): CustomerAddress[] {
   if (!c) return []
   const main = defaultInvoicing(c)
-  return [...(main ? [{ label: 'Invoicing', address: main }] : []), ...(c.locations ?? []).flatMap((l) => (l.address && l.is_active !== false ? [{ label: l.name, address: l.address }] : []))]
+  const invoicing = main ? [{ label: 'Invoicing', address: main }] : []
+  const delivery = (c.locations ?? []).flatMap((l) => (l.address && l.is_active !== false ? [{ label: l.name ? `Delivery (${l.name})` : 'Delivery', address: l.address }] : []))
+  return first === 'delivery' ? [...delivery, ...invoicing] : [...invoicing, ...delivery]
 }
 
 /** Where it is billed: its invoicing address, unless switched off. */

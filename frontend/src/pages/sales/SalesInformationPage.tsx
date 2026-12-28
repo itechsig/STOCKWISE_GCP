@@ -12,6 +12,7 @@ import { fmtDate, fmtDateTime } from '@/features/mrp/api'
 import { Tabs } from '@/components/mrp/MrpParts'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
+import { PaymentTermField } from '@/components/sales/PaymentTermField'
 import { useInfiniteRows } from '@/components/InfiniteRows'
 import { FilterBar } from '@/components/FilterBar'
 import { useRemembered } from '@/lib/listMemory'
@@ -88,7 +89,7 @@ function SiForm({ row, onClose }: { row: SiRow | null; onClose: () => void }) {
           <label className="space-y-1"><span className="text-xs text-muted-foreground">Price *</span><Input type="number" min="0" step="0.01" inputMode="decimal" value={f.price ?? ''} onChange={(e) => set('price', e.target.value === '' ? null : Number(e.target.value))} /></label>
           <label className="space-y-1"><span className="text-xs text-muted-foreground">Per unit</span><Input value={f.unit ?? ''} maxLength={20} onChange={text('unit')} placeholder="PCS" /></label>
         </>}
-        <label className="space-y-1"><span className="text-xs text-muted-foreground">Payment terms</span><Input value={f.payment_terms ?? ''} maxLength={100} onChange={text('payment_terms')} /></label>
+        <label className="space-y-1"><span className="text-xs text-muted-foreground">Payment terms</span><PaymentTermField value={f.payment_terms ?? ''} onChange={(v) => set('payment_terms', v || null)} /></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Delivery terms</span><Input value={f.delivery_terms ?? ''} maxLength={255} onChange={text('delivery_terms')} /></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Valid from</span><Input type="date" value={f.valid_from ?? ''} onChange={text('valid_from')} /></label>
         <label className="space-y-1"><span className="text-xs text-muted-foreground">Valid until</span><Input type="date" value={f.valid_until ?? ''} onChange={text('valid_until')} /></label>
@@ -129,7 +130,7 @@ export function SalesInformationPage() {
         <div className="w-full sm:w-52"><Select aria-label="Kind" value={kind} onChange={(e) => { setKind(e.target.value); setPage(1) }}>
           <option value="">All kinds</option>{(Object.keys(SI_KIND) as SiKind[]).map((k) => <option key={k} value={k}>{SI_KIND[k]}</option>)}</Select></div>
       </FilterBar>
-      <DataTable columns={columns} rows={rows} footer={footer} rowKey={(r) => r.id} isLoading={isLoading} scrollMemoryKey="si" onRowClick={canEdit ? (r) => setEditing(r) : undefined}
+      <DataTable columns={columns} rows={rows} footer={footer} rowKey={(r) => r.id} isLoading={isLoading} scrollMemoryKey="si" pickColumns="si-list" onRowClick={canEdit ? (r) => setEditing(r) : undefined}
         emptyText="No Sales Information yet." />
       {editing && <SiForm row={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>

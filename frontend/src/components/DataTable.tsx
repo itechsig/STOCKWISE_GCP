@@ -3,6 +3,8 @@ import { cn } from '@/lib/utils'
 import { Pager } from '@/components/InfiniteRows'
 import { NoteCell, useRowNotes } from '@/components/RowNotes'
 import { useScrollMemory } from '@/lib/listMemory'
+import { ColumnPicker } from '@/components/ColumnPicker'
+import { useHiddenColumns } from '@/components/ColumnVisibility'
 
 export interface Column<T> {
   key: string
@@ -31,6 +33,8 @@ interface DataTableProps<T> {
   notes?: { entity: string; key?: (row: T) => string | number }
   /** Remember this table's scroll position under this key; restored when the user comes back with Back. */
   scrollMemoryKey?: string
+  /** Lets the user tick which columns to show (button at the right end of the header); kept on this computer under this name. The first column and the row's buttons always stay. */
+  pickColumns?: string
 }
 
 export function DataTable<T>({
@@ -44,14 +48,18 @@ export function DataTable<T>({
   footer,
   notes,
   scrollMemoryKey,
+  pickColumns,
 }: DataTableProps<T>) {
   const scrollRef = useScrollMemory(scrollMemoryKey, rows.length > 0)
   // rows already on screen (e.g. restored after Back) stay visible while fresh data loads
   const loading = isLoading && rows.length === 0
   const noteKey = notes?.key ?? rowKey
   const { data: noteMap } = useRowNotes(notes?.entity, notes ? rows.map(noteKey) : [])
-  const cols: Column<T>[] = !notes ? columns : [
-    ...columns,
+  const [hidden, toggle] = useHiddenColumns(pickColumns ? `stockwise:${pickColumns}-hidden-columns` : '')
+  const optional = pickColumns ? columns.slice(1).filter((c) => c.header && !['edit', 'actions'].includes(c.key)) : []
+  const shown = optional.length ? columns.filter((c) => !optional.includes(c) || !hidden.has(c.key)) : columns
+  const cols: Column<T>[] = !notes ? shown : [
+    ...shown,
     {
       key: '__note',
       header: 'Notes',
@@ -65,9 +73,10 @@ export function DataTable<T>({
       <table className="w-full text-[13px]">
         <thead className={cn('sticky top-0 z-10 border-b text-left', 'bg-slate-100')}>
           <tr>
-            {cols.map((c) => (
-              <th key={c.key} className={cn('whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-600', c.className)}>
+            {cols.map((c, i) => (
+              <th key={c.key} className={cn('whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-600', c.className, optional.length > 0 && i === cols.length - 1 && 'relative pr-10')}>
                 {c.header}
+                {optional.length > 0 && i === cols.length - 1 && <ColumnPicker className="absolute right-1.5 top-1/2 -translate-y-1/2" columns={optional.map((o) => ({ key: o.key, label: o.header }))} hidden={hidden} onToggle={toggle} />}
               </th>
             ))}
           </tr>
@@ -96,8 +105,8 @@ export function DataTable<T>({
                 className={cn('border-t transition-colors hover:bg-primary/[0.04]', onRowClick && 'cursor-pointer')}
                 onClick={() => onRowClick?.(row)}
               >
-                {cols.map((c) => (
-                  <td key={c.key} className={cn('px-3 py-2', c.className)}>
+                {cols.map((c, i) => (
+                  <td key={c.key} className={cn('px-3 py-2', c.className, optional.length > 0 && i === cols.length - 1 && 'pr-10')}>
                     {c.cell(row)}
                   </td>
                 ))}

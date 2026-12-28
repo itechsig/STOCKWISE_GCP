@@ -31,7 +31,7 @@ export const SO_ACTIVITY: Record<string, string> = {
 /** an address by column; null on a customer saved before the columns, which has the whole `address` only */
 export interface AddressColumns { country?: string | null; province?: string | null; city?: string | null; street?: string | null; postal_code?: string | null }
 export interface CustomerLocation extends AddressColumns { id?: number; name: string; /** the whole address as one text, written by the server from the columns */ address?: string | null; contact_person: string | null; phone: string | null; email?: string | null; /** false: no longer offered in SQ and SO */ is_active?: boolean }
-export interface Customer extends AddressColumns { id: number; name: string; code: string | null; is_active: boolean; contact_person?: string | null; address?: string | null; phone?: string | null; email?: string | null; tax_no?: string | null; locations?: CustomerLocation[]; /** its invoicing address is offered in SQ and SO */ address_active?: boolean; /** the default of a new SQ / SO; not sent to who sees no prices */ terms_conditions?: string | null }
+export interface Customer extends AddressColumns { id: number; name: string; code: string | null; is_active: boolean; contact_person?: string | null; address?: string | null; phone?: string | null; email?: string | null; tax_no?: string | null; locations?: CustomerLocation[]; /** its invoicing address is offered in SQ and SO */ address_active?: boolean; /** the default of a new SQ / SO; not sent to who sees no prices */ terms_conditions?: string | null; /** its usual one, from Master Payment Terms */ payment_term_id?: number | null }
 
 export interface So {
   id: number

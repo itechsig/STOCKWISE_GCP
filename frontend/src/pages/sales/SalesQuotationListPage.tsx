@@ -56,7 +56,7 @@ export function SalesQuotationListPage() {
         </Select></div>
         {filtered && <Button variant="ghost" size="sm" className="h-10" onClick={() => { setSearch(''); setStatus(''); setPage(1) }}><X className="size-4" /> Reset</Button>}
       </FilterBar>
-      <DataTable columns={columns} rows={rows} footer={footer} rowKey={(q) => q.id} isLoading={isLoading} scrollMemoryKey="sqs" onRowClick={(q) => navigate(`/sales-quotations/${q.id}`)}
+      <DataTable columns={columns} rows={rows} footer={footer} rowKey={(q) => q.id} isLoading={isLoading} scrollMemoryKey="sqs" pickColumns="sq-list" onRowClick={(q) => navigate(`/sales-quotations/${q.id}`)}
         emptyText={filtered ? 'No quotations for this filter.' : 'No quotations yet.'} />
     </div>
   )

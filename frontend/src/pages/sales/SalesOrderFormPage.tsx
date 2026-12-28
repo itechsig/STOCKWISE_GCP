@@ -2,7 +2,7 @@ import type { FieldTarget } from '@/lib/fieldError'
 import { DraftRestored } from '@/components/FormDraftNote'
 import { useFormDraft, useKeepDraft } from '@/lib/formDraft'
 import { rowField } from '@/lib/fieldError'
-import { useRef, useState } from 'react'
+import { type CSSProperties, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Plus, Save, X } from 'lucide-react'
@@ -27,6 +27,10 @@ import { Button } from '@/components/ui/button'
 import { ActionBar, Cell, Field, FormSection } from '@/components/sales/FormParts'
 import { AddTextRow, RowMarks, RowMenu, TextRow } from '@/components/sales/RowActions'
 import { DragRow, RowList } from '@/components/sales/RowDrag'
+import { ColumnPicker } from '@/components/ColumnPicker'
+import { PaymentTermField } from '@/components/sales/PaymentTermField'
+import { termOf, usePaymentTerms } from '@/features/salesOrders/paymentTerms'
+import { useHiddenColumns } from '@/components/ColumnVisibility'
 import { isHead, NO_FLAGS, flagsOf, groupItems, isCounted, rowNumbers, type RowType, type SalesRow } from '@/lib/salesRows'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -132,7 +136,7 @@ const plain = (v: string | null) => (v ?? '').trim().replace(/\s+/g, ' ').toLowe
 const priceOf = (prices: SiPrice[], l: Line) => prices.find((p) => (l.item_id ? p.item_id === l.item_id : !p.item_id && plain(p.description) === plain(l.description)))
 
 /** what of the form is kept when it is left */
-interface SoDraft { customer: Customer | null; h: Record<string, string>; terms: string | null; lines: Line[]; method: DeliveryMethod | ''; methodNote: string }
+interface SoDraft { customer: Customer | null; h: Record<string, string>; terms: string | null; payment?: string | null; lines: Line[]; method: DeliveryMethod | ''; methodNote: string }
 
 function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | null; onRestart: () => void }) {
   const navigate = useNavigate()
@@ -146,9 +150,13 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
   const nextNumber = useNextNumber('sales-orders', !so)
   const priceList = useSiPrices(si ? customer?.id ?? null : null)
   const prices = priceList.data?.prices ?? []
-  const [h, setH] = useState(() => ({ customer_po: so?.customer_po ?? from?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? from?.delivery_address ?? '', billing_address: so?.billing_address ?? from?.billing_address ?? (so ? '' : from?.customer.address ?? ''), contact_person: so?.contact_person ?? from?.contact_person ?? (so ? '' : from?.customer.contact_person ?? ''), payment_terms: so?.payment_terms ?? from?.payment_terms ?? '', notes: so?.notes ?? '', ...kept?.h }))
+  const [h, setH] = useState(() => ({ customer_po: so?.customer_po ?? from?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? from?.delivery_address ?? '', billing_address: so?.billing_address ?? from?.billing_address ?? (so ? '' : from?.customer.address ?? ''), contact_person: so?.contact_person ?? from?.contact_person ?? (so ? '' : from?.customer.contact_person ?? ''), notes: so?.notes ?? '', ...kept?.h }))
   const master = useMasterCustomer(customer)
-  const addresses = customerAddresses(master)
+  const payment = usePaymentTerms()
+  // the customer's usual payment term, until the user picks another (null = not picked)
+  const [typedPayment, setTypedPayment] = useState<string | null>(kept?.payment !== undefined ? kept.payment : kept?.h.payment_terms || so?.payment_terms || from?.payment_terms || (so ? '' : null))
+  const paymentTerms = typedPayment ?? termOf(payment.all, master)
+  const addresses = customerAddresses(master, 'delivery')
   // the customer's default Terms & Condition, until the user types: null = not typed
   const [typedTerms, setTypedTerms] = useState<string | null>(kept ? kept.terms : so ? so.terms_conditions ?? '' : null)
   const terms = typedTerms ?? from?.terms_conditions ?? master?.terms_conditions ?? ''
@@ -159,12 +167,15 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
     const before = addresses.map((a) => a.address)
     // terms that are still the old customer's default do not go along to another one
     if (typedTerms !== null && typedTerms.trim() === (master?.terms_conditions ?? '').trim()) setTypedTerms(null)
+    if (typedPayment !== null && typedPayment === termOf(payment.all, master)) setTypedPayment(null)
     setCustomer(c)
     setH((x) => ({ ...x, billing_address: defaultInvoicing(c), contact_person: c?.contact_person ?? '', delivery_address: !x.delivery_address || before.includes(x.delivery_address) ? defaultDelivery(c) : x.delivery_address }))
   }
   // a price already on an older order is kept as it is
   const [lines, setLines] = useState<Line[]>(() => kept ? kept.lines.map((l) => ({ ...l, key: emptyLine().key })) : [...(so?.lines ?? []).map((l) => ({ ...flagsOf(l), row: l.line_type ?? 'ITEM', key: `l${l.id}`, item_id: l.item_id, code: l.item_code, description: l.description ?? '', unit: l.unit ?? '', baseUnit: l.base_unit, qty: l.qty ? typed(l.qty) : '', note: l.note ?? '', price: l.price ? typed(l.price) : '', discount: l.discount_pct ? typed(l.discount_pct) : '' })), ...(from?.lines ?? []).map((l) => ({ ...emptyLine(), item_id: l.item_id, code: l.code, description: l.description, unit: l.unit ?? '', baseUnit: l.baseUnit, qty: l.qty, note: l.note ?? '' })), ...(so?.lines.length ? [] : [emptyLine()])])
   const [err, setErr] = useState<string | null>(null)
+  const [hidden, toggleCol] = useHiddenColumns('stockwise:so-form-hidden-columns')
+  const withSubtotal = !!si && !hidden.has('subtotal')
   // how the goods reach the customer: always asked
   const [method, setMethod] = useState<DeliveryMethod | ''>(kept?.method ?? so?.delivery_method ?? from?.delivery_method ?? '')
   const [methodNote, setMethodNote] = useState(kept?.methodNote ?? so?.delivery_note ?? from?.delivery_note ?? '')
@@ -222,12 +233,12 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       id: so?.id,
       data: {
         customer_id: customer!.id, customer_po: h.customer_po.trim() || null, order_date: h.order_date, delivery_date: h.delivery_date || null, delivery_address: h.delivery_address.trim() || null, billing_address: h.billing_address.trim() || null, contact_person: h.contact_person.trim() || null, terms_conditions: terms.trim() || null,
-        payment_terms: h.payment_terms.trim() || null, ppn_rate: so?.ppn_rate ?? 11, notes: h.notes.trim() || null,
+        payment_terms: paymentTerms.trim() || null, ppn_rate: so?.ppn_rate ?? 11, notes: h.notes.trim() || null,
         delivery_method: method as DeliveryMethod, delivery_note: method === 'DELIVERY' ? null : methodNote.trim() || null,
         lines: lines.filter((l) => l.row !== 'ITEM' || filled.includes(l)).map((l) => ({ ...flagsOf(l), line_type: l.row, item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null })),
       },
   })
-  useKeepDraft<SoDraft>(draft, { customer, h, terms: typedTerms, lines, method, methodNote }, {
+  useKeepDraft<SoDraft>(draft, { customer, h, terms: typedTerms, payment: typedPayment, lines, method, methodNote }, {
     title: [customer?.name, filled.length && `${filled.length} items`].filter(Boolean).join(' · '),
     worth: !!customer || filled.length > 0,
     // complete enough: a real draft in the list, like Odoo; else it stays here to be finished
@@ -273,10 +284,10 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
             <datalist id="so-pics">{pics.map((p) => <option key={p} value={p} />)}</datalist></Field>
           <Field label="Order date *" htmlFor="so-date"><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></Field>
           <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
-          <Field label="Payment terms" htmlFor="so-terms"><Input id="so-terms" maxLength={100} placeholder="e.g. Net 30" value={h.payment_terms} onChange={set('payment_terms')} /></Field>
+          <Field label="Payment terms" htmlFor="so-terms"><PaymentTermField id="so-terms" value={paymentTerms} onChange={setTypedPayment} /></Field>
         <Field wide label="Invoicing address" htmlFor="so-bill">
           {customer && billing
-            ? <AddressField key={customer.id} id="so-bill" addresses={addresses} value={h.billing_address} onChange={(a) => setH((x) => ({ ...x, billing_address: a }))} text={addressText('invoicing')} />
+            ? <AddressField key={customer.id} id="so-bill" addresses={customerAddresses(master, 'invoicing')} value={h.billing_address} onChange={(a) => setH((x) => ({ ...x, billing_address: a }))} text={addressText('invoicing')} />
             : <Input id="so-bill" disabled placeholder={customer ? 'Available after the database migration' : 'Select the customer first'} />}
         </Field>
         <Field wide label={`Delivery address${si && method !== 'PICKUP' ? ' *' : ''}`} htmlFor="so-addr">
@@ -288,36 +299,38 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
         <div className="sm:col-span-2 lg:col-span-4"><Field label="Delivery method *"><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field></div>
       </section>
 
-      <div ref={root}>
+      <div ref={root} style={{ '--cols': `1.5rem minmax(0,1fr) 6.5rem 7.5rem ${withSubtotal ? '8.5rem ' : ''}2.25rem` } as CSSProperties}>
         <FormSection title="Items" hint={`${filled.length} items · prices come from Sales Information`} flush>
           <datalist id="so-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
-          <div className="hidden lg:grid-cols-[1.5rem_minmax(0,1fr)_6.5rem_7.5rem_8.5rem_2.25rem] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
-            <span>#</span><span>Item *</span><span className="text-right">Quantity *</span><span>Unit</span><span className="text-right">{si ? 'Subtotal' : ''}</span><span />
+          <div className="hidden lg:grid-cols-[var(--cols)] gap-2 border-b py-2 pl-6 pr-4 text-xs font-medium text-muted-foreground lg:grid">
+            <span>#</span><span>Item *</span><span className="text-right">Quantity *</span><span>Unit</span>{withSubtotal && <span className="text-right">Subtotal</span>}
+            <ColumnPicker className="-my-1.5 justify-self-end" hidden={hidden} onToggle={toggleCol} columns={[...(si ? [{ key: 'subtotal', label: 'Subtotal' }] : []), { key: 'note', label: 'Line note' }]} />
           </div>
           <RowList rows={lines} onRows={setRows} label="Drag row">
             {lines.map((l, i) => {
               const menu = <RowMenu rows={lines} row={l} no={numbers[i]} name={l.description.trim()} onRows={setRows} blank={emptyLine} ready={lineActions} />
               return l.row !== 'ITEM' ? (
               <TextRow key={l.key} row={l} value={l.description} onChange={(description) => change(l.key, { description })} menu={menu}
-                total={isHead(l.row) && si ? groupItems(lines, l.key).filter(isCounted).reduce((sum, x) => sum + (amount(x) ?? 0), 0) : null} />
+                total={isHead(l.row) && withSubtotal ? groupItems(lines, l.key).filter(isCounted).reduce((sum, x) => sum + (amount(x) ?? 0), 0) : null} />
             ) : (
-              <DragRow key={l.key} row={l} className="grid grid-cols-2 gap-2 py-3 pl-6 pr-4 lg:grid-cols-[1.5rem_minmax(0,1fr)_6.5rem_7.5rem_8.5rem_2.25rem] lg:items-start">
+              <DragRow key={l.key} row={l} className="grid grid-cols-2 gap-2 py-3 pl-6 pr-4 lg:grid-cols-[var(--cols)] lg:items-start">
                 <span className="hidden pt-2 text-sm tabular-nums text-muted-foreground lg:block">{numbers[i]}</span>
                 <div className="col-span-2 min-w-0 pr-10 lg:col-span-1 lg:pr-0">
                   <NameInput line={l} prices={prices} onType={(v) => change(l.key, { description: v, ...(l.item_id ? { item_id: null, code: null, baseUnit: null } : {}) })}
                     onPick={(it) => change(l.key, { item_id: it.id, code: it.code, description: it.description, unit: prices.find((p) => p.item_id === it.id)?.unit ?? it.unit ?? l.unit, baseUnit: it.unit })}
                     onPrice={(p) => change(l.key, { item_id: p.item_id, code: p.item_code, description: p.description ?? '', unit: p.unit ?? l.unit, baseUnit: p.unit })} />
                   {si && customer && priceList.data && l.description.trim() && <PriceNote line={l} price={priceOf(prices, l)} />}
-                  <RowMarks row={l} onSelect={(selected) => change(l.key, { selected })} />
+                  <RowMarks row={l} onSelect={(selected) => change(l.key, { selected })} onClear={(off) => change(l.key, off)} />
                 </div>
                 <Cell label="Quantity"><Input className="text-right tabular-nums" inputMode="decimal" aria-label={`Quantity ${numbers[i]}`} placeholder="0" value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></Cell>
                 <Cell label="Unit">{l.item_id ? <UnitSelect line={l} onChange={(unit) => change(l.key, { unit })} />
                   : <Input list="so-units" aria-label={`Unit ${numbers[i]}`} placeholder="PCS" maxLength={20} value={l.unit} onChange={(e) => change(l.key, { unit: e.target.value })} />}</Cell>
-                <div className={cn('col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right', !si && 'hidden lg:invisible')}><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className={cn('font-medium', !isCounted(l) && 'font-normal text-muted-foreground')}>{amount(l) == null ? '—' : rupiah(amount(l))}</span></div>
+                {withSubtotal && <div className="col-span-2 flex items-center justify-between pt-1 text-sm tabular-nums lg:col-span-1 lg:block lg:pt-2 lg:text-right"><span className="text-xs text-muted-foreground lg:hidden">Subtotal</span><span className={cn('font-medium', !isCounted(l) && 'font-normal text-muted-foreground')}>{amount(l) == null ? '—' : rupiah(amount(l))}</span></div>}
                 <div className="absolute right-2 top-2 lg:static">{menu}</div>
-                <div className="col-span-2 lg:col-span-4 lg:col-start-2">
+                {/* a note already written stays in sight */}
+                {(l.note || !hidden.has('note')) && <div className="col-span-2 lg:col-end-[-2] lg:col-start-2">
                   <Input className="h-8 text-xs sm:text-xs" aria-label={`Notes ${numbers[i]}`} placeholder="Line note (optional)" maxLength={255} value={l.note} onChange={(e) => change(l.key, { note: e.target.value })} />
-                </div>
+                </div>}
               </DragRow>
             )})}
           </RowList>

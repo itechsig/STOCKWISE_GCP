@@ -49,9 +49,9 @@ it('the price comes from Sales Information, never typed; an item without one ask
   fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
   expect(screen.getByDisplayValue('pensil')).toHaveAttribute('aria-invalid', 'true')
   expect(save).not.toHaveBeenCalled()
-  const menu = (row: number, action: string) => { fireEvent.click(screen.getByRole('button', { name: `Row actions ${row}` })); fireEvent.click(screen.getByRole('menuitem', { name: action })) }
+  const menu = (action: string) => { fireEvent.click(screen.getByRole('button', { name: 'Row actions' })); fireEvent.click(screen.getByRole('menuitem', { name: action })) }
   const ask = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  menu(3, 'Delete')
+  fireEvent.click(screen.getByRole('button', { name: 'Delete row 3' }))
   await waitFor(() => expect(names()).toHaveLength(2))
   expect(ask).toHaveBeenCalledOnce()
 
@@ -62,20 +62,15 @@ it('the price comes from Sales Information, never typed; an item without one ask
     { item_id: 9, description: 'BUKU TULIS 58', qty: '2', unit: 'PCS' },
   ])
 
-  // the row menu: a copy left out of the total, then a subsection whose title is asked for
-  menu(2, 'Duplicate')
-  expect(screen.getByText('Rp 18.000,00')).toBeInTheDocument()
-  menu(3, 'Set Optional')
-  expect(screen.queryByText('Rp 18.000,00')).toBeNull()
-  fireEvent.click(screen.getByLabelText(/Optional · In the total/))
-  expect(screen.getByText('Rp 18.000,00')).toBeInTheDocument()
-  menu(1, 'Hide Prices')
-  menu(1, 'Add a Subsection')
+  // the menu is on a section only (its title is asked for); an item has its bin
+  expect(screen.queryByRole('button', { name: /Row actions/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Add a section/ }))
+  menu('Hide Prices')
   fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
-  expect(screen.getByLabelText('Subsection title')).toHaveAttribute('aria-invalid', 'true')
-  fireEvent.change(screen.getByLabelText('Subsection title'), { target: { value: 'Buku tulis' } })
+  expect(screen.getByLabelText('Section title')).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.change(screen.getByLabelText('Section title'), { target: { value: 'Buku tulis' } })
   fireEvent.click(screen.getByRole('button', { name: /Save draft/ }))
   expect(save.mock.calls[1][0].data.lines).toMatchObject([
-    { line_type: 'ITEM', item_id: 11, hide_prices: true }, { line_type: 'GROUP', description: 'Buku tulis' }, { item_id: 9, optional: false }, { item_id: 9, optional: true, selected: true },
+    { line_type: 'ITEM', item_id: 11, hide_prices: false }, { item_id: 9, optional: false }, { line_type: 'SECT', description: 'Buku tulis', hide_prices: true },
   ])
 })

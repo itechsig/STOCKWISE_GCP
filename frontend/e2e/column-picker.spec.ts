@@ -1,0 +1,56 @@
+import { apiAs, expect, signIn, test } from './fixtures.ts'
+
+/** As in Odoo: the button at the right end of a table header ticks the columns to show; kept after a reload. */
+test('the columns of the sales tables can be picked', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const shot = (n: string) => (process.env.SHOT_DIR ? page.screenshot({ path: `${process.env.SHOT_DIR}/${n}.png` }) : null)
+  const api = await apiAs(request, 'superadmin')
+  const name = `PT Kolom ${Date.now()}`
+  const customer = (await (await api.post('/customers', { name, address: 'Jl. Tagih 1', locations: [{ name: 'KCP1', address: 'Jl. Tagih 1' }] })).json()).data as { id: number }
+  const item = (await (await api.get('/items?per_page=1')).json()).data[0] as { id: number }
+  await api.post('/sales-information', { kind: 'PRICE', customer_id: customer.id, item_id: item.id, title: 'Harga', price: 10000, unit: 'PCS', is_active: true })
+  const made = await api.post('/sales-orders', { customer_id: customer.id, order_date: new Date().toLocaleDateString('en-CA'), delivery_method: 'DELIVERY', delivery_address: 'Jl. Tagih 1', billing_address: 'Jl. Tagih 1', contact_person: 'Budi', terms_conditions: 'x', ppn_rate: 11, lines: [{ line_type: 'SECT', description: 'Pekerjaan A' }, { item_id: item.id, qty: '2', note: 'Catatan 1' }, { item_id: item.id, qty: '1' }] })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  const so = (await made.json()).data as { id: number }
+  await signIn(page, 'superadmin')
+  const box = page.getByRole('group', { name: 'Columns' })
+  const open = () => page.getByRole('button', { name: 'Columns' }).click()
+
+  await page.goto('/sales-orders')
+  await expect(page.getByRole('columnheader', { name: 'Order date' })).toBeVisible()
+  await open()
+  await box.getByLabel('Order date').uncheck()
+  await shot('cp-list')
+  await page.reload()
+  await expect(page.getByRole('columnheader', { name: 'Total' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Order date' })).toHaveCount(0)
+
+  await page.goto(`/sales-orders/${so.id}`)
+  await open()
+  await shot('cp-so')
+  await box.getByLabel('Price').uncheck()
+  await box.getByLabel('In stock').uncheck()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('columnheader', { name: 'Price' })).toHaveCount(0)
+  await expect(page.getByRole('columnheader', { name: 'Subtotal' })).toBeVisible()
+  await shot('cp-so-less')
+
+  await page.goto(`/sales-orders/${so.id}/edit`)
+  // an address that serves both is named after the field
+  await expect(page.locator('#so-addr option:checked')).toHaveText('Delivery (KCP1): Jl. Tagih 1')
+  await expect(page.locator('#so-bill option:checked')).toHaveText('Invoicing: Jl. Tagih 1')
+  await open()
+  await shot('cp-form')
+  await box.getByLabel('Line note').uncheck()
+  await box.getByLabel('Subtotal').uncheck()
+  await page.keyboard.press('Escape')
+  await expect(page.getByPlaceholder('Line note (optional)')).toHaveCount(1) // the written one stays
+  await shot('cp-form-less')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/sales-orders/${so.id}`)
+  await page.getByRole('button', { name: 'Columns' }).scrollIntoViewIfNeeded()
+  await open()
+  await shot('cp-phone')
+  expect(errors).toEqual([])
+})

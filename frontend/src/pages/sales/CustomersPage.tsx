@@ -7,6 +7,7 @@ import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
+import { usePaymentTerms } from '@/features/salesOrders/paymentTerms'
 import { FilterBar } from '@/components/FilterBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -40,8 +41,8 @@ const columnsOf = (p: Place) => {
   return { country: on ? opt(p.country) : null, province: opt(p.province), city: opt(p.city), street: opt(p.street), postal_code: opt(p.postal_code) }
 }
 
-/** An address switched off stays in the master but is no longer offered in SQ and SO. */
-function ActiveSwitch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+/** An address (or payment term) switched off stays in the master but is no longer offered in SQ and SO. */
+export function ActiveSwitch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={`${label} active`} title={on ? 'Offered in SQ and SO. Click to switch it off.' : 'Not offered in SQ and SO. Click to switch it on.'} onClick={() => onChange(!on)}
       className={cn('inline-flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium hover:bg-muted', on ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
@@ -86,7 +87,8 @@ function PlaceFields({ id, prefix = '', value, required, ready, onChange }: { id
 export function CustomerForm({ customer, name, onClose, onSaved }: { customer?: Customer; name?: string; onClose: () => void; onSaved?: (c: Customer) => void }) {
   const save = useSaveCustomer()
   const ready = useAddressReady()
-  const [d, setD] = useState({ name: customer?.name ?? name ?? '', code: customer?.code ?? '', tax_no: customer?.tax_no ?? '', is_active: customer?.is_active ?? true, terms: customer?.terms_conditions ?? '' })
+  const [d, setD] = useState({ name: customer?.name ?? name ?? '', code: customer?.code ?? '', tax_no: customer?.tax_no ?? '', is_active: customer?.is_active ?? true, terms: customer?.terms_conditions ?? '', term: String(customer?.payment_term_id ?? '') })
+  const payment = usePaymentTerms()
   // not sent to who may not see it: then it is left as it is
   const withTerms = ready && (!customer || customer.terms_conditions !== undefined)
   const [main, setMain] = useState<Place>(() => placeOf(customer && { ...customer, address_active: customer.address_active !== false }))
@@ -114,7 +116,7 @@ export function CustomerForm({ customer, name, onClose, onSaved }: { customer?: 
     save.mutate({
       id: customer?.id, name: d.name.trim(), code: opt(d.code), tax_no: opt(d.tax_no), phone: opt(main.phone), email: opt(main.email),
       // the columns emptied again: no address left
-      ...(ready ? { contact_person: opt(main.contact_person), address_active: main.active, ...columnsOf(main), ...(withTerms ? { terms_conditions: opt(d.terms) } : {}), ...(customer?.street && !hasColumns(main) ? { address: null } : {}) } : { address: opt(main.address) }),
+      ...(ready ? { contact_person: opt(main.contact_person), address_active: main.active, ...columnsOf(main), ...(withTerms ? { terms_conditions: opt(d.terms), ...(payment.ready ? { payment_term_id: d.term ? Number(d.term) : null } : {}) } : {}), ...(customer?.street && !hasColumns(main) ? { address: null } : {}) } : { address: opt(main.address) }),
       locations: filled.map((l, i) => ({ id: l.id, name: names[i], address: opt(l.address), contact_person: opt(l.contact_person), phone: opt(l.phone), ...(ready ? { email: opt(l.email), is_active: l.active, ...columnsOf(l) } : {}) })),
       ...(customer ? { is_active: d.is_active } : {}),
     }, {
@@ -159,6 +161,11 @@ export function CustomerForm({ customer, name, onClose, onSaved }: { customer?: 
             ))}
           </div>
         </section>
+        {withTerms && payment.ready && <div className="space-y-1.5 sm:max-w-xs"><Label htmlFor="cu-payment">Payment terms (default)</Label>
+          <Select id="cu-payment" value={d.term} onChange={(e) => setD((x) => ({ ...x, term: e.target.value }))}>
+            <option value="">None</option>
+            {payment.all.filter((t) => t.is_active || String(t.id) === d.term).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </Select></div>}
         {withTerms && <div className="space-y-1.5">
           <Label htmlFor="cu-terms">Terms &amp; Condition (default)</Label>
           <Textarea id="cu-terms" rows={4} maxLength={5000} placeholder="Payment, delivery, warranty…" value={d.terms} onChange={(e) => setD((x) => ({ ...x, terms: e.target.value }))} />
@@ -201,7 +208,7 @@ export function CustomersPage() {
         <Input className="w-full sm:max-w-sm" placeholder="Search customer or delivery address…" value={typed} onChange={(e) => setTyped(e.target.value)} />
         <div className="w-full sm:w-44"><Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option value="1">Active</option><option value="0">Inactive</option></Select></div>
       </FilterBar>
-      <DataTable columns={columns} rows={rows} rowKey={({ c, l }) => (l ? `${c.id}-${l.id}` : c.id)} isLoading={isLoading} emptyText="No customers for this filter." />
+      <DataTable pickColumns="customers" columns={columns} rows={rows} rowKey={({ c, l }) => (l ? `${c.id}-${l.id}` : c.id)} isLoading={isLoading} emptyText="No customers for this filter." />
       {form && <CustomerForm customer={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
     </div>
   )

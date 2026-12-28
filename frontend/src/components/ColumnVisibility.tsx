@@ -4,6 +4,7 @@ import type { Column } from '@/components/DataTable'
 import { Button } from '@/components/ui/button'
 
 function load(storageKey: string): Set<string> {
+  if (!storageKey) return new Set()
   try {
     const raw = localStorage.getItem(storageKey)
     return raw ? new Set(JSON.parse(raw) as string[]) : new Set()
@@ -16,6 +17,7 @@ function load(storageKey: string): Set<string> {
 export function useHiddenColumns(storageKey: string) {
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => load(storageKey))
   useEffect(() => {
+    if (!storageKey) return // a table without a column choice
     try {
       localStorage.setItem(storageKey, JSON.stringify([...hiddenCols]))
     } catch {

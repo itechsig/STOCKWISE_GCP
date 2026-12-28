@@ -60,7 +60,7 @@ export function SalesOrderListPage() {
         <Input type="date" aria-label="To" className="w-full sm:w-40" value={to} onChange={(e) => { setTo(e.target.value); setPage(1) }} />
         {filtered && <Button variant="ghost" size="sm" className="h-10" onClick={() => { setSearch(''); setStatus(''); setFrom(''); setTo(''); setPage(1) }}><X className="size-4" /> Reset</Button>}
       </FilterBar>
-      <DataTable columns={columns} rows={rows} footer={footer} rowKey={(o) => o.id} isLoading={isLoading} scrollMemoryKey="sos" onRowClick={(o) => navigate(`/sales-orders/${o.id}`)}
+      <DataTable columns={columns} rows={rows} footer={footer} rowKey={(o) => o.id} isLoading={isLoading} scrollMemoryKey="sos" pickColumns="so-list" onRowClick={(o) => navigate(`/sales-orders/${o.id}`)}
         emptyText={filtered ? 'No Sales Orders for this filter.' : 'No Sales Orders yet.'} />
     </div>
   )

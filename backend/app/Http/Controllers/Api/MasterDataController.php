@@ -110,6 +110,9 @@ class MasterDataController extends Controller
             // commercial terms: for who sells or keeps the master, not the warehouse
             if (Prices::sale($request->user()) || $request->user()?->hasAnyPermission('master.customer.manage')) {
                 $cols[] = 'terms_conditions';
+                if (PaymentTermController::ready()) {
+                    $cols[] = 'payment_term_id';
+                }
             }
         }
 
@@ -133,6 +136,9 @@ class MasterDataController extends Controller
         unset($data['locations']);
         // before its migration only the columns of then are saved; the customer's own email is an older one
         $data = CustomerAddress::fill($data) + array_intersect_key($data, ['email' => 1]);
+        if (! PaymentTermController::ready()) {
+            unset($data['payment_term_id']);
+        }
         abort_if($locations && ! Customer::locationsReady(), 422, 'Lokasi customer belum bisa disimpan: migrasi database belum dijalankan.');
 
         return DB::transaction(function () use ($customer, $data, $locations) {
@@ -171,6 +177,7 @@ class MasterDataController extends Controller
             // an address switched off is no longer offered in SQ and SO
             'address_active' => ['sometimes', 'boolean'],
             'terms_conditions' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'payment_term_id' => PaymentTermController::ready() ? ['sometimes', 'nullable', 'integer', Rule::exists('payment_terms', 'id')] : ['sometimes', 'nullable'],
             'locations' => ['sometimes', 'array', 'max:200'],
             'locations.*.id' => ['nullable', 'integer'],
             'locations.*.name' => ['required', 'string', 'max:150', 'distinct:ignore_case'],

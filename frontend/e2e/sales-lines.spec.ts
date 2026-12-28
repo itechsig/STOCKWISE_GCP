@@ -1,6 +1,6 @@
 import { apiAs, expect, signIn, test } from './fixtures.ts'
 
-/** The ⋮ menu of the rows of an SQ and an SO: every action, the totals, what is saved, and the lock after the approval. */
+/** The rows of an SQ and an SO: a bin on an item and a note, the ⋮ menu on a section: every action, the totals, what is saved, and the lock after the approval. */
 test('order line actions on a quotation and an order', async ({ page, request }) => {
   test.setTimeout(150_000)
   const errors: string[] = []
@@ -25,39 +25,8 @@ test('order line actions on a quotation and an order', async ({ page, request })
   await page.getByLabel('Jumlah').first().fill('10')
   await page.getByLabel('Harga', { exact: true }).first().fill('5000')
   await page.getByRole('button', { name: 'Add to list' }).click()
-  const act = async (row: string, action: string) => { await page.getByRole('button', { name: row, exact: true }).click(); await page.getByRole('menuitem', { name: action, exact: true }).click() }
-
-  await page.getByRole('button', { name: 'Aksi baris 1', exact: true }).click()
-  await expect(page.getByRole('menuitem')).toHaveText(['Add a Line', 'Add a Section', 'Add a Subsection', 'Hide Prices', 'Hide Composition', 'Set Optional', 'Add a Note', 'Duplicate', 'Delete'])
-  await expect(page.getByRole('button', { name: 'Aksi baris 1', exact: true }).locator('svg')).toBeVisible()
-  await shot('l-menu')
-  await page.keyboard.press('Escape')
-
-  // a new line in the list, picked from the master there
-  await act('Aksi baris 1', 'Add a Line')
-  await page.getByLabel('Nama Produk').fill(b.code)
-  await page.getByRole('button', { name: exact(b.code) }).first().click()
-  await page.getByLabel('Jumlah').last().fill('2')
-  await page.getByLabel('Harga', { exact: true }).last().fill('20000')
-  await expect(total).toHaveText('Rp 99.900,00') // 90.000 + PPN 11%
-  await act('Aksi baris 2', 'Set Optional')
-  await expect(total).toHaveText('Rp 55.500,00')
-  await act('Aksi baris 1', 'Hide Prices')
-  await act('Aksi baris 1', 'Add a Note')
-  await page.getByLabel('Isi catatan').fill('Warna biru')
-  await act('Aksi baris 1', 'Add a Subsection')
-  await page.getByLabel('Judul subsection').fill('Tambahan')
-  await act('Aksi baris 1', 'Duplicate')
-  await expect(total).toHaveText('Rp 111.000,00')
-  await act('Aksi baris 2', 'Delete')
-  await page.getByRole('dialog').getByRole('button', { name: 'Hapus' }).click()
-  await expect(total).toHaveText('Rp 55.500,00')
-  await act('Aksi baris 2', 'Hide Composition')
-  await page.getByRole('button', { name: 'Add a section', exact: true }).click()
-  await page.getByLabel('Judul section').fill('Gudang')
-  await act('Aksi baris 2', 'Move Down')
-  await expect(page.locator('[data-row]').last()).toContainText(b.code)
-  // dragged by the handle: the section goes up with the item in it, and back
+  const menuOf = (title: string) => page.locator('ul > [data-row]').filter({ has: page.getByLabel(title, { exact: true }) }).getByRole('button', { name: /^(Aksi baris|Row actions)$/ })
+  const act = async (title: string, action: string) => { await menuOf(title).click(); await page.getByRole('menuitem', { name: action, exact: true }).click() }
   const drag = async (from: number, to: number) => {
     const at = async (i: number) => (await page.getByRole('button', { name: 'Geser baris' }).nth(i).boundingBox())!
     const [f, t] = [await at(from), await at(to)]
@@ -70,6 +39,46 @@ test('order line actions on a quotation and an order', async ({ page, request })
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/l-drag-${from}.png` })
     await page.mouse.up()
   }
+
+  // an item has its bin, as in Odoo; the menu is on a section
+  await expect(page.getByRole('button', { name: 'Hapus baris 1', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Aksi baris/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add a section', exact: true }).click()
+  await page.getByLabel('Judul section').fill('Gudang')
+  await menuOf('Judul section').click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Add a Line', 'Add a Section', 'Add a Subsection', 'Hide Prices', 'Hide Composition', 'Set Optional', 'Add a Note', 'Move Up', 'Duplicate', 'Delete'])
+  await shot('l-menu')
+  await page.keyboard.press('Escape')
+  await act('Judul section', 'Add a Subsection')
+  await page.getByLabel('Judul subsection').fill('Tambahan')
+  await act('Judul subsection', 'Add a Note')
+  await page.getByLabel('Isi catatan').fill('Warna biru')
+  await drag(1, 3) // the heading alone, to the end
+
+  // a new line in the section, picked from the master there
+  await act('Judul section', 'Add a Line')
+  await page.getByLabel('Nama Produk').fill(b.code)
+  await page.getByRole('button', { name: exact(b.code) }).first().click()
+  await page.getByLabel('Jumlah').last().fill('2')
+  await page.getByLabel('Harga', { exact: true }).last().fill('20000')
+  await expect(total).toHaveText('Rp 99.900,00') // 90.000 + PPN 11%
+  await act('Judul section', 'Set Optional')
+  await expect(total).toHaveText('Rp 55.500,00')
+  // taken back at the item itself, and set again
+  await page.getByRole('button', { name: 'Batalkan: Opsional' }).click()
+  await expect(total).toHaveText('Rp 99.900,00')
+  await act('Judul section', 'Set Optional')
+  await act('Judul section', 'Hide Prices')
+  await act('Judul section', 'Hide Composition')
+  // the bin: an empty row goes at once, a filled one after a question
+  await act('Judul section', 'Add a Line')
+  await page.getByRole('button', { name: 'Hapus baris 2', exact: true }).click()
+  await expect(page.getByLabel('Nama Produk')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Hapus baris 1', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Batal' }).click()
+  await expect(total).toHaveText('Rp 55.500,00')
+  await expect(page.locator('[data-row]').last()).toContainText(b.code)
+  // dragged by the handle: the section goes up with the item in it, and back
   const section = page.locator('ul > [data-row]').filter({ has: page.getByLabel('Judul section') })
   await drag(3, 0)
   await expect(page.locator('ul > [data-row]').first()).toHaveAttribute('data-row', (await section.getAttribute('data-row'))!)
@@ -91,8 +100,9 @@ test('order line actions on a quotation and an order', async ({ page, request })
   let sq = await get(`/sales-quotations/${id}`)
   expect(sq.lines.map((l: { line_type: string }) => l.line_type)).toEqual(['ITEM', 'GROUP', 'NOTE', 'SECT', 'ITEM'])
   expect(sq).toMatchObject({ number, subtotal: 50000, total: 55500 })
-  expect(sq.lines[0]).toMatchObject({ price: 5000, hide_prices: true })
-  expect(sq.lines[4]).toMatchObject({ optional: true, selected: false, hide_composition: true })
+  expect(sq.lines[0]).toMatchObject({ price: 5000 })
+  expect(sq.lines[3]).toMatchObject({ hide_prices: true, hide_composition: true })
+  expect(sq.lines[4]).toMatchObject({ optional: true, selected: false })
 
   // opened again and saved: the same rows
   await page.goto(`/sales-quotations/${id}/edit`)
@@ -129,21 +139,24 @@ test('order line actions on a quotation and an order', async ({ page, request })
   await page.getByPlaceholder(/Search the Product Master/).fill(a.code)
   await page.getByRole('button', { name: exact(a.code) }).first().click()
   await page.getByLabel('Quantity 1').fill('3')
-  await act('Row actions 1', 'Add a Subsection')
-  await page.getByLabel('Subsection title').fill('Extra')
-  await act('Row actions 1', 'Duplicate')
-  await act('Row actions 2', 'Set Optional')
-  await act('Row actions 2', 'Add a Note')
-  await page.getByLabel('Note', { exact: true }).fill('Kirim pagi')
   await page.getByRole('button', { name: 'Add a section', exact: true }).click()
   await page.getByLabel('Section title', { exact: true }).fill('Lain-lain')
+  await act('Section title', 'Add a Subsection')
+  await page.getByLabel('Subsection title').fill('Extra')
+  await page.getByRole('button', { name: 'Add a note', exact: true }).click()
+  await page.getByLabel('Note', { exact: true }).fill('Kirim pagi')
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await page.getByPlaceholder(/Search the Product Master/).last().fill(a.code)
+  await page.getByRole('button', { name: exact(a.code) }).first().click()
+  await page.getByLabel('Quantity 2').fill('3')
+  await act('Subsection title', 'Set Optional')
   await page.getByRole('radio', { name: /Picked up by the customer/ }).click()
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await shot('l-so')
   await page.getByRole('button', { name: 'Save draft' }).click()
   await page.waitForURL(/sales-orders\/\d+$/)
   const so = await get(`/sales-orders/${page.url().split('/').pop()}`)
-  expect(so.lines.map((l: { line_type: string }) => l.line_type)).toEqual(['ITEM', 'ITEM', 'NOTE', 'GROUP', 'SECT'])
+  expect(so.lines.map((l: { line_type: string }) => l.line_type)).toEqual(['ITEM', 'SECT', 'GROUP', 'NOTE', 'ITEM'])
   expect(so.subtotal).toBe(15000)
   await expect(page.getByText('Not selected')).toBeVisible()
   await shot('l-so-detail')

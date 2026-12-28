@@ -10,6 +10,15 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await signIn(page, 'superadmin')
   const api = await apiAs(request, 'superadmin')
 
+  // Master Payment Terms: the ten of the start, one added
+  await page.goto('/payment-terms')
+  await expect(page.getByRole('cell', { name: '30% Now, Balance 60 Days' })).toBeVisible()
+  await page.getByRole('button', { name: 'New Payment Term' }).click()
+  await page.locator('#pt-name').fill('60 Days')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('cell', { name: '60 Days', exact: true })).toBeVisible()
+  await shot('pt-master')
+
   await page.goto('/customers')
   await page.getByRole('button', { name: 'New Customer' }).click()
   await page.getByLabel('Name *').fill(name)
@@ -25,6 +34,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   }
   await page.getByRole('switch', { name: 'Delivery 2 active' }).click()
   await page.locator('#cu-terms').fill('Franco gudang')
+  await page.locator('#cu-payment').selectOption('60 Days')
   await shot('t-customer')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('cell', { name })).toBeVisible()
@@ -33,6 +43,8 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await page.goto('/sales-quotations/new')
   await pick()
   await expect(page.locator('#sq-contact')).toHaveValue('Budi')
+  await expect(page.locator('#sq-payment')).toHaveValue('60 Days')
+  await page.locator('#sq-payment').selectOption('2/7 Net 30')
   await expect(page.getByLabel('Terms & Condition')).toHaveValue('Franco gudang')
   await expect(page.locator('#sq-ship')).toContainText('Jl. Kirim 1')
   await expect(page.locator('#sq-ship')).not.toContainText('Jl. Kirim 2') // switched off
@@ -50,6 +62,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   let saved = await get(`/sales-quotations/${sq}`)
   expect(saved.lines[0]).toMatchObject({ qty: 2.5, price: 12500.5 })
   expect(saved.delivery_address).toContain('Jl. Kirim 1')
+  expect(saved.payment_terms).toBe('2/7 Net 30')
 
   // opened again and saved without a change: nothing moves
   await page.goto(`/sales-quotations/${sq}/edit`)
@@ -58,7 +71,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await page.waitForURL(/sales-quotations\/\d+$/)
   saved = await get(`/sales-quotations/${sq}`)
   expect(saved.lines[0]).toMatchObject({ qty: 2.5, price: 12500.5 })
-  expect(saved.terms_conditions).toBe('Franco gudang')
+  expect(saved).toMatchObject({ terms_conditions: 'Franco gudang', payment_terms: '2/7 Net 30' })
 
   expect((await api.post(`/sales-quotations/${sq}/submit`, {})).ok()).toBeTruthy()
   await page.goto('/approvals')
@@ -80,7 +93,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await page.getByRole('button', { name: 'Save draft' }).click()
   await page.waitForURL(/sales-orders\/\d+$/)
   const so = await get(`/sales-orders/${page.url().split('/').pop()}`)
-  expect(so).toMatchObject({ subtotal: 31251.25, contact_person: 'Budi', terms_conditions: 'Franco gudang' })
+  expect(so).toMatchObject({ subtotal: 31251.25, contact_person: 'Budi', terms_conditions: 'Franco gudang', payment_terms: '60 Days' })
   expect(so.billing_address).toContain('Jl. Tagih 1')
   expect(so.delivery_address).toContain('Jl. Kirim 1')
   await shot('t-so-detail')

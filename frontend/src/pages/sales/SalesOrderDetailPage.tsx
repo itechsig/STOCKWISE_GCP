@@ -30,6 +30,8 @@ import { usePrices } from '@/auth/prices'
 import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { isCounted, isText } from '@/lib/salesRows'
 import { RowMarks } from '@/components/sales/RowActions'
+import { ColumnPicker } from '@/components/ColumnPicker'
+import { useHiddenColumns } from '@/components/ColumnVisibility'
 import { TextLine } from './SalesQuotationDetailPage'
 
 /**
@@ -40,26 +42,34 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   // the warehouse sees what is asked and shipped, not what it costs; no price is typed on a new order: the columns only when there is one
   const { sale: canSee } = usePrices()
   const sale = canSee && so.lines.some((l) => (l.price ?? 0) > 0 || l.price_source || l.price_missing)
-  const discount = sale && so.lines.some((l) => l.discount_pct)
+  // the approval shows everything; on the order the user picks the columns
+  const [hidden, toggle] = useHiddenColumns(delivery ? 'stockwise:so-items-hidden-columns' : '')
+  const on = (key: string) => !hidden.has(key)
+  const discounted = sale && so.lines.some((l) => l.discount_pct)
+  const discount = discounted && on('discount')
+  const price = sale && on('price')
   const progress = delivery && (!['DRAFT', 'WAITING'].includes(so.status) || so.lines.some((l) => l.requested > 0 || l.issued > 0))
   const no = new Map(so.lines.filter((l) => !isText(l)).map((l, i) => [l.id, i + 1]))
-  const stockCols = delivery ? (progress ? 4 : 1) : 0
+  const optional = [...(delivery ? [{ key: 'stock', label: 'In stock' }] : []), ...(progress ? [{ key: 'asked', label: 'Asked' }, { key: 'shipped', label: 'Shipped' }, { key: 'remaining', label: 'Remaining' }] : [])]
+  const stockCols = optional.filter((c) => on(c.key)).length
+  const picks = [...optional, ...(sale ? [{ key: 'price', label: 'Price' }] : []), ...(discounted ? [{ key: 'discount', label: 'Disc.' }] : [])]
   const th = 'whitespace-nowrap px-4 py-2.5 font-medium'
   const num = 'whitespace-nowrap px-4 py-3 text-right tabular-nums'
   const unit = (u: string | null) => <span className="text-xs text-muted-foreground"> {u}</span>
   return (
-    <>
+    <div className="relative">
+      {delivery && <ColumnPicker className="absolute right-1.5 top-1.5 z-[1] bg-card" columns={picks} hidden={hidden} onToggle={toggle} />}
       <div className="overflow-x-auto">
-        <table className="w-full text-[13px]">
+        <table className={cn('w-full text-[13px]', delivery && '[&_tr>:last-child]:pr-11')}>
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
             <th className={cn(th, 'w-10 pr-0')}>#</th><th className={cn(th, 'min-w-[14rem]')}>Item</th><th className={cn(th, 'text-right')}>Qty</th>
-            {delivery && <th className={cn(th, 'text-right')}>In stock</th>}
-            {progress && <><th className={cn(th, 'text-right')}>Asked</th><th className={cn(th, 'text-right')}>Shipped</th><th className={cn(th, 'text-right')}>Remaining</th></>}
-            {sale && <th className={cn(th, 'text-right')}>Price</th>}{discount && <th className={cn(th, 'text-right')}>Disc.</th>}{sale && <th className={cn(th, 'text-right')}>Subtotal</th>}
+            {delivery && on('stock') && <th className={cn(th, 'text-right')}>In stock</th>}
+            {progress && <>{on('asked') && <th className={cn(th, 'text-right')}>Asked</th>}{on('shipped') && <th className={cn(th, 'text-right')}>Shipped</th>}{on('remaining') && <th className={cn(th, 'text-right')}>Remaining</th>}</>}
+            {price && <th className={cn(th, 'text-right')}>Price</th>}{discount && <th className={cn(th, 'text-right')}>Disc.</th>}{sale && <th className={cn(th, 'text-right')}>Subtotal</th>}
           </tr></thead>
           <tbody className="divide-y">
             {so.lines.map((l, i) => {
-              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sale} span={3 + stockCols + (sale ? 1 : -1) + (discount ? 1 : 0)} />
+              if (isText(l)) return <TextLine key={l.id} lines={so.lines} at={i} money={sale} span={sale ? 3 + stockCols + (price ? 1 : 0) + (discount ? 1 : 0) : 2 + stockCols} />
               const noStock = !isCounted(l) ? 'Not selected' : l.free ? 'Not matched yet' : l.non_stock ? 'Text line · no stock' : l.kind === 'JASA' ? 'Service' : null
               const short = l.available != null && l.available < l.base_qty - l.issued
               return (
@@ -71,15 +81,15 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
                     <RowMarks row={l} />
                   </td>
                   <td className={cn(num, 'font-medium')}>{fmtQty(l.qty)}{unit(l.unit)}{l.unit !== l.base_unit && !l.free && l.base_unit && <div className="text-[11px] font-normal text-muted-foreground">= {fmtQty(l.base_qty)} {l.base_unit}</div>}</td>
-                  {delivery && (noStock ? <td colSpan={stockCols} className="px-4 py-3 text-right text-xs text-muted-foreground">{noStock}</td> : <>
-                    <td className={cn(num, short && 'text-red-700 dark:text-red-400')}>{l.available == null ? '' : <>{fmtQty(l.available)}{unit(l.base_unit)}</>}
-                      {short && <div className="text-[11px]">short {fmtQty(l.base_qty - l.issued - l.available!)}</div>}</td>
+                  {stockCols > 0 && (noStock ? <td colSpan={stockCols} className="px-4 py-3 text-right text-xs text-muted-foreground">{noStock}</td> : <>
+                    {on('stock') && <td className={cn(num, short && 'text-red-700 dark:text-red-400')}>{l.available == null ? '' : <>{fmtQty(l.available)}{unit(l.base_unit)}</>}
+                      {short && <div className="text-[11px]">short {fmtQty(l.base_qty - l.issued - l.available!)}</div>}</td>}
                     {progress && <>
-                      <td className={num}>{fmtQty(l.requested)}{unit(l.base_unit)}</td>
-                      <td className={cn(num, l.issued >= l.base_qty ? 'text-emerald-700 dark:text-emerald-400' : l.issued > 0 && 'text-amber-700 dark:text-amber-400')}>{fmtQty(l.issued)}{unit(l.base_unit)}</td>
-                      <td className={num}>{fmtQty(Math.max(l.base_qty - l.issued, 0))}{unit(l.base_unit)}</td></>}
+                      {on('asked') && <td className={num}>{fmtQty(l.requested)}{unit(l.base_unit)}</td>}
+                      {on('shipped') && <td className={cn(num, l.issued >= l.base_qty ? 'text-emerald-700 dark:text-emerald-400' : l.issued > 0 && 'text-amber-700 dark:text-amber-400')}>{fmtQty(l.issued)}{unit(l.base_unit)}</td>}
+                      {on('remaining') && <td className={num}>{fmtQty(Math.max(l.base_qty - l.issued, 0))}{unit(l.base_unit)}</td>}</>}
                   </>)}
-                  {sale && <td className={num}>{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{delivery && l.price_source && <div className="ml-auto max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>}
+                  {price && <td className={num}>{l.price_missing ? <span className="text-amber-700">No price yet</span> : rupiah(l.price)}{delivery && l.price_source && <div className="ml-auto max-w-[12rem] truncate text-[11px] text-muted-foreground" title={l.price_source}>{l.price_source}</div>}</td>}
                   {discount && <td className={num}>{l.discount_pct ? `${fmtQty(l.discount_pct)}%` : '-'}</td>}
                   {sale && <td className={cn(num, isCounted(l) ? 'font-medium' : 'text-muted-foreground')}>{l.price_missing ? '—' : rupiah(l.line_total)}</td>}
                 </tr>
@@ -89,13 +99,13 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
         </table>
       </div>
       {sale && (
-        <dl className="ml-auto w-full space-y-1.5 border-t px-4 py-3 text-[13px] tabular-nums sm:max-w-xs sm:border-t-0">
+        <dl className={cn('ml-auto w-full space-y-1.5 border-t px-4 py-3 text-[13px] tabular-nums sm:max-w-xs sm:border-t-0', delivery && 'pr-11')}>
           <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Subtotal</dt><dd>{rupiah(so.subtotal)}</dd></div>
           <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{so.ppn_rate ? `PPN ${fmtQty(so.ppn_rate)}%` : 'No PPN'}</dt><dd>{rupiah(so.ppn_amount)}</dd></div>
           <div className="flex justify-between gap-4 border-t pt-2 text-base font-semibold"><dt>Total</dt><dd>{rupiah(so.total)}</dd></div>
         </dl>
       )}
-    </>
+    </div>
   )
 }
 

@@ -73,13 +73,12 @@ const LAUNCHER: LauncherDef[] = [
   },
   {
     key: 'sales', category: 'ops', label: 'Sales', icon: TrendingUp, color: 'from-orange-500 to-amber-600', description: 'Quotation, Sales Order, Sales Information dan pelanggan',
-    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers'],
+    targets: ['Quotations', 'Sales Orders', 'Sales Information', 'Customers', 'Payment Terms'],
     shared: ['Master Produk', 'Kategori Barang', 'Warehouses'],
     menus: [
       { label: 'Orders', pages: ['Quotations', 'Sales Orders'] },
-      // the masters of Inventory too (2026-12-21), without UOM
-      { label: 'Products', pages: ['Master Produk', 'Kategori Barang'] },
-      { label: 'Master Data', pages: ['Sales Information', 'Customers', 'Warehouses'] },
+      // no Products menu here (2026-12-28): the masters of Inventory are in Master Data, without UOM
+      { label: 'Master Data', pages: ['Sales Information', 'Master Produk', 'Kategori Barang', 'Customers', 'Payment Terms', 'Warehouses'] },
     ],
   },
   {

@@ -995,6 +995,10 @@ Route::middleware('auth:sanctum')->group(function (): void {
         ->middleware('permission:master.customer.view|po.view')->name('api.customers');
     Route::post('/customers', [MasterDataController::class, 'storeCustomer'])->middleware(['permission:master.customer.manage', 'throttle:60,1'])->name('api.customers.store');
     Route::put('/customers/{customer}', [MasterDataController::class, 'updateCustomer'])->whereNumber('customer')->middleware('permission:master.customer.manage')->name('api.customers.update');
+    // Master Payment Terms: names only, chosen in SQ and SO; kept by who keeps the customers
+    Route::get('/payment-terms', [\App\Http\Controllers\Api\PaymentTermController::class, 'index'])->middleware('permission:master.customer.view|master.customer.manage|sq.view|sq.create|so.view|so.create|si.view')->name('api.payment-terms');
+    Route::post('/payment-terms', [\App\Http\Controllers\Api\PaymentTermController::class, 'store'])->middleware(['permission:master.customer.manage', 'throttle:60,1'])->name('api.payment-terms.store');
+    Route::put('/payment-terms/{term}', [\App\Http\Controllers\Api\PaymentTermController::class, 'update'])->whereNumber('term')->middleware('permission:master.customer.manage')->name('api.payment-terms.update');
 
     // Sales Quotation — SalesQuotationService: the Direktur approves prices and terms; the customer's PO is checked;
     // confirmed it becomes the one Sales Order.
