@@ -3,7 +3,7 @@ import { QrScanner } from '@/components/itemRequests/QrScanner'
 import { Link } from 'react-router-dom'
 import { Camera, CheckCircle2, HandHelping, Loader2, PackageCheck, RefreshCw, Truck, Undo2, XCircle, ScanLine } from 'lucide-react'
 import { apiErrorMessage } from '@/lib/api'
-import { STAGE_INFO, isBypass, isSale, useDecideRequest, useHandover, type Fulfillment, type ItemRequestStatus, type RequestOrigin, type RequestProxy } from '@/features/itemRequests/api'
+import { STAGE_INFO, isBypass, isSale, useDecideRequest, useHandover, useReadyToShip, type Fulfillment, type ItemRequestStatus, type RequestOrigin, type RequestProxy } from '@/features/itemRequests/api'
 import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { SignaturePad } from '@/components/itemRequests/SignaturePad'
 import { Button } from '@/components/ui/button'
@@ -147,6 +147,7 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
   }
 
   const openF = req.fulfillments?.find((f) => f.status !== 'DISERAHKAN') ?? null
+  const toReady = isSale(req) && openF?.status === 'DISIAPKAN'
   const draft = openF ? readDraft(openF, handover) : null
   const draftError = draft && 'error' in draft ? draft.error : null
   const fixed = draft && !('error' in draft) ? draft : null
@@ -155,11 +156,13 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
     return (
       <>
         <div className="flex flex-col gap-1 sm:items-end">
-          <Button className="w-full sm:w-auto" disabled={!!draftError} onClick={() => setHanding(true)}>{isSale(req) ? <><Truck className="size-4" /> Ship</> : <><HandHelping className="size-4" /> Handover</>}</Button>
+          {/* a Sales Order goes in two steps: the goods are ready to ship, then whoever takes them signs for them */}
+          <Button className="w-full sm:w-auto" disabled={!!draftError} onClick={() => setHanding(true)}>{toReady ? <><PackageCheck className="size-4" /> Ready to ship</> : isSale(req) ? <><Truck className="size-4" /> Pickup</> : <><HandHelping className="size-4" /> Handover</>}</Button>
           {draftError && <span className="text-xs text-destructive">{draftError}</span>}
         </div>
         {/* mounted only while open: every serah terima starts empty */}
-        {handing && <HandoverDialog open onClose={() => setHanding(false)} req={req} onDone={onDone}
+        {handing && toReady && <ReadyDialog req={req} fulfillment={openF} onClose={() => setHanding(false)} />}
+        {handing && !toReady && <HandoverDialog open onClose={() => setHanding(false)} req={req} onDone={onDone}
           fulfillment={openF} handed={fixed?.handed} drop={fixed?.drop} reasons={fixed?.reasons} />}
       </>
     )
@@ -218,6 +221,65 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
   )
 }
 
+function ShipTo({ req }: { req: Target }) {
+  return (
+    <div className="rounded-lg border border-orange-200 bg-orange-50/60 px-3 py-2 text-sm dark:border-orange-900 dark:bg-orange-950/20">
+      <div className="font-medium">{req.origin?.customer} <span className="font-normal text-muted-foreground">· {req.origin?.number}</span></div>
+      <div className="text-xs text-muted-foreground">{req.origin?.address || 'No delivery address on the Sales Order'}</div>
+    </div>
+  )
+}
+
+function PhotoBox({ photo, onPhoto, onError, alt, gallery }: { photo: string | null; onPhoto: (v: string) => void; onError: (v: string | null) => void; alt: string; /** a photo made before may be chosen too */ gallery?: boolean }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [reading, setReading] = useState(false)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    onError(null)
+    setReading(true)
+    try { onPhoto(await photoToDataUrl(f, 1600)) } catch (e) { onError((e as Error).message) } finally { setReading(false) }
+  }
+  return (
+    <>
+      <input ref={file} type="file" accept="image/*" capture={gallery ? undefined : 'environment'} aria-label={alt} className="hidden" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+      {photo ? (
+        <div className="relative overflow-hidden rounded-lg border">
+          <img src={photo} alt={alt} className="max-h-64 w-full bg-muted object-contain" />
+          <Button type="button" size="sm" variant="outline" className="absolute right-2 top-2 bg-card/90" onClick={() => file.current?.click()}><RefreshCw className="size-4" /> Change</Button>
+        </div>
+      ) : (
+        <button type="button" data-field="handover-photo" onClick={() => file.current?.click()} disabled={reading}
+          className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-8 text-sm text-muted-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary">
+          {reading ? <Loader2 className="size-7 animate-spin" /> : <Camera className="size-7" />}
+          <span className="font-medium">{reading ? 'Processing…' : gallery ? 'Take or choose a photo' : 'Take photo'}</span>
+        </button>
+      )}
+    </>
+  )
+}
+
+/** The goods of a Sales Order are ready to ship: the order and the DMS show it. The photo may be left out. */
+function ReadyDialog({ req, fulfillment, onClose }: { req: Target; fulfillment: OpenFulfillment; onClose: () => void }) {
+  const ready = useReadyToShip(req.id, fulfillment.id)
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <Modal open onClose={onClose} title="Ready to ship" description={`Delivery Order ${fulfillment.no_npbg ?? ''}`} className="max-w-lg" footer={
+      <Button className="w-full" size="lg" disabled={ready.isPending} onClick={() => { setErr(null); ready.mutate(photo, { onSuccess: onClose, onError: (e) => setErr(apiErrorMessage(e)) }) }}>
+        {ready.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />} Ready to ship
+      </Button>}>
+      <div className="space-y-5">
+        <ShipTo req={req} />
+        <section className="space-y-2">
+          <p className="text-sm font-semibold">Proof photo <span className="font-normal text-muted-foreground">(optional)</span></p>
+          <PhotoBox photo={photo} onPhoto={setPhoto} onError={setErr} alt="Goods ready to ship" gallery />
+        </section>
+        {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
+      </div>
+    </Modal>
+  )
+}
+
 /**
  * Siapkan & serah terima, one step on the gudang's phone: 1 how much is really handed over (less than
  * prepared goes back to stock), 2 photo of the goods being handed over, 3 who receives it, 4 the receiver signs.
@@ -230,9 +292,7 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
   reasons?: Record<number, string>
 }) {
   const handover = useHandover(req.id, fulfillment?.id)
-  const file = useRef<HTMLInputElement>(null)
   const [photo, setPhoto] = useState<string | null>(null)
-  const [reading, setReading] = useState(false)
   // a Sales Order is shipped: who takes the goods along (driver, courier, the customer) and how
   const sale = isSale(req)
   const [vehicle, setVehicle] = useState('')
@@ -249,13 +309,6 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
   const scanned = useCallback((text: string) => { setCode(text); setScanning(false) }, [])
   const digits = (code.startsWith('STOCKWISE-WAKIL:') ? code.slice(16) : code).replace(/\D/g, '')
 
-  const pick = async (f: File | undefined) => {
-    if (!f) return
-    setErr(null)
-    setReading(true)
-    try { setPhoto(await photoToDataUrl(f, 1600)) } catch (e) { setErr((e as Error).message) } finally { setReading(false) }
-  }
-
   const qtyOf: Record<number, number> = Object.fromEntries((fulfillment?.lines ?? []).map((l) => [l.id, fixed?.[l.id] ?? l.qty]))
   // items with serial numbers: the serials of the units handed over, one per unit
   const snLines = (fulfillment?.lines ?? []).filter((l) => l.manage_sn && l.kode_barang && (qtyOf[l.id] ?? 0) > 0)
@@ -264,7 +317,7 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
   const ready = !!photo && !!signature && snDone && (byProxy ? digits.length === 6 : receiver.trim() !== '')
   const submit = () => {
     setErr(null)
-    const dateErr = docDateError(date, sale ? 'ship date' : 'handover date')
+    const dateErr = docDateError(date, sale ? 'pickup date' : 'handover date')
     if (dateErr) return invalidTo(setErr, dateErr, 'handover-date')
     const short = snLines.find((l) => (serials[l.id] ?? []).length !== qtyOf[l.id])
     if (short) return invalidTo(setErr, `Select ${qtyOf[short.id]} serial number(s) for ${short.deskripsi ?? short.kode_barang}.`)
@@ -282,22 +335,17 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
 
   let n = 0
   return (
-    <Modal open={open} onClose={onClose} title={sale ? 'Ship to customer' : 'Handover'} description={fulfillment ? `${req.number} · Delivery Order ${fulfillment.no_npbg ?? ''}${fulfillment.seq > 1 ? ` (#${fulfillment.seq})` : ''} · ${fulfillment.lines.filter((l) => (qtyOf[l.id] ?? 0) > 0).length} items as in the table` : req.number} className="max-w-lg"
+    <Modal open={open} onClose={onClose} title={sale ? 'Pickup' : 'Handover'} description={fulfillment ? `${req.number} · Delivery Order ${fulfillment.no_npbg ?? ''}${fulfillment.seq > 1 ? ` (#${fulfillment.seq})` : ''} · ${fulfillment.lines.filter((l) => (qtyOf[l.id] ?? 0) > 0).length} items as in the table` : req.number} className="max-w-lg"
       footer={
         <Button className="w-full" size="lg" onClick={submit} disabled={handover.isPending || !ready}>
           {handover.isPending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-          {handover.isPending ? 'Saving…' : sale ? 'Shipped' : 'Done'}
+          {handover.isPending ? 'Saving…' : sale ? 'Picked up' : 'Done'}
         </Button>
       }>
       <div className="space-y-5">
-        {sale && (
-          <div className="rounded-lg border border-orange-200 bg-orange-50/60 px-3 py-2 text-sm dark:border-orange-900 dark:bg-orange-950/20">
-            <div className="font-medium">{req.origin?.customer} <span className="font-normal text-muted-foreground">· {req.origin?.number}</span></div>
-            <div className="text-xs text-muted-foreground">{req.origin?.address || 'No delivery address on the Sales Order'}</div>
-          </div>
-        )}
+        {sale && <ShipTo req={req} />}
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="handover-date">{sale ? 'Ship date' : 'Handover date'} *</Label>
+          <Label htmlFor="handover-date">{sale ? 'Pickup date' : 'Handover date'} *</Label>
           <Input id="handover-date" type="date" className="w-44" max={today()} min={req.request_date ?? undefined} value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
         {req.proxy && !sale && (
@@ -338,19 +386,7 @@ export function HandoverDialog({ open, onClose, req, onDone, fulfillment, handed
         )}
         <section className="space-y-2">
           <StepTitle n={++n} done={!!photo}>Proof photo</StepTitle>
-          <input ref={file} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
-          {photo ? (
-            <div className="relative overflow-hidden rounded-lg border">
-              <img src={photo} alt={sale ? 'Goods shipped' : 'Handover proof'} className="max-h-64 w-full bg-muted object-contain" />
-              <Button type="button" size="sm" variant="outline" className="absolute right-2 top-2 bg-card/90" onClick={() => file.current?.click()}><RefreshCw className="size-4" /> Change</Button>
-            </div>
-          ) : (
-            <button type="button" data-field="handover-photo" onClick={() => file.current?.click()} disabled={reading}
-              className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-8 text-sm text-muted-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary">
-              {reading ? <Loader2 className="size-7 animate-spin" /> : <Camera className="size-7" />}
-              <span className="font-medium">{reading ? 'Processing…' : 'Take photo'}</span>
-            </button>
-          )}
+          <PhotoBox photo={photo} onPhoto={setPhoto} onError={setErr} alt={sale ? 'Goods picked up' : 'Handover proof'} />
         </section>
 
         {sale && (

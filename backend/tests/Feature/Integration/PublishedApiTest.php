@@ -7,6 +7,7 @@ use App\Models\Integration\ApiLog;
 use App\Models\ItemRequest;
 use App\Models\PpbDraft;
 use App\Models\Vendor;
+use App\Services\Integration\Access;
 use App\Services\Integration\ApiCatalog;
 use App\Services\Integration\DataReader;
 use App\Support\SchemaCache;
@@ -49,13 +50,56 @@ class PublishedApiTest extends IntegrationTestCase
     public function test_every_right_is_offered_once_and_opens_a_published_list(): void
     {
         $offered = array_merge(...array_values(ApiCatalog::GROUPS));
-        $this->assertSame(collect(ApiCatalog::SCOPES)->keys()->sort()->values()->all(), collect($offered)->sort()->values()->all());
+        $this->assertSame(collect(ApiCatalog::SCOPES)->keys()->diff(['prices.read'])->sort()->values()->all(), collect($offered)->sort()->values()->all());
         $used = array_column(ApiCatalog::endpoints(), 'scope');
-        $this->assertSame(['prices.read'], array_values(array_diff(array_keys(ApiCatalog::SCOPES), $used)));
+        $this->assertSame([], array_values(array_diff(Access::expand(array_diff(array_keys(ApiCatalog::SCOPES), ['prices.read'])), $used)));
         foreach (ApiCatalog::endpoints() as $id => $e) {
             $this->assertSame(true, $e['entity'] === null || $e['method'] === 'POST' || DataReader::scope($e['entity']) === $e['scope'], $id);
         }
-        $this->getJson('/api/integrations/catalog')->assertOk()->assertJsonPath('data.scope_groups.0.label', 'Master data');
+        $this->getJson('/api/integrations/catalog')->assertOk()->assertJsonPath('data.access.0.label', 'Master data');
+        $this->assertSame(array_keys(DataReader::ENTITIES), collect(Access::choices())->flatMap(fn ($g) => collect($g['data'])->pluck('key'))->sortBy(fn ($e) => array_search($e, array_keys(DataReader::ENTITIES), true))->values()->all());
+        $this->assertLessThanOrEqual(60, max(array_map('strlen', array_keys(Access::known()))));
+    }
+
+    public function test_one_kind_of_data_and_its_fields_can_be_chosen(): void
+    {
+        \App\Models\Customer::create(['name' => 'PT A', 'phone' => '0812', 'is_active' => true]);
+        $i = $this->integration(['read:customers', 'hide:customers.phone', 'hide:customers.tax_no']);
+        $key = $this->key($i);
+        $row = $this->call_('GET', '/customers', $key)->assertOk()->json('data.0');
+        $this->assertSame('PT A', $row['name']);
+        $this->assertArrayNotHasKey('phone', $row);
+        $this->assertArrayNotHasKey('tax_no', $row);
+        $this->call_('GET', '/vendors', $key)->assertForbidden()->assertJsonPath('error.code', 'missing_scope');
+        $doc = $this->call_('GET', '/openapi.json', $key)->assertOk();
+        $this->assertArrayNotHasKey('phone', $doc->json('components.schemas.customers.properties'));
+        $this->assertArrayNotHasKey('/vendors', $doc->json('paths'));
+
+        // the wide right of before still opens all of its lists, and the screen gets it written out
+        $old = $this->integration(['partners.read']);
+        $this->assertSame(['read:customer_addresses', 'read:customers', 'read:vendors'], $this->getJson("/api/integrations/{$old->id}")->json('data.scopes'));
+        $this->assertArrayHasKey('phone', $this->call_('GET', '/customers', $oldKey = $this->key($old))->assertOk()->json('data.0'));
+        $this->call_('GET', '/vendors', $oldKey)->assertOk();
+        foreach (['hide:customers.id', 'hide:customers.nothing', 'read:secrets'] as $wrong) {
+            $this->putJson("/api/integrations/{$i->id}/access", ['scopes' => [$wrong], 'ip_rules' => []])->assertJsonValidationErrors('scopes');
+        }
+    }
+
+    public function test_fields_and_prices_of_the_lines_follow_the_choice(): void
+    {
+        $line = ['line' => 1, 'item_code' => 'A', 'qty' => 2, 'price' => 5, 'total' => 10];
+        $order = ['number' => 'PO-1', 'vendor' => 'PT V', 'total' => 10, 'items' => [$line]];
+        $trim = fn (array $rights) => (new Access($rights))->trim('purchase_orders', $order);
+        $this->assertSame(['number' => 'PO-1', 'vendor' => 'PT V', 'items' => [['line' => 1, 'item_code' => 'A', 'qty' => 2]]], $trim(['purchase_orders.read', 'price:sales_orders']));
+        $this->assertSame($order, $trim(['purchase_orders.read', 'price:purchase_orders']));
+        $this->assertSame($order, $trim(['purchase_orders.read', 'prices.read']));
+        $this->assertSame(['number' => 'PO-1', 'total' => 10, 'items' => [['line' => 1, 'item_code' => 'A', 'qty' => 2, 'total' => 10]]],
+            $trim(['price:purchase_orders', 'hide:purchase_orders.vendor', 'hide:purchase_orders.items.price']));
+        $all = array_map(fn ($f) => "hide:purchase_orders.{$f['path']}", array_filter(Access::fields('purchase_orders'), fn ($f) => str_starts_with($f['path'], 'items.')));
+        $this->assertArrayNotHasKey('items', $trim($all));
+        // the pickups of a sales order are a list of their own
+        $so = ['number' => 'SO-1', 'pickups' => [['status' => 'READY', 'taken_by' => 'Budi', 'items' => [['qty' => 1]]]]];
+        $this->assertSame(['number' => 'SO-1', 'pickups' => [['status' => 'READY']]], (new Access(['hide:sales_orders.pickups.taken_by', 'hide:sales_orders.pickups.items']))->trim('sales_orders', $so));
     }
 
     public function test_one_step_makes_a_working_key(): void

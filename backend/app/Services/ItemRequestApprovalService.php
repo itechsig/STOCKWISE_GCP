@@ -283,7 +283,7 @@ class ItemRequestApprovalService
             'by' => $valid?->user_name ?? $request->processor?->name, 'note' => $request->status === 'PERLU_PERBAIKAN' ? $last('MANAGER', 'RETURN')?->note ?? $last('DIREKTUR', 'RETURN')?->note : null];
 
         // Gudang prepares and hands over in one step
-        $handLabel = RequestOrigin::worded($request, 'Siapkan & serah terima gudang').($given > 0 && $given + 0.0001 < $approved ? " (sebagian {$num($given)} dari {$num($approved)})" : '');
+        $handLabel = RequestOrigin::worded($request, $request->status === 'SIAP_DISERAHKAN' ? 'Siap serah terima' : 'Siapkan & serah terima gudang').($given > 0 && $given + 0.0001 < $approved ? " (sebagian {$num($given)} dari {$num($approved)})" : '');
         if ($legacy) {
             $onlyPpb = $lines->isNotEmpty() && $lines->every(fn ($l) => in_array($l->decision, ['PPB', 'TOLAK'], true)) && $lines->contains(fn ($l) => $l->decision === 'PPB');
             $steps[] = ['key' => 'SELESAI', 'label' => $onlyPpb ? 'Diteruskan ke pembelian (PPB)' : 'Selesai', 'at' => $iso($request->processed_at), 'by' => null, 'note' => null];

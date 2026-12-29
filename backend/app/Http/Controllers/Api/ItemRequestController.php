@@ -178,6 +178,7 @@ class ItemRequestController extends Controller
         };
 
         $lineImages = ItemRequestService::lineImages($itemRequest->lines->pluck('id'));
+        $readyOf = ItemRequestFulfillmentService::readyMany($itemRequest->fulfillments);
         $origin = RequestOrigin::of($itemRequest);
         $freeSale = $origin ? ItemRequestService::freeSaleLines($itemRequest->lines->pluck('id')->all()) : [];
 
@@ -209,7 +210,7 @@ class ItemRequestController extends Controller
                 'id' => $f->id, 'seq' => $f->seq, 'status' => $f->status, 'no_npbg' => $f->no_npbg,
                 'prepared_at' => $f->prepared_at?->copy()->timezone(config('app.timezone'))->toIso8601String(), 'prepared_by' => $f->preparer?->name,
                 'handed_at' => $f->handed_at?->copy()->timezone(config('app.timezone'))->toIso8601String(), 'handed_by' => $f->hander?->name,
-                'received_by' => $f->received_by_name, 'note' => $f->note,
+                'received_by' => $f->received_by_name, 'note' => $f->note, 'ready' => $readyOf[$f->id] ?? null,
                 'photo' => $f->status === 'DISERAHKAN' && $this->hasFile($f->id, 'handover', ItemRequestFulfillmentService::PHOTO_ENTITY),
                 'signature' => $f->status === 'DISERAHKAN' && $this->hasFile($f->id, 'signature', ItemRequestFulfillmentService::PHOTO_ENTITY),
                 'lines' => $f->lines->map(fn ($fl) => [
@@ -244,7 +245,7 @@ class ItemRequestController extends Controller
                 // serials picked while verifying (an item with serial numbers)
                 'serials' => RiSerials::split($l->serials ?? null),
                 'closed_at' => $l->closed_at, 'closed_reason' => $l->closed_reason,
-                'line_status' => $s = ItemRequestFulfillmentService::lineStatus($l, $itemRequest, $preparedLines, false),
+                'line_status' => $s = ItemRequestFulfillmentService::lineStatus($l, $itemRequest, $preparedLines, $ready?->status === 'SIAP'),
                 'line_status_label' => ItemRequestFulfillmentService::lineLabel($l, $itemRequest, $s),
                 // given from stock (NPBG) / to be bought (PPB → PO → RI)
                 'npbg' => isset($issued[$l->id]) ? ['qty' => round($issued[$l->id]['qty'], 2), 'docs' => array_values($issued[$l->id]['docs'])] : null,
@@ -634,15 +635,15 @@ class ItemRequestController extends Controller
     }
 
     /**
-     * POST /api/item-requests/{id}/fulfillments/{fulfillment}/confirm {quantities: {line: qty}} — Gudang fixes how much
-     * it hands over (less goes back to stock), then it is ready for the serah terima.
+     * POST /api/item-requests/{id}/fulfillments/{fulfillment}/confirm {quantities: {line: qty}, photo?} — Gudang fixes how much
+     * it hands over (less goes back to stock), then it is ready to ship / for the serah terima; a photo of it may go along.
      */
     public function confirmFulfillment(Request $request, ItemRequest $itemRequest, ItemRequestFulfillment $fulfillment): JsonResponse
     {
         abort_unless($fulfillment->item_request_id === $itemRequest->id, 404);
-        $data = $request->validate(['quantities' => ['nullable', 'array'], 'quantities.*' => ['numeric', 'min:0']]);
+        $data = $request->validate(['quantities' => ['nullable', 'array'], 'quantities.*' => ['numeric', 'min:0'], 'photo' => ['nullable', 'string', 'max:12000000']]);
         $this->fulfillment->confirm($itemRequest, $fulfillment, $request->user(),
-            collect($data['quantities'] ?? [])->mapWithKeys(fn ($q, $id) => [(int) $id => (float) $q])->all());
+            collect($data['quantities'] ?? [])->mapWithKeys(fn ($q, $id) => [(int) $id => (float) $q])->all(), $data['photo'] ?? null);
 
         return $this->show($request, $itemRequest->refresh());
     }

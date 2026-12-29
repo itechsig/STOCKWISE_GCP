@@ -1,0 +1,32 @@
+{
+  "stockwise_integration": 1,
+  "integration": {
+    "name": "DMS - Status Pengiriman",
+    "system_name": "DMS",
+    "description": "Menarik status pengiriman Sales Order dari DMS",
+    "connector": "rest",
+    "base_url": "https://dms-605215261237.asia-southeast2.run.app/api/v1/erp",
+    "settings": { "timeout": 20, "verify_ssl": true, "rate_limit": 60 }
+  },
+  "scopes": [],
+  "endpoints": [
+    { "name": "Status pengiriman", "method": "GET", "path": "/delivery-status", "headers": null, "query": null, "body": null,
+      "options": { "records_path": "data", "pagination": { "type": "PAGE", "param": "page", "size_param": "per_page" } } }
+  ],
+  "mappings": [
+    { "name": "Status DMS ke Sales Order", "direction": "IN", "entity": "deliveries", "is_active": true,
+      "fields": [
+        { "source_path": "soNumber", "target_field": "order_number", "data_type": "string", "is_required": true },
+        { "source_path": "requestNumber", "target_field": "delivery_number", "data_type": "string" },
+        { "source_path": "status", "target_field": "status", "data_type": "string", "is_required": true,
+          "transforms": [ { "fn": "lower" }, { "fn": "replace", "search": "received", "text": "accepted" } ] },
+        { "source_path": "statusLabel", "target_field": "status_label", "data_type": "string" },
+        { "source_path": "updatedAt", "target_field": "happened_at", "data_type": "datetime" },
+        { "source_path": "deliveries[0].tripNumber", "target_field": "note", "data_type": "string" }
+      ] }
+  ],
+  "syncs": [
+    { "name": "Status DMS", "mode": "FULL", "every_minutes": 1, "events": null, "batch_size": 50, "retry_minutes": 1, "conflict_rule": "EXTERNAL_WINS",
+      "endpoint": "Status pengiriman", "mapping": "Status DMS ke Sales Order" }
+  ]
+}

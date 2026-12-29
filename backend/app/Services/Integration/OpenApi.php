@@ -11,12 +11,13 @@ final class OpenApi
         'unit' => 'PCS', 'warehouse_code' => 'GUDANG 1', 'kind' => 'BARANG', 'email' => 'info@example.com', 'line' => 1,
     ];
 
-    /** @param  list<string>|null  $scopes  only what these rights open; null = everything */
-    public static function document(?array $scopes = null): array
+    /** @param  Access|null  $access  only what it opens; null = everything */
+    public static function document(?Access $access = null): array
     {
+        $access ??= new Access(null);
         $paths = $schemas = [];
         foreach (ApiCatalog::endpoints() as $id => $e) {
-            if ($scopes !== null && ! in_array($e['scope'], $scopes, true)) {
+            if (! $access->can($e['scope'])) {
                 continue;
             }
             $op = ['operationId' => str_replace('.', '_', $id), 'tags' => [$e['group']], 'summary' => $e['summary'], 'description' => "Needs the right `{$e['scope']}`.", 'parameters' => []];
@@ -27,7 +28,7 @@ final class OpenApi
                 $op['parameters'][] = ['name' => $e['one'], 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string'], 'example' => self::EXAMPLES[$e['one']] ?? 'text'];
             }
             if ($e['entity']) {
-                $schemas[$e['entity']] ??= self::entity($e['entity'], $scopes === null || in_array('prices.read', $scopes, true));
+                $schemas[$e['entity']] ??= self::entity($e['entity'], $access);
             }
             $ref = $e['entity'] ? ['$ref' => "#/components/schemas/{$e['entity']}"] : ['type' => 'object'];
             if (isset($e['body'])) {
@@ -63,7 +64,7 @@ final class OpenApi
                     ])]),
                 ],
             ],
-            'webhooks' => self::webhooks($scopes),
+            'webhooks' => self::webhooks($access),
         ];
     }
 
@@ -82,18 +83,21 @@ Send the API key with every request: `Authorization: Bearer swk_…`. Requests n
 MD;
     }
 
-    private static function entity(string $entity, bool $prices): array
+    private static function entity(string $entity, Access $access): array
     {
-        [$head, $line] = $prices ? [[], []] : (DataReader::MONEY[$entity] ?? [[], []]);
+        $fields = DataReader::ENTITIES[$entity][2];
+        foreach ($access->without($entity) as $path) {
+            \Illuminate\Support\Arr::forget($fields, $path);
+        }
 
-        return self::fields(array_diff_key(DataReader::ENTITIES[$entity][2], array_flip($head)), $line);
+        return self::fields($fields);
     }
 
-    private static function fields(array $fields, array $without = []): array
+    private static function fields(array $fields): array
     {
         $p = [];
         foreach ($fields as $name => $type) {
-            $p[$name] = is_array($type) ? ['type' => 'array', 'items' => self::fields(array_diff_key($type, array_flip($without)))] : self::type($type) + ['examples' => [self::EXAMPLES[$name] ?? self::EXAMPLES[$type]]];
+            $p[$name] = is_array($type) ? ['type' => 'array', 'items' => self::fields($type)] : self::type($type) + ['examples' => [self::EXAMPLES[$name] ?? self::EXAMPLES[$type]]];
         }
 
         return self::object($p);
@@ -141,11 +145,11 @@ MD;
         return array_combine($codes, array_map(fn ($c) => ['description' => $what[$c], 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/Error']]]], $codes));
     }
 
-    private static function webhooks(?array $scopes): object
+    private static function webhooks(Access $access): object
     {
         $out = [];
         foreach (ApiCatalog::EVENTS as $type => [$what, $scope]) {
-            if ($scopes === null || in_array($scope, $scopes, true)) {
+            if ($access->can($scope)) {
                 $out[$type]['post'] = ['tags' => ['Webhooks'], 'summary' => $what, 'requestBody' => ['content' => ['application/json' => ['schema' => self::object([
                     'id' => ['type' => 'string', 'format' => 'uuid'], 'type' => ['type' => 'string', 'const' => $type], 'occurred_at' => ['type' => 'string', 'format' => 'date-time'], 'instance' => ['type' => 'string'], 'data' => ['type' => 'object'],
                 ])]]], 'responses' => ['200' => ['description' => 'Taken']]];

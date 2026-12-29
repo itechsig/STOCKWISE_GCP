@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * The records STOCKWISE gives to other systems, in the one shape the published API, the outbound
- * synchronization and the documentation share. Prices appear only when asked for ($prices).
+ * synchronization and the documentation share. Access decides which fields go along.
  */
 class DataReader
 {
@@ -43,12 +43,18 @@ class DataReader
         'stock_opnames' => ['Stock opnames', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'warehouse_code' => 'string', 'method' => 'string', 'posted_at' => 'datetime', 'updated_at' => 'datetime', 'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'system_qty' => 'decimal', 'counted_qty' => 'decimal', 'difference' => 'decimal']]],
     ] + self::MODULES;
 
-    /** fields that hold money, given only with prices.read */
+    /** fields that hold money, given only with the right to the prices of that entity */
     public const MONEY = ['receipts' => [[], ['price']], 'purchase_orders' => [['total'], ['price', 'total']], 'sales_orders' => [['subtotal', 'tax', 'total'], ['price', 'discount_percent', 'total']],
         'sales_quotations' => [['subtotal', 'tax', 'total'], ['price', 'discount_percent', 'total']], 'purchase_returns' => [[], ['price']], 'purchase_information' => [['price'], []], 'sales_information' => [['price', 'discount_percent', 'content'], []]];
 
-    /** the scope that lets an integration read an entity */
+    /** the right that lets an integration read an entity */
     public static function scope(string $entity): string
+    {
+        return Access::reading($entity);
+    }
+
+    /** the older right it belongs to, which may open several entities */
+    public static function right(string $entity): string
     {
         return match ($entity) {
             'items' => 'items.read', 'stock', 'movements' => 'stock.read', 'warehouses', 'locations' => 'warehouses.read',
@@ -63,7 +69,7 @@ class DataReader
      * @param  array<string, mixed>  $f  the validated filters
      * @param  bool  $steady  for the synchronization
      */
-    public function page(string $entity, array $f, bool $prices, bool $steady = false): LengthAwarePaginator
+    public function page(string $entity, array $f, Access $access, bool $steady = false): LengthAwarePaginator
     {
         $per = max(1, min(100, (int) ($f['per_page'] ?? 25)));
         $page = max(1, (int) ($f['page'] ?? 1));
@@ -75,27 +81,16 @@ class DataReader
         // $steady: an order no edit changes, so a run over many pages leaves nothing out
         $steady ? $query->orderBy($order === 'last_id' ? $query->groups[0] : $order) : $query->orderBy($order, $entity === 'items' ? 'asc' : 'desc');
         $p = $query->paginate($per, ['*'], 'page', $page);
-        $p->setCollection($rows($p->getCollection())->map(fn ($r) => $prices ? $r : self::withoutMoney($entity, $r))->values());
+        $p->setCollection($rows($p->getCollection())->map(fn ($r) => $access->trim($entity, $r))->values());
 
         return $p;
     }
 
-    public function find(string $entity, string $key, bool $prices): ?array
+    public function find(string $entity, string $key, Access $access): ?array
     {
         $field = $entity === 'items' ? 'code' : 'number';
 
-        return $this->page($entity, [$field => $key, 'per_page' => 1], $prices)->first();
-    }
-
-    private static function withoutMoney(string $entity, array $r): array
-    {
-        [$head, $line] = self::MONEY[$entity] ?? [[], []];
-        $r = array_diff_key($r, array_flip($head));
-        if ($line && isset($r['items'])) {
-            $r['items'] = array_map(fn ($l) => array_diff_key($l, array_flip($line)), $r['items']);
-        }
-
-        return $r;
+        return $this->page($entity, [$field => $key, 'per_page' => 1], $access)->first();
     }
 
     // --- one query per entity: [query, order column, rows → records] ---

@@ -3,6 +3,7 @@
 namespace App\Models\Integration;
 
 use App\Models\User;
+use App\Services\Integration\Access;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -71,7 +72,12 @@ class Integration extends Model
 
     public function hasScope(string $scope): bool
     {
-        return $this->scopes->contains('scope', $scope);
+        return $this->access()->can($scope);
+    }
+
+    public function access(): Access
+    {
+        return new Access($this->scopes->pluck('scope'));
     }
 
     public function active(): bool

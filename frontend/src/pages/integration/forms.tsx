@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { AUTH_TYPES, METHODS, sampleKey, useCatalog, useChange, type AuthType, type Endpoint, type EndpointBody, type EndpointOptions, type Integration, type IpRule, type Method, type TryResult } from '@/features/integration/api'
+import { tidy } from '@/features/integration/access'
 import { confirmDialog } from '@/components/ui/confirm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { AccessPicker } from './AccessPicker'
 import { Check, Empty, Field, fromPairs, HttpStatus, JsonView, MethodTag, PairsEditor, SecretOnce, Section, toPairs, when, type Pair } from './common'
 
 export interface InfoValues { name: string; system_name: string; connector: string; description: string }
@@ -103,19 +105,7 @@ export function AccessForm({ integration, readOnly }: { integration: Integration
   const rule = (i: number, p: Partial<IpRule>) => setRules(rules.map((r, n) => (n === i ? { ...r, ...p } : r)))
   return (
     <div className="space-y-5">
-      {(catalog?.scope_groups ?? []).map((g) => {
-        const all = g.scopes.every((k) => scopes.includes(k))
-        return (
-          <fieldset key={g.label} className="min-w-0">
-            <legend className="mb-2 flex w-full items-center justify-between gap-2 text-sm font-medium">{g.label}
-              {!readOnly && <button type="button" className="text-xs font-normal text-primary hover:underline" aria-label={`${all ? 'Clear' : 'Select all'} ${g.label}`}
-                onClick={() => setScopes([...scopes.filter((k) => !g.scopes.includes(k)), ...(all ? [] : g.scopes)])}>{all ? 'Clear' : 'Select all'}</button>}</legend>
-            <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
-              {g.scopes.map((k) => <Check key={k} label={catalog!.scopes[k]} disabled={readOnly} checked={scopes.includes(k)} onChange={(v) => setScopes(v ? [...scopes, k] : scopes.filter((x) => x !== k))} />)}
-            </div>
-          </fieldset>
-        )
-      })}
+      {catalog && <AccessPicker groups={catalog.access} value={scopes} onChange={setScopes} readOnly={readOnly} />}
       <div className="space-y-2">
         <h3 className="text-sm font-medium">IP addresses {rules.length === 0 && <span className="font-normal text-muted-foreground">· any address</span>}</h3>
         {rules.map((r, i) => (
@@ -128,7 +118,7 @@ export function AccessForm({ integration, readOnly }: { integration: Integration
         ))}
         {!readOnly && <Button type="button" size="sm" variant="outline" onClick={() => setRules([...rules, { cidr: '', action: 'ALLOW', note: '' }])}><Plus className="size-4" /> Add address</Button>}
       </div>
-      {!readOnly && <div className="flex justify-end"><Button size="sm" disabled={!dirty || change.isPending} onClick={() => change.mutate({ method: 'put', path: `/${integration.id}/access`, body: { scopes, ip_rules: rules.filter((r) => r.cidr) } })}>Save access</Button></div>}
+      {!readOnly && <div className="flex justify-end"><Button size="sm" disabled={!dirty || change.isPending} onClick={() => change.mutate({ method: 'put', path: `/${integration.id}/access`, body: { scopes: tidy(scopes, catalog?.access ?? []), ip_rules: rules.filter((r) => r.cidr) } })}>Save access</Button></div>}
     </div>
   )
 }

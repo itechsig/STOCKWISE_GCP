@@ -356,7 +356,7 @@ class SalesOrderTest extends TestCase
         $o = $this->legacy($sales, $this->payload());
         DB::table('sales_orders')->where('id', $o->id)->update(['updated_at' => now()->subDays(2)]);
         $since = ['updated_since' => now()->subDay()->toIso8601String()];
-        $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, false)->first();
+        $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, new \App\Services\Integration\Access(['sales_orders.read']))->first();
         $this->assertSame('COURIER', $read()['delivery_method']);
         $this->assertNull($read($since));
         // delivered by us: the DMS picks the driver, a note about one is not kept
@@ -374,7 +374,7 @@ class SalesOrderTest extends TestCase
         [$id, $url] = $this->approved();
         DB::table('sales_orders')->where('id', $id)->update(['updated_at' => now()->subDays(2)]);
         DB::table('item_requests')->update(['updated_at' => now()->subDays(2)]);
-        $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, false)->first();
+        $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, new \App\Services\Integration\Access(['sales_orders.read']))->first();
         $this->assertSame([], $read()['pickups']); // the warehouse has not looked at it yet
         $this->assertSame(['COURIER', 'JNE'], [$read()['delivery_method'], $read()['delivery_note']]);
         $since = ['updated_since' => now()->subDay()->toIso8601String()];
@@ -393,7 +393,17 @@ class SalesOrderTest extends TestCase
 
         $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
         $f = DB::table('item_request_fulfillments')->value('id');
+        $this->assertSame([], $this->getJson($url)->json('data.ready'));
+        // Ready to ship: the photo may be left out; the order and the DMS see it at once
+        $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/confirm", ['photo' => $png])->assertOk()->assertJsonPath('data.fulfillments.0.ready.photo', true)->assertJsonPath('data.status', 'SIAP_DISERAHKAN');
+        $this->assertSame(['READY', 'READY'], array_column($read($since)['pickups'], 'status'));
+        $this->assertNotNull($read($since)['pickups'][0]['ready_at']);
+        $this->getJson($url)->assertJsonPath('data.ready.0.id', $f)->assertJsonPath('data.ready.0.photo', true);
+        $this->get("{$url}/shipments/{$f}/photo?slot=ready")->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/confirm")->assertUnprocessable(); // said once
+        // Pickup
         $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/handover", ['photo' => $png, 'signature' => $png, 'received_by' => 'Budi (driver)', 'note' => 'B 1 XY'])->assertOk();
+        $this->getJson($url)->assertJsonPath('data.ready', [])->assertJsonPath('data.shipments.0.ready.photo', true);
         $this->assertEquals([$a->code => ['HANDED_OVER', $a->address, 'Budi (driver)', ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['HANDED_OVER', 'Jl. Gudang B', 'Budi (driver)', ['PEN.001' => 3]]], $stops());
     }
 
@@ -416,7 +426,7 @@ class SalesOrderTest extends TestCase
         $payload['lines'][$pen]['warehouse_id'] = $other;
         $service->update($o->refresh(), $sales, $payload);
         $this->assertSame($other, $at($o));
-        $line = collect(app(DataReader::class)->page('sales_orders', [], false)->first()['items'])->firstWhere('item_code', 'PEN.001');
+        $line = collect(app(DataReader::class)->page('sales_orders', [], new \App\Services\Integration\Access(['sales_orders.read']))->first()['items'])->firstWhere('item_code', 'PEN.001');
         $this->assertSame(['GD-B', 'Jl. Gudang B'], [$line['warehouse_code'], $line['warehouse_address']]);
         $this->assertSame($other, SalesOrderService::pickupWarehouse($o->id, $this->pen->id));
         // a warehouse that is not used any more is refused

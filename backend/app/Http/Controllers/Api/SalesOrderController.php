@@ -130,6 +130,8 @@ class SalesOrderController extends Controller
             'purchasing' => app(SalesOrderPurchasing::class)->of($o->id),
             // prepared and waiting to be handed over
             'prepared' => $dos->contains(fn ($d) => in_array($d->status, ItemRequestFulfillmentService::OPEN, true)),
+            // made ready by the warehouse, waiting to be picked up
+            'ready' => $this->service->readyGoods($o),
             // where the DMS says the delivery is
             'deliveries' => app(DeliveryTracking::class)->of([$o->id])->get($o->id, []),
             // the connection that reads it there; null = none is set up
@@ -214,11 +216,12 @@ class SalesOrderController extends Controller
         return $this->show($this->service->received($order, $fulfillment, $request->user(), $data));
     }
 
-    /** GET /sales-orders/{order}/shipments/{fulfillment}/photo — the proof of receipt. */
+    /** GET /sales-orders/{order}/shipments/{fulfillment}/photo?slot=ready — the proof of receipt, or of the goods ready to ship. */
     public function deliveredPhoto(SalesOrder $order, int $fulfillment): \Symfony\Component\HttpFoundation\StreamedResponse
     {
-        abort_unless(in_array($fulfillment, array_column($this->service->shipments($order), 'id'), true), 404);
-        $p = \App\Models\TrackingPhoto::where(['entity' => \App\Services\ItemRequestFulfillmentService::PHOTO_ENTITY, 'entity_id' => $fulfillment, 'slot' => 'delivered'])->first();
+        $slot = request()->query('slot') === 'ready' ? 'ready' : 'delivered';
+        abort_unless(in_array($fulfillment, [...array_column($this->service->shipments($order), 'id'), ...array_column($this->service->readyGoods($order), 'id')], true), 404);
+        $p = \App\Models\TrackingPhoto::where(['entity' => \App\Services\ItemRequestFulfillmentService::PHOTO_ENTITY, 'entity_id' => $fulfillment, 'slot' => $slot])->first();
         abort_unless($p && \Illuminate\Support\Facades\Storage::disk('local')->exists($p->path), 404);
 
         return \Illuminate\Support\Facades\Storage::disk('local')->response($p->path, null, ['Content-Type' => $p->mime ?? 'image/jpeg', 'Cache-Control' => 'private, max-age=3600']);

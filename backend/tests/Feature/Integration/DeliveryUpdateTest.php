@@ -118,6 +118,27 @@ class DeliveryUpdateTest extends IntegrationTestCase
         $this->assertNull($read());
     }
 
+    /** docs/dms-import.json, imported as it is, against an answer as the DMS gives it. */
+    public function test_the_prepared_connection_to_the_dms_works_once_its_key_is_typed(): void
+    {
+        $a = $this->order('SO/XII/26/006');
+        $b = $this->order('SO/XII/26/010');
+        $file = json_decode(file_get_contents(base_path('../docs/dms-import.json')), true);
+        $i = $this->postJson('/api/integrations/import', ['file' => $file])->assertCreated()->json('data.id');
+        $this->putJson("/api/integrations/{$i}/credentials", ['auth_type' => 'BEARER', 'secret' => ['token' => 'dms_test']])->assertOk();
+        $this->postJson("/api/integrations/{$i}/status", ['status' => 'ACTIVE'])->assertOk();
+        $this->postJson('/api/integrations/syncs/'.DB::table('integration_syncs')->value('id').'/toggle', ['is_active' => true])->assertOk();
+        $row = fn (string $so, string $dr, string $s, string $label, array $trips = []) => ['soNumber' => $so, 'requestNumber' => $dr, 'status' => $s, 'statusLabel' => $label, 'neededBy' => '2026-12-23T10:00:00+00:00', 'updatedAt' => '2026-12-24T07:35:01+00:00', 'deliveries' => $trips];
+        Http::fake(['*' => Http::response(['data' => [$row('SO/XII/26/006', 'DR-000017', 'received', 'Diterima DMS'), $row('SO/LAIN', 'DR-1', 'received', 'Diterima DMS'),
+            $row('SO/XII/26/010', 'DR-000021', 'scheduled', 'Dijadwalkan', [['tripNumber' => 'TRIP-00002', 'date' => '2026-12-29', 'status' => 'scheduled']])], 'meta' => ['page' => 1, 'per_page' => 50, 'total' => 3, 'last_page' => 1]])]);
+        $this->postJson("/api/sales-orders/{$a->id}/read-dms")->assertOk()->assertJsonPath('data.ok', true);
+        Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://dms-605215261237.asia-southeast2.run.app/api/v1/erp/delivery-status') && $r->hasHeader('Authorization', 'Bearer dms_test'));
+        $of = fn ($o) => array_values(array_intersect_key($d = $this->getJson("/api/sales-orders/{$o->id}")->json('data.deliveries.0'), ['number' => 1, 'status' => 1, 'label' => 1])) + ['note' => $d['steps'][0]['note']];
+        $this->assertSame(['DR-000017', 'ACCEPTED', 'Diterima DMS', 'note' => null], $of($a)); // taken in by the DMS, not received by the customer
+        $this->assertSame(['DR-000021', 'ACCEPTED', 'Dijadwalkan', 'note' => 'TRIP-00002'], $of($b));
+        $this->assertSame(0, DB::table('integration_sync_errors')->count());
+    }
+
     public function test_what_is_refused(): void
     {
         $ok = $this->order('SO/OK');

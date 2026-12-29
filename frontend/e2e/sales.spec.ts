@@ -131,7 +131,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' })).ok()).toBeTruthy()
   await step('waiting Director')
   expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' })).ok()).toBeTruthy()
-  await step('ready for pickup')
+  await step('being prepared')
   await shot('t-so-warehouse')
   expect(errors).toEqual([])
 })

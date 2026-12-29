@@ -83,7 +83,7 @@ class Webhooks
             return $d;
         }
         $e = $d->event;
-        $body = (string) json_encode(['id' => $e->uuid, 'type' => $e->type, 'occurred_at' => $e->occurred_at->toIso8601String(), 'instance' => config('integration.instance'), 'data' => $e->payload], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $body = (string) json_encode(['id' => $e->uuid, 'type' => $e->type, 'occurred_at' => $e->occurred_at->toIso8601String(), 'instance' => config('integration.instance'), 'data' => $s->integration->access()->trim(ApiCatalog::eventEntity($e->type), (array) $e->payload)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $r = $this->client->request($s->integration, 'POST', (string) $s->url, [
             'headers' => ['Content-Type' => 'application/json', 'X-Stockwise-Event' => $e->type, 'X-Stockwise-Event-Id' => $e->uuid, 'X-Stockwise-Signature' => self::sign($body, $s->secret)],
             // the receiver checks our signature; the integration's own credentials go only to its own base URL

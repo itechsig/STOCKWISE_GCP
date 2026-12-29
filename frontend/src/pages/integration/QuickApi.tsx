@@ -1,36 +1,29 @@
 import { useState } from 'react'
 import { Copy, Loader2, PlugZap } from 'lucide-react'
 import { useCatalog, useChange, type Integration } from '@/features/integration/api'
+import { tidy } from '@/features/integration/access'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { Check, copy, Field } from './common'
+import { AccessPicker } from './AccessPicker'
+import { copy, Field } from './common'
 
 interface Made { data: Integration; plain_key: string; example: string }
 type Shown = Made & { docs?: { url: string; openapi_url: string } }
 
-const reading = (scopes: string[]) => scopes.filter((s) => s.endsWith('.read'))
-/** a choice of its own: money, and what the other system may write */
-const EXTRA = [['prices.read', 'Include prices'], ['accounting.read', 'Accounting'], ['deliveries.update', 'Report deliveries (DMS)']] as const
-
-/** An API key for another system in one step: its name and what it may read. The details can be changed later under Access & keys. */
+/** An API key for another system in one step: its name and what it may use. It can be changed later under Access & keys. */
 export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id: number) => void }) {
   const { data: catalog } = useCatalog()
   const make = useChange<Made>(false)
   const docs = useChange<{ data: { url: string; openapi_url: string } }>(false)
   const [name, setName] = useState('')
   const [days, setDays] = useState('365')
-  const [groups, setGroups] = useState<string[]>(['Master data', 'Inventory'])
-  const [extra, setExtra] = useState<string[]>([])
+  const [scopes, setScopes] = useState<string[]>([])
   const [made, setMade] = useState<Shown | null>(null)
-  const offered = (catalog?.scope_groups ?? []).filter((g) => !g.scopes.includes('prices.read'))
-  const all = offered.length > 0 && offered.every((g) => groups.includes(g.label))
-  const scopes = [...offered.filter((g) => groups.includes(g.label)).flatMap((g) => reading(g.scopes)), ...extra]
-  const flip = (list: string[], v: string, on: boolean) => (on ? [...list, v] : list.filter((x) => x !== v))
 
-  const create = () => make.mutate({ path: '/quick', body: { name: name.trim(), scopes, expires_in_days: days ? Number(days) : null } }, {
+  const create = () => make.mutate({ path: '/quick', body: { name: name.trim(), scopes: tidy(scopes, catalog?.access ?? []), expires_in_days: days ? Number(days) : null } }, {
     onSuccess: (r) => {
       setMade(r)
       // the key is what counts: without the documentation link the rest still works
@@ -39,23 +32,17 @@ export function QuickApi({ onClose, onOpen }: { onClose: () => void; onOpen: (id
   })
   if (made) return <Ready made={made} onClose={onClose} onOpen={() => onOpen(made.data.id)} />
   return (
-    <Modal open onClose={onClose} title="Create API key" className="max-w-lg" footer={<><Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
+    <Modal open onClose={onClose} title="Create API key" className="max-w-2xl" footer={<><Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
       <Button size="sm" disabled={!name.trim() || scopes.length === 0 || make.isPending} onClick={create}>{make.isPending && <Loader2 className="size-4 animate-spin" />} Create</Button></>}>
       <div className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
           <Field label="For which system *" htmlFor="q-name"><Input id="q-name" autoFocus maxLength={120} placeholder="e.g. Website, POS, ERP" value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Valid for" htmlFor="q-days"><Select id="q-days" value={days} onChange={(e) => setDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="">No end</option></Select></Field>
         </div>
-        <fieldset>
-          <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium">Data it may read
-            <button type="button" className="text-xs font-normal text-primary hover:underline" onClick={() => setGroups(all ? [] : offered.map((g) => g.label))}>{all ? 'Clear' : 'Select all'}</button></legend>
-          <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
-            {offered.map((g) => <Check key={g.label} label={g.label} checked={groups.includes(g.label)} onChange={(on) => setGroups(flip(groups, g.label, on))} />)}
-          </div>
-          <div className="mt-3 grid gap-x-6 gap-y-2.5 border-t pt-3 sm:grid-cols-2">
-            {EXTRA.map(([k, label]) => <Check key={k} label={label} checked={extra.includes(k)} onChange={(on) => setExtra(flip(extra, k, on))} />)}
-          </div>
-        </fieldset>
+        <div>
+          <p className="mb-2 text-sm font-medium">What it may use *</p>
+          {catalog && <AccessPicker groups={catalog.access} value={scopes} onChange={setScopes} />}
+        </div>
       </div>
     </Modal>
   )

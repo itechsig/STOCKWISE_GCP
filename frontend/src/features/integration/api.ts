@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import type { AccessGroup } from './access'
 
 /** API & Integration Management (docs/api-integration-plan.md). A stored secret never comes back from the server. */
 
@@ -45,7 +46,7 @@ export interface Integration extends IntegrationHead {
 export interface CatalogField { path: string; type: string; required?: boolean; label?: string }
 export interface CatalogEntity { key: string; label: string; scope?: string; fields: CatalogField[] }
 export interface Catalog {
-  scopes: Record<string, string>; scope_groups: { label: string; scopes: string[] }[]; events: { type: string; label: string; scope: string }[]; connectors: Record<string, string>; in_entities: CatalogEntity[]; out_entities: CatalogEntity[]
+  access: AccessGroup[]; events: { type: string; label: string; scope: string }[]; connectors: Record<string, string>; in_entities: CatalogEntity[]; out_entities: CatalogEntity[]
   types: string[]; functions: { fn: string; label: string; args: string[] }[]; operators: string[]
 }
 

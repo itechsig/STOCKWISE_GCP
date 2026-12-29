@@ -38,7 +38,7 @@ class PublishedApiController extends Controller
         if ($unknown = array_diff(array_keys($request->query()), array_keys($spec['params']))) {
             throw ValidationException::withMessages([reset($unknown) => 'Unknown parameter. Known: '.implode(', ', array_keys($spec['params'])).'.']);
         }
-        $p = $this->reader->page($spec['entity'], $f, $this->prices($request));
+        $p = $this->reader->page($spec['entity'], $f, $this->integration($request)->access());
 
         return new JsonResponse(['data' => $p->items(), 'meta' => ['page' => $p->currentPage(), 'per_page' => $p->perPage(), 'total' => $p->total(), 'last_page' => $p->lastPage()]]);
     }
@@ -46,7 +46,7 @@ class PublishedApiController extends Controller
     public function show(Request $request, string $key): JsonResponse
     {
         $spec = ApiCatalog::endpoints()[$request->route()->defaults['endpoint']];
-        $row = $this->reader->find($spec['entity'], $key, $this->prices($request));
+        $row = $this->reader->find($spec['entity'], $key, $this->integration($request)->access());
         abort_if($row === null, 404, 'Not found.');
 
         return new JsonResponse(['data' => $row]);
@@ -67,7 +67,7 @@ class PublishedApiController extends Controller
                 'lines' => array_map(fn ($l) => ['item_id' => $l['item']?->id, 'deskripsi_barang' => $l['description'], 'qty' => $l['qty'], 'satuan' => $l['unit'], 'note' => $l['note']], $this->lines($data['items']))],
         );
 
-        return new JsonResponse(['data' => $this->reader->find('requests', $made->number, false)], 201);
+        return new JsonResponse(['data' => $this->reader->find('requests', $made->number, $integration->access())], 201);
     }
 
     /** POST /purchase-requests: a Draft Purchase Request; a purchase order always goes through the Purchase Information. */
@@ -120,17 +120,12 @@ class PublishedApiController extends Controller
     /** GET /openapi.json: the documentation of what this key may use. */
     public function openapi(Request $request): JsonResponse
     {
-        return new JsonResponse(OpenApi::document($this->integration($request)->scopes->pluck('scope')->all()));
+        return new JsonResponse(OpenApi::document($this->integration($request)->access()));
     }
 
     private function integration(Request $request): Integration
     {
         return $request->attributes->get('integration');
-    }
-
-    private function prices(Request $request): bool
-    {
-        return $this->integration($request)->hasScope('prices.read');
     }
 
     private static function itemRules(): array

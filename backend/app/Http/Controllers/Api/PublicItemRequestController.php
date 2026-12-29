@@ -290,7 +290,7 @@ class PublicItemRequestController extends Controller
                     'decision' => $l->decision, 'reject_reason' => $l->reject_reason, 'short_reason' => $l->short_reason,
                     // how much was approved / already handed over, and where this item stands
                     'approved_qty' => $l->approved_qty, 'fulfilled_qty' => (float) $l->fulfilled_qty,
-                    'line_status_label' => ItemRequestFulfillmentService::lineLabel($l, $r, ItemRequestFulfillmentService::lineStatus($l, $r, $prepared, false))]),
+                    'line_status_label' => ItemRequestFulfillmentService::lineLabel($l, $r, ItemRequestFulfillmentService::lineStatus($l, $r, $prepared, $r->status === 'SIAP_DISERAHKAN'))]),
                 'timeline' => ItemRequestApprovalService::timeline($r),
                 'received_by' => $r->received_by_name,
                 // the images attached to the request (GET public/request-status/image?token=&slot=)

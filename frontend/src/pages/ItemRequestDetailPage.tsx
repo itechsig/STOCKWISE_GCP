@@ -684,6 +684,7 @@ const FULFIL_TONE: Record<Fulfillment['status'], [string, string]> = {
 function FulfillmentRow({ reqId, f, sale, several, items }: { reqId: number; f: Fulfillment; sale: boolean; several: boolean; items: boolean }) {
   const photo = useFulfillmentFile(reqId, f.id, 'handover', f.photo)
   const sign = useFulfillmentFile(reqId, f.id, 'signature', f.signature)
+  const readyPhoto = useFulfillmentFile(reqId, f.id, 'ready', !!f.ready?.photo)
   const npbgId = f.lines.find((l) => l.npbg_id)?.npbg_id
   return (
     <li className="space-y-2 p-4 text-sm">
@@ -692,7 +693,7 @@ function FulfillmentRow({ reqId, f, sale, several, items }: { reqId: number; f: 
           {several && <span className="font-semibold">#{f.seq}</span>}
           {npbgId ? <Link to={`/npbg/${npbgId}`} className=" text-primary hover:underline">{f.no_npbg}</Link> : <span className="">{f.no_npbg}</span>}
         </div>
-        <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', FULFIL_TONE[f.status][0])}>{sale ? (f.status === 'DISERAHKAN' ? 'Shipped' : 'Ready to ship') : FULFIL_TONE[f.status][1]}</span>
+        <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', FULFIL_TONE[f.status][0])}>{sale ? (f.status === 'DISERAHKAN' ? 'Picked up' : f.status === 'SIAP' ? 'Ready to ship' : 'Prepared') : FULFIL_TONE[f.status][1]}</span>
       </div>
       {items && <ul className="space-y-1">
         {f.lines.map((l) => (
@@ -706,9 +707,15 @@ function FulfillmentRow({ reqId, f, sale, several, items }: { reqId: number; f: 
       </ul>}
       <div className="text-xs text-muted-foreground">
         Prepared {fmtDateTime(f.prepared_at)}{f.prepared_by ? ` · ${f.prepared_by}` : ''}
-        {f.handed_at && <> · {sale ? 'shipped' : 'handed over'} {fmtDateTime(f.handed_at)}{f.handed_by ? ` · ${f.handed_by}` : ''} · {sale ? 'taken by' : 'received'} {f.received_by ?? '-'}</>}
+        {f.ready && <> · {sale ? 'ready to ship' : 'ready'} {fmtDateTime(f.ready.at)}{f.ready.by ? ` · ${f.ready.by}` : ''}</>}
+        {f.handed_at && <> · {sale ? 'picked up' : 'handed over'} {fmtDateTime(f.handed_at)}{f.handed_by ? ` · ${f.handed_by}` : ''} · {sale ? 'taken by' : 'received'} {f.received_by ?? '-'}</>}
       </div>
       {f.note && <div className="text-xs">{f.note}</div>}
+      {readyPhoto.data && (
+        <button type="button" onClick={() => openImage({ src: readyPhoto.data, alt: `Ready to ship #${f.seq}` })} className="block w-full cursor-zoom-in overflow-hidden rounded-md border bg-muted" title="View photo">
+          <img src={readyPhoto.data} alt={`Ready to ship #${f.seq}`} className="h-28 w-full object-cover" />
+        </button>
+      )}
       {f.status === 'DISERAHKAN' && (f.photo || f.signature) && (
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button type="button" onClick={() => openImage([{ src: photo.data, alt: `Handover photo #${f.seq}` }, ...(sign.data ? [{ src: sign.data, alt: `Tanda tangan ${f.received_by ?? ''}` }] : [])])}

@@ -92,7 +92,9 @@ export interface SoDelivery {
   steps: { id: number; status: TrackingStatus; label?: string | null; at: string; note: string | null }[]
 }
 
-export interface SoShipment { id: number; no: string | null; shipped_at: string | null; taken_by: string | null; note: string | null; delivered: { on: string; to: string | null; note: string | null; by: string | null; at: string | null } | null }
+/** goods the warehouse made ready to ship */
+export interface SoReady { at: string; by: string | null; photo: boolean }
+export interface SoShipment { ready?: SoReady | null; id: number; no: string | null; shipped_at: string | null; taken_by: string | null; note: string | null; delivered: { on: string; to: string | null; note: string | null; by: string | null; at: string | null } | null }
 
 export interface SoDetail extends So {
   customer_id: number
@@ -142,6 +144,8 @@ export interface SoDetail extends So {
   purchasing?: { item: string; number: string; step: 'PR' | 'PO' | 'DONE' | 'REJECTED'; stage: string }[]
   /** goods lie ready for the handover */
   prepared?: boolean
+  /** made ready to ship by the warehouse, not picked up yet */
+  ready?: (SoReady & { id: number; no: string | null })[]
   can_deliver: boolean
   activity: { id: number; action: string; note: string | null; user_name: string | null; at: string | null }[]
   /** the order's documents (the customer's PO …): only for who sees its prices */
@@ -249,9 +253,9 @@ export function useSoStep(id: number) {
   }
 }
 
-/** The proof of receipt of a shipment (needs the session). */
-export async function shipmentProof(order: number, shipment: number): Promise<Blob> {
-  return (await api.get(`/api/sales-orders/${order}/shipments/${shipment}/photo`, { responseType: 'blob' })).data as Blob
+/** The proof of receipt of a shipment, or of its goods ready to ship (needs the session). */
+export async function shipmentProof(order: number, shipment: number, slot: 'delivered' | 'ready' = 'delivered'): Promise<Blob> {
+  return (await api.get(`/api/sales-orders/${order}/shipments/${shipment}/photo`, { params: { slot }, responseType: 'blob' })).data as Blob
 }
 
 export function useCustomers(params: { search?: string; is_active?: string } = {}) {

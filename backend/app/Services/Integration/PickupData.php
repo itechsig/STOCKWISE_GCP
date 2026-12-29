@@ -3,6 +3,7 @@
 namespace App\Services\Integration;
 
 use App\Models\Npbg;
+use App\Services\ItemRequestFulfillmentService;
 use App\Services\SalesOrderService;
 use App\Support\SchemaCache;
 use Illuminate\Database\Query\Builder;
@@ -13,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 trait PickupData
 {
     private const PICKUP = ['delivery_order' => 'string', 'status' => 'string', 'warehouse_code' => 'string', 'warehouse_name' => 'string', 'warehouse_address' => 'string',
-        'prepared_at' => 'datetime', 'handed_over_at' => 'datetime', 'taken_by' => 'string',
+        'prepared_at' => 'datetime', 'ready_at' => 'datetime', 'handed_over_at' => 'datetime', 'taken_by' => 'string',
         'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'qty' => 'decimal', 'unit' => 'string']];
 
     private const PICKUP_STATUS = ['DISIAPKAN' => 'PREPARED', 'SIAP' => 'READY', 'DISERAHKAN' => 'HANDED_OVER'];
@@ -48,12 +49,13 @@ trait PickupData
         $lines = self::orderWork()->whereIn('g.owner_id', $orders)->whereIn('f.status', array_keys(self::PICKUP_STATUS))
             ->join('item_request_fulfillment_lines as l', 'l.item_request_fulfillment_id', '=', 'f.id')->join('item_request_lines as i', 'i.id', '=', 'l.item_request_line_id')
             ->orderBy('f.id')->orderBy('l.id')
-            ->get(['g.owner_id', 'f.id', 'f.status', 'f.no_npbg', 'f.prepared_at', 'f.handed_at', 'f.received_by_name', 'l.qty', 'l.handed_qty', 'l.npbg_id', 'l.warehouse_id', 'i.kode_barang', 'i.deskripsi_barang', 'i.satuan']);
+            ->get(['g.owner_id', 'f.id', 'f.item_request_id', 'f.status', 'f.no_npbg', 'f.prepared_at', 'f.handed_at', 'f.received_by_name', 'l.qty', 'l.handed_qty', 'l.npbg_id', 'l.warehouse_id', 'i.kode_barang', 'i.deskripsi_barang', 'i.satuan']);
 
         // one line may come from several warehouses: the stock movements know how much from which
         $moved = DB::table('stock_movements')->where('reference_type', (new Npbg)->getMorphClass())->whereIn('reference_id', $lines->pluck('npbg_id')->filter())
             ->whereIn('movement_type', ['RESERVATION', 'RELEASE_RESERVATION', 'STOCK_OUT'])->groupBy('reference_id', 'warehouse_id')
             ->selectRaw('reference_id, warehouse_id, SUM(reserved_after - reserved_before) as held, SUM(actual_before - actual_after) as gone')->get()->groupBy('reference_id');
+        $ready = ItemRequestFulfillmentService::readyMany($lines->unique('id'));
         $stops = [];
         foreach ($lines as $l) {
             $done = $l->status === 'DISERAHKAN';
@@ -72,7 +74,7 @@ trait PickupData
         return [collect($stops)->groupBy(fn ($s) => $s['of']->owner_id)->map(fn ($g) => $g->map(fn ($s) => [
             'delivery_order' => $s['of']->no_npbg, 'status' => self::PICKUP_STATUS[$s['of']->status], 'warehouse_code' => $warehouses->get($s['wh'])?->code,
             'warehouse_name' => $warehouses->get($s['wh'])?->name, 'warehouse_address' => $warehouses->get($s['wh'])?->address ?? null,
-            'prepared_at' => self::time($s['of']->prepared_at), 'handed_over_at' => self::time($s['of']->handed_at), 'taken_by' => $s['of']->received_by_name, 'items' => $s['items'],
+            'prepared_at' => self::time($s['of']->prepared_at), 'ready_at' => $ready[$s['of']->id]['at'] ?? null, 'handed_over_at' => self::time($s['of']->handed_at), 'taken_by' => $s['of']->received_by_name, 'items' => $s['items'],
         ])->values()->all()), $changed];
     }
 }

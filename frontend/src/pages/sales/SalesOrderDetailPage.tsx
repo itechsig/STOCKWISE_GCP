@@ -7,6 +7,7 @@ import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { DELIVERY, SO_ACTIVITY, SO_STATUS, TRACKING, trackingText, useReadDms, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
+import { REQUEST_STATUS, type ItemRequestStatus } from '@/features/itemRequests/api'
 import { SoFiles } from '@/components/sales/SoFiles'
 import { deliveryText } from '@/components/sales/DeliveryMethod'
 import { useQueryClient } from '@tanstack/react-query'
@@ -173,6 +174,8 @@ export function SalesOrderDetailPage() {
   const done = (msg: string) => ({ onSuccess: () => { toast.success(msg); setAsk(null) }, onError })
 
   // everything shipped, and what was shipped was received
+  const openReady = (r: { id: number; no: string | null }) => void shipmentProof(so.id, r.id, 'ready').then((b) => showBlob(b, { alt: `Ready to ship ${r.no ?? ''}` })).catch(onError)
+  const readyPhoto = (r: { id: number; no: string | null }) => <Button size="sm" variant="outline" className="h-8" onClick={() => openReady(r)}>Photo</Button>
   const finished = so.delivery === 'DELIVERED' || (so.delivery === 'FULL' && so.shipments.every((s) => s.delivered))
   const actions = <>
     {so.status === 'DRAFT' && can('so.create') && <Button size="sm" variant="outline" onClick={() => navigate(`/sales-orders/${so.id}/edit`)}><Pencil className="size-4" /> Edit</Button>}
@@ -189,7 +192,7 @@ export function SalesOrderDetailPage() {
   return (
     <DocPage back={{ to: '/sales-orders', label: 'Sales Orders' }} number={so.number} subtitle={so.customer_name} actions={actions}
       chatter={<Chatter type="sales_order" id={so.id} />}
-      status={<><Badge variant={SO_STATUS[so.status].variant}>{SO_STATUS[so.status].label}</Badge>{['CONFIRMED', 'DONE'].includes(so.status) && so.delivery && <Badge variant={DELIVERY[so.delivery].variant}>{DELIVERY[so.delivery].label}</Badge>}</>}
+      status={<><Badge variant={SO_STATUS[so.status].variant}>{SO_STATUS[so.status].label}</Badge>{['CONFIRMED', 'DONE'].includes(so.status) && so.delivery && (so.delivery === 'NONE' && so.ready?.length ? <Badge variant="success">Ready to ship</Badge> : <Badge variant={DELIVERY[so.delivery].variant}>{DELIVERY[so.delivery].label}</Badge>)}</>}
       aside={<>
         <DocSection title="Information">
           <MetaList items={[
@@ -238,21 +241,31 @@ export function SalesOrderDetailPage() {
         <DocSection title="Warehouse documents">
           {so.requests.length === 0 ? <p className="text-sm text-muted-foreground">No Item Request yet.{so.can_request ? ' Use Request from warehouse.' : ''}</p> : (
             <div className="grid gap-4 text-sm sm:grid-cols-2">
-              <div className="space-y-1"><div className="font-medium">Item Request</div>{so.requests.map((r) => <div key={r.id} className="flex justify-between gap-2"><Link className="text-primary hover:underline" to={`/item-requests/${r.id}`}>{r.number}</Link><span className="text-xs text-muted-foreground">{r.status.replaceAll('_', ' ').toLowerCase()}</span></div>)}</div>
-              <div className="space-y-1"><div className="font-medium">Delivery Order (Penjualan)</div>{so.delivery_orders.length === 0 ? <p className="text-muted-foreground">Not yet.</p> : so.delivery_orders.map((d) => <div key={d.no} className="flex justify-between gap-2">{d.id && can('npbg.view') ? <Link className="text-primary hover:underline" to={`/npbg/${d.id}`}>{d.no}</Link> : <span>{d.no}</span>}<span className="text-xs text-muted-foreground">{d.status === 'DISERAHKAN' ? 'shipped' : 'prepared'}</span></div>)}</div>
+              <div className="space-y-1"><div className="font-medium">Item Request</div>{so.requests.map((r) => <div key={r.id} className="flex justify-between gap-2"><Link className="text-primary hover:underline" to={`/item-requests/${r.id}`}>{r.number}</Link><span className="text-xs text-muted-foreground">{(r.status === 'SIAP_DISERAHKAN' ? 'Ready to ship' : r.status === 'DISIAPKAN' ? 'Prepared by warehouse' : REQUEST_STATUS[r.status as ItemRequestStatus]?.label ?? r.status).toLowerCase()}</span></div>)}</div>
+              <div className="space-y-1"><div className="font-medium">Delivery Order (Penjualan)</div>{so.delivery_orders.length === 0 ? <p className="text-muted-foreground">Not yet.</p> : so.delivery_orders.map((d) => <div key={d.no} className="flex justify-between gap-2">{d.id && can('npbg.view') ? <Link className="text-primary hover:underline" to={`/npbg/${d.id}`}>{d.no}</Link> : <span>{d.no}</span>}<span className="text-xs text-muted-foreground">{d.status === 'DISERAHKAN' ? 'picked up' : d.status === 'SIAP' ? 'ready to ship' : 'prepared'}</span></div>)}</div>
               {!!so.purchasing?.length && <div className="space-y-1 sm:col-span-2"><div className="font-medium">Purchasing</div>{so.purchasing.map((b, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3"><span>{b.item}</span><span className="text-xs text-muted-foreground">{b.number} · {b.stage}</span></div>)}</div>}
             </div>
           )}
         </DocSection>
       )}
-      {so.shipments.length > 0 && (
-        <DocSection title="Shipments" count={so.shipments.length} flush>
+      {so.shipments.length + (so.ready?.length ?? 0) > 0 && (
+        <DocSection title="Shipments" count={so.shipments.length + (so.ready?.length ?? 0)} flush>
           <ul className="divide-y">
+            {so.ready?.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <div className="font-medium">{r.no}</div>
+                  <div className="text-xs text-muted-foreground">Ready {fmtDateTime(r.at)}{r.by ? ` · ${r.by}` : ''}</div>
+                </div>
+                <div className="flex items-center gap-2"><Badge variant="success">Ready to ship</Badge>{r.photo && readyPhoto(r)}</div>
+              </li>
+            ))}
             {so.shipments.map((s) => (
               <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0">
                   <div className="font-medium">{s.no}</div>
-                  <div className="text-xs text-muted-foreground">Shipped {fmtDateTime(s.shipped_at)} · taken by {s.taken_by ?? '-'}{s.note ? ` · ${s.note}` : ''}</div>
+                  {s.ready && <div className="text-xs text-muted-foreground">Ready {fmtDateTime(s.ready.at)}{s.ready.by ? ` · ${s.ready.by}` : ''}{s.ready.photo && <> · <button type="button" className="text-primary hover:underline" onClick={() => openReady(s)}>photo</button></>}</div>}
+                  <div className="text-xs text-muted-foreground">Picked up {fmtDateTime(s.shipped_at)} · taken by {s.taken_by ?? '-'}{s.note ? ` · ${s.note}` : ''}</div>
                   {s.delivered && <div className="text-xs text-emerald-700 dark:text-emerald-300">Received by {s.delivered.to} on {fmtDate(s.delivered.on)}{s.delivered.note ? ` · ${s.delivered.note}` : ''} <span className="text-muted-foreground">(recorded by {s.delivered.by ?? '-'})</span></div>}
                 </div>
                 {s.delivered

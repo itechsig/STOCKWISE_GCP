@@ -7,7 +7,7 @@ const read = (x: Partial<SoDetail>) => soSteps(so(x)).map((s) => `${s.label}:${s
 const trip = (status: string) => [{ number: 'D1', status, at: '2026-12-26T02:00:00Z', driver: 'Joko', steps: [] }] as unknown as SoDetail['deliveries']
 
 test('in stock: no purchasing step, the warehouse works on it', () => {
-  expect(read({ prepared: true })).toEqual(['Order:done', 'Director approval:done', 'Verification:done', 'Approval:done', 'Warehouse:current(ready for pickup)', 'On delivery:todo', 'Delivered:todo'])
+  expect(read({ prepared: true })).toEqual(['Order:done', 'Director approval:done', 'Verification:done', 'Approval:done', 'Warehouse:current(being prepared)', 'On delivery:todo', 'Delivered:todo'])
 })
 
 test('the order by the Direktur, the item request by admin, the Manager and the Direktur, then the warehouse', () => {

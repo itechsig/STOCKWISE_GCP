@@ -29,7 +29,7 @@ class TrackingPhotoService
         // Request Barang serah terima: photo of the handover + the receiver's signature (served by ItemRequestController::handoverFile)
         'item_request' => ['item_request.view', 'item_request.handover', ['handover', 'signature']],
         // ... and per fulfilment (NPBG #1, #2 ...) since partial handovers (ItemRequestController::fulfillmentFile)
-        'item_request_fulfillment' => ['item_request.view', 'item_request.handover', ['handover', 'signature', 'delivered']],
+        'item_request_fulfillment' => ['item_request.view', 'item_request.handover', ['ready', 'handover', 'signature', 'delivered']],
         // ... and up to 3 images the requester attached to the request (served by ItemRequestController::image)
         'item_request_image' => ['item_request.view', 'item_request.create', ['img1', 'img2', 'img3']],
         // ... per item: up to 3 images of that item, shown beside its name (entity_id = item_request_lines.id)

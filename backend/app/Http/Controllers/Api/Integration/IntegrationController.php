@@ -9,6 +9,7 @@ use App\Models\Integration\IntegrationCredential;
 use App\Models\Integration\IntegrationEndpoint;
 use App\Models\Integration\IntegrationMapping;
 use App\Models\User;
+use App\Services\Integration\Access;
 use App\Services\Integration\ApiCatalog;
 use App\Services\Integration\ApiKeys;
 use App\Services\Integration\Connectors\ConnectorRegistry;
@@ -43,8 +44,7 @@ class IntegrationController extends Controller
         };
 
         return response()->json(['data' => [
-            'scopes' => ApiCatalog::SCOPES,
-            'scope_groups' => collect(ApiCatalog::GROUPS)->map(fn ($s, $label) => ['label' => $label, 'scopes' => $s])->values(),
+            'access' => Access::choices(),
             'events' => collect(ApiCatalog::EVENTS)->map(fn ($e, $k) => ['type' => $k, 'label' => $e[0], 'scope' => $e[1]])->values(),
             'connectors' => collect(ConnectorRegistry::CONNECTORS)->map(fn ($c) => $c::label()),
             'in_entities' => collect(EntityWriter::ENTITIES)->map(fn ($e, $k) => ['key' => $k, 'label' => $e[0], 'fields' => collect($e[1])->map(fn ($f, $n) => ['path' => $n, 'type' => $f[0], 'required' => $f[1], 'label' => $f[2]])->values()])->values(),
@@ -88,19 +88,19 @@ class IntegrationController extends Controller
     public function quick(Request $request, ApiKeys $keys): JsonResponse
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120', $this->freeName()], 'scopes' => ['required', 'array', 'min:1'], 'scopes.*' => ['string', 'distinct', Rule::in(array_keys(ApiCatalog::SCOPES))],
+            'name' => ['required', 'string', 'max:120', $this->freeName()], 'scopes' => ['required', 'array', 'min:1', $this->knownRights()],
             'expires_in_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
         ]);
         [$i, $plain] = DB::transaction(function () use ($data, $request, $keys) {
             $by = $request->user();
             $i = Integration::create(['name' => $data['name'], 'connector' => 'rest', 'uuid' => (string) Str::uuid(), 'status' => 'ACTIVE', 'created_by' => $by->id, 'updated_by' => $by->id]);
             $i->update(['service_user_id' => $this->serviceUser($i)->id]);
-            $i->scopes()->createMany(array_map(fn ($s) => ['scope' => $s], $data['scopes']));
+            $this->saveRights($i, $data['scopes']);
 
             return [$i, $keys->issue($i, mb_substr($data['name'], 0, 80), isset($data['expires_in_days']) ? now()->addDays((int) $data['expires_in_days']) : null, $by)[1]];
         });
         IntegrationEvents::forget();
-        $example = collect(ApiCatalog::endpoints())->first(fn ($e) => $e['method'] === 'GET' && ! isset($e['one']) && in_array($e['scope'], $data['scopes'], true));
+        $example = collect(ApiCatalog::endpoints())->first(fn ($e) => $e['method'] === 'GET' && ! isset($e['one']) && $i->access()->can($e['scope']));
 
         return response()->json(['data' => $this->full($i->refresh()), 'plain_key' => $plain, 'example' => $example['path'] ?? '/ping'], 201)->header('Cache-Control', 'no-store');
     }
@@ -155,7 +155,7 @@ class IntegrationController extends Controller
     public function access(Request $request, Integration $integration): JsonResponse
     {
         $data = $request->validate([
-            'scopes' => ['present', 'array'], 'scopes.*' => ['string', 'distinct', Rule::in(array_keys(ApiCatalog::SCOPES))],
+            'scopes' => ['present', 'array', $this->knownRights()],
             'ip_rules' => ['present', 'array', 'max:50'], 'ip_rules.*.cidr' => ['required', 'string', 'distinct', 'max:60', function ($a, $v, $fail) {
                 [$ip, $bits] = array_pad(explode('/', (string) $v, 2), 2, null);
                 $v6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
@@ -166,8 +166,7 @@ class IntegrationController extends Controller
             'ip_rules.*.action' => ['required', Rule::in(['ALLOW', 'DENY'])], 'ip_rules.*.note' => ['nullable', 'string', 'max:120'],
         ]);
         DB::transaction(function () use ($integration, $data, $request) {
-            $integration->scopes()->delete();
-            $integration->scopes()->createMany(array_map(fn ($s) => ['scope' => $s], $data['scopes']));
+            $this->saveRights($integration, $data['scopes']);
             $integration->ipRules()->delete();
             $integration->ipRules()->createMany(array_map(fn ($r) => ['cidr' => $r['cidr'], 'action' => $r['action'], 'note' => $r['note'] ?? null], $data['ip_rules']));
             $integration->update(['updated_by' => $request->user()->id]);
@@ -409,7 +408,7 @@ class IntegrationController extends Controller
             if (! $integration->hasScope(DataReader::scope($data['entity']))) {
                 throw ValidationException::withMessages(['entity' => 'Integrasi ini belum punya izin '.DataReader::scope($data['entity']).'.']);
             }
-            $sample = $reader->page($data['entity'], ['per_page' => 1], $integration->hasScope('prices.read'))->first();
+            $sample = $reader->page($data['entity'], ['per_page' => 1], $integration->access())->first();
         }
         if (! $sample) {
             throw ValidationException::withMessages(['sample' => 'Belum ada contoh data.']);
@@ -531,7 +530,27 @@ class IntegrationController extends Controller
         return $data;
     }
 
-    /** The user its documents belong to: no role, switched off, a password nobody knows. */
+    /** Rights the catalogue knows; a list of hundreds is checked in one go. */
+    private function knownRights(): \Closure
+    {
+        return function ($a, $v, $fail) {
+            foreach ((array) $v as $r) {
+                if (! is_string($r) || ! isset(Access::known()[$r])) {
+                    $fail('Hak akses tidak dikenal: '.(is_string($r) ? mb_substr($r, 0, 80) : '?').'.');
+
+                    return;
+                }
+            }
+        };
+    }
+
+    private function saveRights(Integration $i, array $rights): void
+    {
+        $i->scopes()->delete();
+        $i->scopes()->insert(array_map(fn ($r) => ['integration_id' => $i->id, 'scope' => $r], array_values(array_unique($rights))));
+        $i->unsetRelation('scopes');
+    }
+
     private function freeName(?Integration $i = null): \Closure
     {
         return function ($a, $v, $fail) use ($i) {
@@ -541,6 +560,7 @@ class IntegrationController extends Controller
         };
     }
 
+    /** The user its documents belong to: no role, switched off, a password nobody knows. */
     private function serviceUser(Integration $i): User
     {
         return User::create(['name' => mb_substr("API: {$i->name}", 0, 150), 'username' => 'api-'.substr($i->uuid, 0, 13), 'password' => Str::random(64), 'position' => 'API Integration', 'is_active' => false]);
@@ -557,7 +577,7 @@ class IntegrationController extends Controller
         $i->load('keys', 'scopes', 'ipRules', 'endpoints', 'mappings.fields', 'credential');
 
         return $this->head($i) + [
-            'scopes' => $i->scopes->pluck('scope')->sort()->values(), 'ip_rules' => $i->ipRules->map->only('cidr', 'action', 'note'), 'keys' => $i->keys->map(fn ($k) => $this->key($k)),
+            'scopes' => collect(Access::expand($i->scopes->pluck('scope')))->sort()->values(), 'ip_rules' => $i->ipRules->map->only('cidr', 'action', 'note'), 'keys' => $i->keys->map(fn ($k) => $this->key($k)),
             'credential' => $i->credential ? ['auth_type' => $i->credential->auth_type, 'hint' => (object) ($i->credential->hint ?? []), 'updated_at' => $i->credential->created_at?->toIso8601String()] : null,
             'endpoints' => $i->endpoints, 'mappings' => $i->mappings->map(fn ($m) => $this->mapping($m)),
         ];

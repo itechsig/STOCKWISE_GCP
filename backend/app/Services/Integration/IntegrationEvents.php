@@ -45,6 +45,7 @@ final class IntegrationEvents
             }
         });
         ItemRequestFulfillment::created(fn (ItemRequestFulfillment $f) => self::emit('npbg.created', $f->no_npbg, fn () => self::fulfillment($f)));
+        ItemRequestFulfillment::updated(fn (ItemRequestFulfillment $f) => $f->wasChanged('status') && $f->status === 'SIAP' ? self::emit('npbg.ready', $f->no_npbg, fn () => self::fulfillment($f)) : null);
         ItemRequestFulfillment::updated(fn (ItemRequestFulfillment $f) => $f->wasChanged('status') && $f->status === 'DISERAHKAN' ? self::emit('npbg.completed', $f->no_npbg, fn () => self::fulfillment($f)) : null);
         // a "Menunggu PO" entry becomes a purchase order when it leaves that status
         PurchaseOrder::created(fn (PurchaseOrder $p) => $p->status !== PpbApprovalService::WAITING ? self::emit('purchasing.order.created', $p->number, fn () => self::order($p)) : null);

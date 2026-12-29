@@ -22,14 +22,14 @@ class DeliveryTracking
 
     public const STATUSES = ['ACCEPTED', 'ASSIGNED', 'PICKED_UP', 'ON_THE_WAY', 'ARRIVED', 'DELIVERED', 'FAILED', 'CANCELLED'];
 
-    /** other words for them, as delivery systems write them (compared without case, spaces and signs) */
+    /** other words for them, as delivery systems write them (compared without case, spaces and signs); RECEIVED is left out: the DMS says it of an order it took in */
     private const WORDS = [
         'ACCEPTED' => ['NEW', 'CREATED', 'OPEN', 'PENDING', 'REQUESTED', 'CONFIRMED', 'APPROVED', 'SCHEDULED', 'PLANNED', 'WAITING', 'BARU', 'MENUNGGU', 'DISETUJUI', 'DIJADWALKAN', 'TERJADWAL'],
         'ASSIGNED' => ['DRIVER_ASSIGNED', 'DITUGASKAN', 'DRIVER_DITUGASKAN'],
         'PICKED_UP' => ['PICKUP', 'PICKED', 'LOADED', 'LOADING', 'DIAMBIL', 'DIMUAT', 'SUDAH_DIAMBIL'],
         'ON_THE_WAY' => ['IN_TRANSIT', 'TRANSIT', 'OTW', 'ON_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERING', 'DEPARTED', 'DIKIRIM', 'SEDANG_DIKIRIM', 'DALAM_PERJALANAN', 'DALAM_PENGIRIMAN'],
         'ARRIVED' => ['ARRIVED_AT_DESTINATION', 'TIBA', 'SAMPAI', 'TIBA_DI_TUJUAN', 'SAMPAI_TUJUAN'],
-        'DELIVERED' => ['COMPLETED', 'COMPLETE', 'DONE', 'FINISHED', 'SUCCESS', 'RECEIVED', 'SELESAI', 'TERKIRIM'],
+        'DELIVERED' => ['COMPLETED', 'COMPLETE', 'DONE', 'FINISHED', 'SUCCESS', 'SELESAI', 'TERKIRIM'],
         'FAILED' => ['UNDELIVERED', 'DELIVERY_FAILED', 'RETURNED', 'REJECTED', 'GAGAL', 'GAGAL_KIRIM', 'DITOLAK', 'DIKEMBALIKAN'],
         'CANCELLED' => ['CANCELED', 'CANCEL', 'VOID', 'BATAL', 'DIBATALKAN'],
     ];

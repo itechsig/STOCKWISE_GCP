@@ -44,7 +44,7 @@ export function soSteps(so: SoDetail): TimelineStep[] {
     ] : []),
     // a closed order may have shipped only a part
     step('warehouse', 'Warehouse', shipped ? 'done' : closed ? (so.delivery === 'PARTIAL' ? 'done' : 'skipped') : moving || (cleared && (!waiting || so.prepared)) ? 'current' : 'todo', null,
-      closed || shipped ? null : [so.delivery === 'PARTIAL' && 'partly shipped', moving ? 'handover not recorded' : so.prepared && 'ready for pickup'].filter(Boolean).join(' · ') || null),
+      closed || shipped ? null : [so.delivery === 'PARTIAL' && 'partly shipped', moving ? 'handover not recorded' : so.ready?.length ? (so.delivery_method === 'PICKUP' ? 'ready for pickup' : 'ready to ship') : so.prepared && 'being prepared'].filter(Boolean).join(' · ') || null),
     ...(so.delivery_method === 'DELIVERY' ? [step('delivery', 'On delivery', received ? 'done' : closed ? 'skipped' : trip?.status === 'FAILED' ? 'rejected' : trip || shipped ? 'current' : 'todo', null,
       received || !trip ? null : [trackingText(trip), trip.driver].filter(Boolean).join(' · '))] : []),
     step('delivered', 'Delivered', received ? 'done' : closed ? 'skipped' : shipped && so.delivery_method !== 'DELIVERY' ? 'current' : 'todo', trip?.status === 'DELIVERED' ? trip.at : null),

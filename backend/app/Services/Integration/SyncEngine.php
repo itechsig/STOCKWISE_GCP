@@ -146,7 +146,7 @@ class SyncEngine
         $entity = $sync->mapping->entity;
         $key = DataReader::ENTITIES[$entity][1];
         $filter = ['page' => $run->page, 'per_page' => min(100, $sync->batch_size)] + (($s = $this->since($sync, $run)) ? ['updated_since' => $s] : []);
-        $page = $this->reader->page($entity, $filter, $sync->integration->hasScope('prices.read'), steady: true);
+        $page = $this->reader->page($entity, $filter, $sync->integration->access(), steady: true);
         $count = ['created' => 0, 'updated' => 0, 'skipped' => 0, 'conflicts' => 0, 'failed' => 0];
         $links = IntegrationRecordLink::where(['integration_id' => $sync->integration_id, 'direction' => 'OUT', 'entity' => $this->linkName($sync)])
             ->whereIn('external_id', array_map(fn ($r) => (string) $r[$key], $page->items()))->get()->keyBy('external_id');

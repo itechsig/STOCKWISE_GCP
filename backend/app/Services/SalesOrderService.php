@@ -350,11 +350,24 @@ class SalesOrderService
         }
         $iso = fn ($t) => $t?->copy()->timezone(config('app.timezone'))->toIso8601String();
 
-        return ItemRequestFulfillment::whereIn('item_request_id', $requests)->where('status', 'DISERAHKAN')->orderBy('id')->get()->map(fn ($f) => [
-            'id' => $f->id, 'no' => $f->no_npbg, 'shipped_at' => $iso($f->handed_at), 'taken_by' => $f->received_by_name, 'note' => $f->note,
+        $rows = ItemRequestFulfillment::whereIn('item_request_id', $requests)->where('status', 'DISERAHKAN')->orderBy('id')->get();
+        $ready = ItemRequestFulfillmentService::readyMany($rows);
+
+        return $rows->map(fn ($f) => [
+            'id' => $f->id, 'no' => $f->no_npbg, 'shipped_at' => $iso($f->handed_at), 'taken_by' => $f->received_by_name, 'note' => $f->note, 'ready' => $ready[$f->id] ?? null,
             'delivered' => self::deliveredReady() && $f->delivered_on ? ['on' => $f->delivered_on->toDateString(), 'to' => $f->delivered_to, 'note' => $f->delivered_note,
                 'by' => User::whereKey($f->delivered_by)->value('name'), 'at' => $iso($f->delivered_recorded_at)] : null,
         ])->all();
+    }
+
+    /** @return list<array{id:int, no:?string, at:string, by:?string, photo:bool}> made ready by the warehouse, not picked up yet */
+    public function readyGoods(SalesOrder $order): array
+    {
+        $requests = array_column($this->gate->requests(self::OWNER, $order->id), 'id');
+        $rows = $requests === [] ? collect() : ItemRequestFulfillment::whereIn('item_request_id', $requests)->where('status', 'SIAP')->orderBy('id')->get();
+        $ready = ItemRequestFulfillmentService::readyMany($rows);
+
+        return $rows->map(fn ($f) => ['id' => $f->id, 'no' => $f->no_npbg] + ($ready[$f->id] ?? ['at' => $f->updated_at->toIso8601String(), 'by' => null, 'photo' => false]))->values()->all();
     }
 
     /** The customer received a shipment: who, when, and the photo of the signed delivery note. Said once. */

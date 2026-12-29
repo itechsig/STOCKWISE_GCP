@@ -211,7 +211,8 @@ export interface FulfillPlanLine {
 export interface Fulfillment {
   id: number
   seq: number
-  /** DISIAPKAN: prepared, waiting for its serah terima (Gudang: one step) · SIAP: older ready ones · DISERAHKAN */
+  /** DISIAPKAN: prepared, waiting for its serah terima (a Sales Order: first ready to ship, SIAP) · DISERAHKAN */
+  ready?: { at: string; by: string | null; photo: boolean } | null
   status: 'DISIAPKAN' | 'SIAP' | 'DISERAHKAN'
   no_npbg: string | null
   prepared_at: string | null
@@ -589,6 +590,19 @@ export function useHandover(id: number, fulfillmentId?: number | null) {
   })
 }
 
+/** The prepared goods are ready to ship; a photo of them may go along. */
+export function useReadyToShip(id: number, fulfillmentId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (photo: string | null) => (await api.post<{ data: ItemRequestDetail }>(`/api/item-requests/${id}/fulfillments/${fulfillmentId}/confirm`, { photo })).data.data,
+    meta: { successMessage: false },
+    onSuccess: (d) => {
+      toast.success(`${d.origin?.number ?? d.number}: ready to ship.`)
+      return Promise.all([qc.invalidateQueries({ queryKey: ['item-requests'] }), qc.invalidateQueries({ queryKey: ['sales-orders'] })])
+    },
+  })
+}
+
 /** Gudang gives what the stock has now: one NPBG; the shortage may go to a Draft PPB. */
 export function useFulfill(id: number) {
   const qc = useQueryClient()
@@ -616,7 +630,7 @@ export function useCloseRemaining(id: number) {
 }
 
 /** One serah terima's photo / signature as an object URL. */
-export function useFulfillmentFile(id: number, fulfillmentId: number, slot: 'handover' | 'signature', enabled: boolean) {
+export function useFulfillmentFile(id: number, fulfillmentId: number, slot: 'handover' | 'signature' | 'ready', enabled: boolean) {
   return useQuery({
     queryKey: ['item-requests', id, 'fulfillment-file', fulfillmentId, slot],
     enabled,

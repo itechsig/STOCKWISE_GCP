@@ -136,7 +136,7 @@ function Review({ integration: i }: { integration: Integration }) {
   const rows: [string, string, number][] = [
     ['System', [i.system_name, i.base_url].filter(Boolean).join(' · ') || 'Only calls STOCKWISE', 1],
     ['Credentials', AUTH_TYPES[i.credential?.auth_type ?? 'NONE'], 3],
-    ['Rights in STOCKWISE', i.scopes.length ? i.scopes.join(', ') : 'None', 3],
+    ['Rights in STOCKWISE', i.scopes.filter((s) => !/^(hide|price):/.test(s)).map((s) => s.replace('read:', '')).join(', ') || 'None', 3],
     ['API keys', String(i.keys.filter((k) => k.state === 'ACTIVE').length), 3],
     ['Requests', i.endpoints.map((e) => e.name).join(', ') || 'None', 4],
     ['Mappings', i.mappings.map((m) => m.name).join(', ') || 'None', 5],

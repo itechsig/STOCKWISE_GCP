@@ -415,7 +415,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/item-requests/{itemRequest}/fulfillments/{fulfillment}/handover', [ItemRequestController::class, 'handoverFulfillment'])
         ->middleware(['permission:item_request.handover', 'throttle:30,1'])->name('api.item-requests.fulfillment-handover');
     Route::get('/item-requests/{itemRequest}/fulfillments/{fulfillment}/file/{slot}', [ItemRequestController::class, 'fulfillmentFile'])
-        ->whereIn('slot', ['handover', 'signature'])
+        ->whereIn('slot', ['ready', 'handover', 'signature'])
         ->middleware('permission:item_request.create|item_request.view|item_request.approve_manager|item_request.approve_director|item_request.handover')->name('api.item-requests.fulfillment-file');
     Route::post('/item-requests/{itemRequest}/close', [ItemRequestController::class, 'close'])
         ->middleware(['permission:item_request.handover|item_request.process', 'throttle:30,1'])->name('api.item-requests.close');

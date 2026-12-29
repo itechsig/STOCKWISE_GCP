@@ -243,6 +243,6 @@ class MonitorController extends Controller
         abort_unless(Integrations::ready(), 404);
         $i = Integration::where('uuid', $uuid)->where('status', '!=', 'INACTIVE')->firstOrFail();
 
-        return response()->json(OpenApi::document($i->scopes->pluck('scope')->all()));
+        return response()->json(OpenApi::document($i->access()));
     }
 }

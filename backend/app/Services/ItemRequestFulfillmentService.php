@@ -414,6 +414,35 @@ class ItemRequestFulfillmentService
         return $request;
     }
 
+    /** how the log begins when an NPBG was made ready: it keeps when and by whom */
+    private const READY_NOTE = 'Jumlah diserahkan NPBG ';
+
+    /**
+     * When goods were made ready to ship, by whom, and whether there is a photo of it.
+     *
+     * @param  iterable<object>  $fulfillments  id, item_request_id, no_npbg, status
+     * @return array<int, array{at: string, by: ?string, photo: bool}> by fulfillment id
+     */
+    public static function readyMany(iterable $fulfillments): array
+    {
+        $rows = collect($fulfillments)->filter(fn ($f) => in_array($f->status, ['SIAP', 'DISERAHKAN'], true));
+        if ($rows->isEmpty()) {
+            return [];
+        }
+        $log = DB::table('item_request_approvals')->whereIn('item_request_id', $rows->pluck('item_request_id')->unique())->where(['stage' => 'GUDANG', 'action' => 'CONFIRM'])
+            ->orderBy('id')->get(['item_request_id', 'note', 'user_name', 'created_at']);
+        $photos = DB::table('tracking_photos')->where(['entity' => self::PHOTO_ENTITY, 'slot' => 'ready'])->whereIn('entity_id', $rows->pluck('id'))->pluck('entity_id')->flip();
+        $out = [];
+        foreach ($rows as $f) {
+            $l = $log->last(fn ($x) => $x->item_request_id === $f->item_request_id && str_starts_with((string) $x->note, self::READY_NOTE.$f->no_npbg.':'));
+            if ($l) {
+                $out[$f->id] = ['at' => \Illuminate\Support\Carbon::parse($l->created_at)->toIso8601String(), 'by' => $l->user_name, 'photo' => isset($photos[$f->id])];
+            }
+        }
+
+        return $out;
+    }
+
     /**
      * Gudang fixes how much of the prepared NPBG it really hands over (never more than prepared: that stock
      * was taken already); less goes back to the stock and the NPBG says what really leaves. Then it is
@@ -421,11 +450,12 @@ class ItemRequestFulfillmentService
      *
      * @param  array<int, float>  $quantities  fulfillment line id => qty (default: as prepared)
      */
-    public function confirm(ItemRequest $request, ItemRequestFulfillment $f, User $user, array $quantities = []): ItemRequest
+    public function confirm(ItemRequest $request, ItemRequestFulfillment $f, User $user, array $quantities = [], ?string $photo = null): ItemRequest
     {
-        DB::transaction(function () use (&$request, $f, $user, $quantities) {
+        DB::transaction(function () use (&$request, $f, $user, $quantities, $photo) {
             $request = ItemRequest::lockForUpdate()->findOrFail($request->id);
             $f = ItemRequestFulfillment::lockForUpdate()->with('lines')->findOrFail($f->id);
+            SalesOrderService::assertNotUnderReview($request);
             if ($f->item_request_id !== $request->id || $f->status !== 'DISIAPKAN') {
                 throw ValidationException::withMessages(['status' => 'Tidak ada barang yang sedang disiapkan di sini.']);
             }
@@ -456,12 +486,18 @@ class ItemRequestFulfillmentService
             if (! $f->lines()->exists()) {
                 $f->delete(); // nothing to hand over after all
             } else {
+                // the proof of this time; one of an earlier time (goods were added since) does not count any more
+                $old = $photo ? null : \App\Models\TrackingPhoto::where(['entity' => self::PHOTO_ENTITY, 'entity_id' => $f->id, 'slot' => 'ready'])->first();
+                $old && $this->photos->delete($old);
+                $photo && $this->photos->putDataUrl(self::PHOTO_ENTITY, $f->id, 'ready', $photo, 'bukti-siap-kirim', $user->id);
                 $f->update(['status' => 'SIAP']);
             }
-            $this->approvals->log($request, 'GUDANG', 'CONFIRM', $user, "Jumlah diserahkan NPBG {$f->no_npbg}: ".implode(', ', $parts));
+            $this->approvals->log($request, 'GUDANG', 'CONFIRM', $user, self::READY_NOTE."{$f->no_npbg}: ".implode(', ', $parts));
             $this->recompute($request);
         });
-        if ($request->status === 'SIAP_DISERAHKAN') {
+        if ($request->status === 'SIAP_DISERAHKAN' && RequestOrigin::isSale($request) && ($o = RequestOrigin::of($request))) {
+            NotificationDispatcher::toUser($request->requester_id, 'request', 'success', "{$o['number']}: barang siap dikirim", "NPBG {$f->no_npbg} untuk {$o['customer']}.", "/sales-orders/{$o['id']}");
+        } elseif ($request->status === 'SIAP_DISERAHKAN') {
             NotificationDispatcher::toUser($request->requester_id, 'request', 'success', "Request {$request->number}: barang siap diambil",
                 'Silakan ambil di gudang dan tanda tangan saat serah terima.', "/item-requests/{$request->id}");
         }
