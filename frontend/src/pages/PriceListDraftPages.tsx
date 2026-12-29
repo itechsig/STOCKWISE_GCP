@@ -8,6 +8,9 @@ import { LastUpdate } from '@/components/purchasing/LastUpdate'
 import { UomConvert } from '@/components/purchasing/UomConvert'
 import { PageHeader } from '@/components/PageHeader'
 import { BackLink } from '@/components/BackLink'
+import { DataTable, type Column } from '@/components/DataTable'
+import { RowCards } from '@/components/RowCards'
+import { useInfiniteRows } from '@/components/InfiniteRows'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -16,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
-import { cellUnit, lowestVendor, paidPrice, useAvailableItems, useDraft, useDraftActions, useDrafts, type Draft, type DraftItem } from '@/features/priceList/drafts'
+import { cellUnit, lowestVendor, paidPrice, useAvailableItems, useDraft, useDraftActions, useDrafts, type Draft, type DraftItem, type DraftSummary } from '@/features/priceList/drafts'
 import { TAX_OPTIONS, taxKey, taxShort } from '@/features/priceList/api'
 import { Chatter } from '@/components/documents/Chatter'
 import { Select } from '@/components/ui/select'
@@ -34,7 +37,7 @@ const fail = (e: unknown) => toast.error(apiErrorMessage(e))
 
 function StatusBadge({ status }: { status: Draft['status'] }) {
   if (status === 'DONE') return <Badge variant="success">Approved</Badge>
-  if (status === 'WAITING') return <Badge variant="warning">Waiting for Direktur</Badge>
+  if (status === 'WAITING') return <Badge variant="warning">Waiting for Director</Badge>
   return <Badge variant="neutral">Draft</Badge>
 }
 
@@ -221,6 +224,16 @@ export function NewDraftModal({ open, onClose, initialItems }: { open: boolean; 
   )
 }
 
+const draftColumns: Column<DraftSummary>[] = [
+  { key: 'number', header: 'Number', cell: (d) => <Link to={`/price-list/drafts/${d.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-medium text-primary hover:underline">{d.number}</Link> },
+  { key: 'note', header: 'Note', className: 'max-w-xs', cell: (d) => <span className="block truncate" title={d.note ?? undefined}>{d.note ?? '—'}</span> },
+  { key: 'items', header: 'Items', className: 'text-right', cell: (d) => <span className="tabular-nums">{d.items_count}</span> },
+  { key: 'vendors', header: 'Vendors', className: 'text-right', cell: (d) => <span className="tabular-nums">{d.vendors_count}</span> },
+  { key: 'prices', header: 'Prices', className: 'text-right', cell: (d) => <span className="tabular-nums">{d.cells_count}</span> },
+  { key: 'status', header: 'Status', cell: (d) => <StatusBadge status={d.status} /> },
+  { key: 'updated', header: 'Last update', cell: (d) => <span className="whitespace-nowrap text-muted-foreground">{fmtDate(d.updated_at)} · {d.done_by ?? d.created_by}</span> },
+]
+
 /** The drafts: each one a matrix of items × vendors; "Prices set" once in the Purchase Information. */
 export function PriceListDraftListPage() {
   const { hasPermission } = useAuth()
@@ -229,47 +242,29 @@ export function PriceListDraftListPage() {
   const [page, setPage] = useState(1)
   const { data, isLoading, isError, error } = useDrafts({ status: status || undefined, page })
   const [creating, setCreating] = useState(false)
-  const rows = data?.data ?? []
+  const navigate = useNavigate()
+  const { rows, footer } = useInfiniteRows(data && { data: data.data, meta: { ...data.meta, page: data.meta.current_page } }, page, setPage)
 
   return (
     <div className="space-y-4">
       <PageHeader title="Draft Purchase Information" actions={canCreate && <Button size="sm" onClick={() => setCreating(true)}><Plus className="size-4" /> New Draft</Button>} />
-      <div className="inline-flex rounded-md border bg-card p-0.5" role="tablist">
-        {[['', 'All'], ['DRAFT', 'Draft'], ['WAITING', 'Waiting for Direktur'], ['DONE', 'Approved']].map(([k, label]) => (
+      <div className="inline-flex max-w-full overflow-x-auto rounded-md border bg-card p-0.5" role="tablist">
+        {[['', 'All'], ['DRAFT', 'Draft'], ['WAITING', 'Waiting for Director'], ['DONE', 'Approved']].map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={status === k} onClick={() => { setStatus(k); setPage(1) }}
-            className={cn('rounded px-3 py-1 text-sm', status === k ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+            className={cn('whitespace-nowrap rounded px-3 py-1 text-sm', status === k ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
         ))}
       </div>
-      <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-            <tr><th className="px-4 py-2.5 font-medium">Number</th><th className="px-3 py-2.5 font-medium">Note</th><th className="px-3 py-2.5 text-right font-medium">Items</th><th className="px-3 py-2.5 text-right font-medium">Vendors</th><th className="px-3 py-2.5 text-right font-medium">Prices</th><th className="px-3 py-2.5 font-medium">Status</th><th className="px-4 py-2.5 font-medium">Last update</th></tr>
-          </thead>
-          <tbody className="divide-y">
-            {isLoading && <tr><td colSpan={7} className="px-4 py-8 text-center text-muted-foreground"><Loader2 className="inline size-4 animate-spin" /></td></tr>}
-            {isError && <tr><td colSpan={7} className="px-4 py-8 text-center text-red-600">{apiErrorMessage(error)}</td></tr>}
-            {!isLoading && !isError && rows.length === 0 && <tr><td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">No draft yet.</td></tr>}
-            {rows.map((d) => (
-              <tr key={d.id} className="hover:bg-muted/40">
-                <td className="px-4 py-2.5"><Link to={`/price-list/drafts/${d.id}`} className="font-medium text-primary hover:underline">{d.number}</Link></td>
-                <td className="max-w-xs truncate px-3 py-2.5 text-muted-foreground">{d.note ?? '-'}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.items_count}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.vendors_count}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.cells_count}</td>
-                <td className="px-3 py-2.5"><StatusBadge status={d.status} /></td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{fmtDate(d.updated_at)} · {d.done_by ?? d.created_by}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-      {(data?.meta?.last_page ?? 1) > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
-          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-          <span className="text-muted-foreground">{page} / {data!.meta.last_page}</span>
-          <Button size="sm" variant="outline" disabled={page >= data!.meta.last_page} onClick={() => setPage(page + 1)}>Next</Button>
-        </div>
-      )}
+      {isError ? <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{apiErrorMessage(error)}</p> : <>
+        <RowCards rows={rows} rowKey={(d) => d.id} isLoading={isLoading} emptyText="No draft yet." footer={footer} onOpen={(d) => navigate(`/price-list/drafts/${d.id}`)}
+          title={(d) => <span className="text-primary">{d.number}</span>} badge={(d) => <StatusBadge status={d.status} />}>
+          {(d) => <>
+            {d.note && <div>{d.note}</div>}
+            <div className="text-xs text-muted-foreground">{d.items_count} items · {d.vendors_count} vendors · {d.cells_count} prices · {fmtDate(d.updated_at)}</div>
+          </>}
+        </RowCards>
+        <DataTable containerClassName="max-md:hidden" columns={draftColumns} rows={rows} rowKey={(d) => d.id} isLoading={isLoading} emptyText="No draft yet." footer={footer}
+          onRowClick={(d) => navigate(`/price-list/drafts/${d.id}`)} />
+      </>}
       {creating && <NewDraftModal open onClose={() => setCreating(false)} />}
     </div>
   )
@@ -277,7 +272,7 @@ export function PriceListDraftListPage() {
 
 /**
  * One draft: the Item × Vendor matrix; a price per crossing (in the item's own unit). Purchasing sends it to the
- * Direktur, who picks one vendor per item and approves it (the prices go to the Purchase Information, the picks
+ * Director, who picks one vendor per item and approves it (the prices go to the Purchase Information, the picks
  * are the vendors a PO takes by default) or returns it with a note.
  */
 export function PriceListDraftPage() {
@@ -303,7 +298,7 @@ export function PriceListDraftPage() {
   if (isError || !d) return <p className="mt-10 text-center text-sm text-red-600">{apiErrorMessage(error)}</p>
 
   const editable = d.status === 'DRAFT' && hasPermission('rfq.create')
-  // the Direktur decides a draft sent to them
+  // the Director decides a draft sent to them
   const deciding = d.status === 'WAITING' && hasPermission('po.approve_director')
   const filled = Object.keys(d.cells).length
   const chosen = d.chosen ?? {}
@@ -369,7 +364,7 @@ export function PriceListDraftPage() {
       <PageHeader title={d.number} actions={<>
         {editable && <>
           <Button size="sm" variant="outline" className="text-destructive" onClick={() => void remove()}><Trash2 className="size-4" /> Delete</Button>
-          <Button size="sm" disabled={!filled || busy} onClick={() => setStep('submit')}><Send className="size-4" /> Send to Direktur</Button>
+          <Button size="sm" disabled={!filled || busy} onClick={() => setStep('submit')}><Send className="size-4" /> Send to Director</Button>
         </>}
         {deciding && <>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setStep('return')}><Undo2 className="size-4" /> Return</Button>
@@ -383,17 +378,17 @@ export function PriceListDraftPage() {
         <span>Last update {fmtDate(d.updated_at)}{d.submitted_at && d.status !== 'DRAFT' ? ` · sent by ${d.submitted_by ?? '-'} ${fmtDate(d.submitted_at)}` : ''}{d.done_at ? ` · approved by ${d.done_by}` : ''}</span>
       </div>
       {d.status === 'DRAFT' && d.return_note && (
-        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:border-amber-800 dark:bg-amber-950/40"><span className="font-medium">Returned by the Direktur:</span> {d.return_note}</p>
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:border-amber-800 dark:bg-amber-950/40"><span className="font-medium">Returned by the Director:</span> {d.return_note}</p>
       )}
       {d.status === 'WAITING' && (
         <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
           {deciding
             ? <>Click a price to pick that vendor for the item (<Star className="inline size-3.5 fill-emerald-500 text-emerald-600" /> = your pick). {unpicked ? <b className="text-foreground">{unpicked} item(s) still need a pick.</b> : 'Every item is picked: approve to set the prices.'}</>
-            : 'Waiting for the Direktur to pick a vendor per item and approve. The draft is locked meanwhile.'}
+            : 'Waiting for the Director to pick a vendor per item and approve. The draft is locked meanwhile.'}
         </p>
       )}
       {d.status === 'DONE' && d.done_note && (
-        <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm"><span className="text-muted-foreground">Direktur's note:</span> {d.done_note}</p>
+        <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm"><span className="text-muted-foreground">Director's note:</span> {d.done_note}</p>
       )}
 
       <Card className="overflow-hidden">
@@ -453,7 +448,7 @@ export function PriceListDraftPage() {
                         <td key={v.id} className={cn('border-l p-2 align-top', isPick && 'bg-emerald-50 dark:bg-emerald-950/40', canPick && !isPick && 'cursor-pointer hover:bg-muted/60')}
                           onClick={canPick && !isPick ? () => pick(i.id, v.id) : undefined} aria-label={canPick ? `Pick ${v.name} for ${i.description}` : undefined}>
                           <div className="flex min-h-[5.25rem] flex-col gap-1">
-                            {/* the note (red when written), and the Direktur's pick / the lowest */}
+                            {/* the note (red when written), and the Director's pick / the lowest */}
                             <div className="flex h-5 items-center justify-between gap-1">
                               {d.notes_ready ? (
                                 <button type="button" title={note ?? (editable ? 'Add a note' : 'No note')} aria-label={`${note ? 'Note' : 'Add a note'}: ${i.description} · ${v.name}`}
@@ -526,7 +521,7 @@ export function PriceListDraftPage() {
           </table>
         </div>
       </Card>
-      {d.status === 'DONE' && <p className="text-sm text-muted-foreground">These prices (with the Direktur's pick per item) are in the <Link to="/price-list" className="text-primary hover:underline">Purchase Information</Link>: change them there, each change is kept in its history.</p>}
+      {d.status === 'DONE' && <p className="text-sm text-muted-foreground">These prices (with the Director's pick per item) are in the <Link to="/price-list" className="text-primary hover:underline">Purchase Information</Link>: change them there, each change is kept in its history.</p>}
       {noteOf && (
         <Modal open onClose={() => setNoteOf(null)} className="max-w-md" title="Note" description={noteOf.label}
           footer={editable ? <>
@@ -542,8 +537,8 @@ export function PriceListDraftPage() {
       )}
       {step && (
         <Modal open onClose={closeStep} className="max-w-md"
-          title={step === 'submit' ? `Send ${d.number} to the Direktur?` : step === 'approve' ? `Approve ${d.number}?` : `Return ${d.number} to Purchasing?`}
-          description={step === 'submit' ? `${filled} prices of ${pricedItems.length} items. The Direktur picks a vendor per item (an item with one price is picked already); the draft is locked meanwhile.`
+          title={step === 'submit' ? `Send ${d.number} to the Director?` : step === 'approve' ? `Approve ${d.number}?` : `Return ${d.number} to Purchasing?`}
+          description={step === 'submit' ? `${filled} prices of ${pricedItems.length} items. The Director picks a vendor per item (an item with one price is picked already); the draft is locked meanwhile.`
             : step === 'approve' ? `${filled} prices go to the Purchase Information; the ${pricedItems.length} picks are the vendors a PO takes by default.`
             : 'Purchasing can change the draft and send it again.'}
           footer={<>

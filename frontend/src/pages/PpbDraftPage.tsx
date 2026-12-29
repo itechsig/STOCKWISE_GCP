@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, FileStack, Loader2, Plus, Save, Send, Trash2 } from 'lucide-react'
+import { Ban, FileStack, Loader2, Plus, Save, Send, Trash2, Undo2 } from 'lucide-react'
 import { apiErrorMessage } from '@/lib/api'
 import { DRAFT_STATUS, useDraftActions, useDraftLineActions, useDraftLines, usePpbDraft, useSavedDraftActions, useSavedDrafts, type DraftLineRow, type PpbDraftLine, type SavedDraft } from '@/features/ppbDrafts/api'
 import type { ItemLookupResult } from '@/features/inventory/api'
@@ -45,7 +45,7 @@ function SourceCell({ l }: { l: DraftLineRow }) {
         {s.urgency === 'URGENT' && <span className="ml-1 text-xs font-semibold text-red-600">Urgent</span>}
         <div className="mt-0.5 text-xs">
           {s.item_request_id ? <Link to={`/item-requests/${s.item_request_id}`} className=" text-primary hover:underline">{s.item_request_number}</Link> : s.item_request_number}
-          {s.requester && <span className="text-muted-foreground"> · {s.requester}</span>}
+          {s.requester && <span className="text-muted-foreground">{s.item_request_number ? ' · ' : ''}{s.requester}</span>}
         </div>
         {(s.divisi || s.needed_date) && <div className="text-xs text-muted-foreground">{[s.divisi, s.needed_date ? `needed ${new Date(s.needed_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : null].filter(Boolean).join(' · ')}</div>}
       </div>
@@ -111,9 +111,9 @@ export function DraftLinesList() {
   return (
     <section className="space-y-3" aria-label="Draft Purchase Request">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-          <Input className="sm:w-80" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item / document" aria-label="Search" />
-          <span className="text-sm text-muted-foreground">{rows.length} items{picked.size ? ` · ${picked.size} selected` : ''}</span>
+        <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:basis-full">
+          <Input className="min-w-0 sm:w-80" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item or document" aria-label="Search" />
+          <span className="shrink-0 text-sm text-muted-foreground">{rows.length} items{picked.size ? ` · ${picked.size} selected` : ''}</span>
         </div>
         <Button size="sm" disabled={picked.size === 0} onClick={() => { setErr(null); setOpen(true) }}><Send className="size-4" /> Submit as Purchase Request</Button>
       </div>
@@ -128,7 +128,7 @@ export function DraftLinesList() {
                 <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={picked.has(l.id)} onChange={() => toggle(l.id)} aria-label={`Select ${l.deskripsi_barang}`} />
                 <span className="min-w-0">
                   <span className="block break-words font-medium">{l.deskripsi_barang}</span>
-                  <span className="block text-xs text-muted-foreground">{l.kode_barang ?? 'New item'} · stock {fmtQty(l.available)}{l.same_item_lines > 1 ? ` · has ${l.same_item_lines}× in the list` : ''}</span>
+                  <span className="block text-xs text-muted-foreground">{l.kode_barang ?? 'New item'}{l.kode_barang && ` · stock ${fmtQty(l.available)}`}{l.same_item_lines > 1 ? ` · has ${l.same_item_lines}× in the list` : ''}</span>
                 </span>
               </label>
               <div className="flex items-end justify-between gap-3 pl-7">
@@ -155,10 +155,10 @@ export function DraftLinesList() {
               <tr>
                 <th className="w-10 px-3 py-2.5"><input type="checkbox" className="size-4 accent-primary" aria-label="Select all" checked={allOn}
                   onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
-                <th className="min-w-[14rem] px-3 py-2.5 font-medium">Item</th>
+                <th className="w-1/2 min-w-[14rem] px-3 py-2.5 font-medium">Item</th>
+                <th className="min-w-[14rem] px-3 py-2.5 font-medium">Source</th>
                 <th className="px-3 py-2.5 text-right font-medium">Stock</th>
-                <th className="w-28 px-3 py-2.5 text-right font-medium">Qty</th>
-                <th className="min-w-[12rem] px-3 py-2.5 font-medium">Source</th>
+                <th className="w-36 px-3 py-2.5 pr-14 text-right font-medium">Qty</th>
                 <th className="w-10 px-3 py-2.5"><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
@@ -171,11 +171,11 @@ export function DraftLinesList() {
                   <td className="px-3 py-3">
                     <div className="font-medium">{l.deskripsi_barang}</div>
                     <div className="text-xs text-muted-foreground">
-                      {[l.kode_barang ?? 'New item (outside the master)', l.catatan].filter(Boolean).join(' · ')}
+                      {[l.kode_barang ?? 'New item (outside the master)', l.catatan, l.basis !== l.catatan && l.basis].filter(Boolean).join(' · ')}
                       {l.same_item_lines > 1 && <span className="ml-1 font-medium text-amber-700">· has {l.same_item_lines}× in the list</span>}
                     </div>
-                    {l.basis && <div className="text-xs text-muted-foreground">{l.basis}</div>}
                   </td>
+                  <td className="px-3 py-3"><SourceCell l={l} /></td>
                   <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-muted-foreground">{fmtQty(l.available)}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center justify-end gap-1">
@@ -184,7 +184,6 @@ export function DraftLinesList() {
                       <span className="w-10 text-xs text-muted-foreground">{l.satuan ?? ''}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-3"><SourceCell l={l} /></td>
                   <td className="px-2 py-2">
                     <button type="button" className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-destructive" aria-label={`Delete ${l.deskripsi_barang}`}
                       onClick={async () => { if (await confirmDialog({ message: `Delete "${l.deskripsi_barang}" from this list? This item will not be bought.`, danger: true })) act.remove.mutate(l.id) }}>
@@ -245,20 +244,20 @@ function SavedDraftsList() {
               <Button size="sm" onClick={() => setEditing(d)}><Send className="size-4" /> Continue</Button>
             </div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                <tr><th className="min-w-[14rem] px-4 py-2 font-medium">Item</th><th className="px-3 py-2 text-right font-medium">Stock</th><th className="w-32 px-3 py-2 text-right font-medium">Qty</th><th className="w-px px-3 py-2"><span className="sr-only">Return</span></th></tr>
+                <tr><th className="px-4 py-2 font-medium sm:min-w-[14rem]">Item</th><th className="px-3 py-2 text-right font-medium max-sm:hidden">Stock</th><th className="w-32 px-3 py-2 text-right font-medium">Qty</th><th className="w-px px-3 py-2"><span className="sr-only">Return</span></th></tr>
               </thead>
               <tbody className="divide-y">
                 {d.lines.map((l) => (
                   <tr key={l.id}>
                     <td className="px-4 py-2"><div className="font-medium">{l.deskripsi_barang}</div><div className="text-xs text-muted-foreground">{l.kode_barang ?? 'New item (outside the master)'}</div></td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{fmtQty(l.available)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground max-sm:hidden">{fmtQty(l.available)}</td>
                     <td className="px-3 py-1.5"><div className="flex items-center justify-end gap-1">
                       <Input className="h-8 w-20 text-right tabular-nums" inputMode="decimal" aria-label={`Qty ${l.deskripsi_barang}`} value={qty[l.id] ?? String(l.qty)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l.id, l.qty, l.deskripsi_barang)} />
                       <span className="w-10 text-xs text-muted-foreground">{l.satuan ?? ''}</span></div></td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right"><Button size="sm" variant="ghost" className="h-8" disabled={act.release.isPending} onClick={() => act.release.mutate({ id: d.id, line: l.id })}>Return to the list</Button></td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right"><Button size="sm" variant="ghost" className="h-8 max-sm:px-2" aria-label={`Return ${l.deskripsi_barang} to the list`} disabled={act.release.isPending} onClick={() => act.release.mutate({ id: d.id, line: l.id })}><Undo2 className="size-4 sm:hidden" /><span className="max-sm:hidden">Return to the list</span></Button></td>
                   </tr>
                 ))}
               </tbody>

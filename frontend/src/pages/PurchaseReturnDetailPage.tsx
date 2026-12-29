@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input'
 import { confirmDialog } from '@/components/ui/confirm'
 import { DetailFallback } from '@/components/DetailFallback'
 import { openImage } from '@/components/ui/lightbox'
-import { DocPage, DocSection, MetaList, TONE_EDGE } from '@/components/doc/DocLayout'
+import { DocPage, DocPair, DocSection, DocSheet, MetaList, TONE_EDGE } from '@/components/doc/DocLayout'
 import { cn } from '@/lib/utils'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
@@ -78,7 +78,7 @@ function NextStep({ r, canReceive }: { r: PurchaseReturnDetail; canReceive: bool
         ))}
         {r.lines.some((l) => (l.stock_qty ?? 0) > 0) && <p className="text-xs text-muted-foreground">The items leave the stock when this is marked as sent.</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
-        <Button className="w-full" disabled={step.send.isPending || !snDone} onClick={() => { setErr(null); step.send.mutate({ note: note.trim() || null, photo, serials: snLines.length ? serials : undefined }, { onError }) }}>
+        <Button className="w-full sm:w-auto" disabled={step.send.isPending || !snDone} onClick={() => { setErr(null); step.send.mutate({ note: note.trim() || null, photo, serials: snLines.length ? serials : undefined }, { onError }) }}>
           {step.send.isPending ? <Loader2 className="size-4 animate-spin" /> : <Truck className="size-4" />} Mark as sent
         </Button>
       </Card>
@@ -150,32 +150,11 @@ export function PurchaseReturnDetailPage() {
         <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={step.cancel.isPending}
           onClick={async () => { if ((await confirmDialog({ message: 'Cancel this return?', danger: true }))) step.cancel.mutate() }}>Cancel return</Button>
       )}<TemplatePrintButton docType="RETURN" id={r.id} /></>}
-      aside={<>
-        <DocSection title="Information">
-          <MetaList items={[
-            { label: 'From Receipt', value: r.ri_id ? <Link to={`/ri/${r.ri_id}`} className=" text-primary hover:underline">{r.no_ri}</Link> : <span className="">{r.no_ri}</span> },
-            { label: 'PO No', value: r.no_po ? <span className="">{r.no_po}</span> : null },
-          ]} />
-        </DocSection>
-        <DocSection title="Status">
-          <RequestTimeline steps={steps(r)} />
-          {(r.sent_note || r.resolution_ref || r.resolution_note) && (
-            <div className="mt-3 space-y-0.5 border-t pt-3 text-muted-foreground">
-              {r.sent_note && <p>Shipping: {r.sent_note}</p>}
-              {r.resolution_ref && <p>Reference: <span className=" text-foreground">{r.resolution_ref}</span></p>}
-              {r.resolution_note && <p>{r.resolution_note}</p>}
-            </div>
-          )}
-        </DocSection>
-      </>}
     >
       <SmartButtons type="purchase_return" id={Number(id)} />
       {canManage && <NextStep r={r} canReceive={hasPermission('ri.create')} />}
 
-      <DocSection title="Return reason">
-        <p><span className="font-medium">{r.reason}</span>{r.note ? <span className="text-muted-foreground"> — {r.note}</span> : ''}</p>
-      </DocSection>
-
+      <DocSheet>
       <DocSection title="Item" count={r.lines.length} flush
         actions={total > 0 ? <span>Total <b className="tabular-nums">{rupiah(total)}</b></span> : undefined}>
         <ul className="divide-y">
@@ -204,6 +183,26 @@ export function PurchaseReturnDetailPage() {
           </div>
         </DocSection>
       )}
+      <DocPair>
+        <DocSection title="Information">
+          <MetaList items={[
+            { label: 'From Receipt', value: r.ri_id ? <Link to={`/ri/${r.ri_id}`} className=" text-primary hover:underline">{r.no_ri}</Link> : <span className="">{r.no_ri}</span> },
+            { label: 'PO No', value: r.no_po ? <span className="">{r.no_po}</span> : null },
+            { label: 'Reason', value: <>{r.reason}{r.note ? <span className="text-muted-foreground"> — {r.note}</span> : ''}</> },
+          ]} />
+        </DocSection>
+        <DocSection title="Status">
+          <RequestTimeline steps={steps(r)} />
+          {(r.sent_note || r.resolution_ref || r.resolution_note) && (
+            <div className="mt-3 space-y-0.5 border-t pt-3 text-muted-foreground">
+              {r.sent_note && <p>Shipping: {r.sent_note}</p>}
+              {r.resolution_ref && <p>Reference: <span className=" text-foreground">{r.resolution_ref}</span></p>}
+              {r.resolution_note && <p>{r.resolution_note}</p>}
+            </div>
+          )}
+        </DocSection>
+      </DocPair>
+      </DocSheet>
     </DocPage>
   )
 }

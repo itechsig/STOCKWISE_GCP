@@ -237,3 +237,9 @@
 [data-field-error] { border-color: hsl(var(--destructive)) !important; background-color: hsl(var(--destructive) / .06) !important; }
 [data-field-error]:focus-visible { box-shadow: 0 0 0 2px hsl(var(--destructive) / .25) !important; }
 [data-field-error]:not(input, select, textarea, button) { outline: 1px solid hsl(var(--destructive)); outline-offset: 3px; border-radius: .375rem; }
+
+/* One box for a whole document: its sections are parts of it, told apart by a thin line, not by boxes of their own (DocSheet). */
+.doc-sheet section { border: 0; border-radius: 0; }
+.doc-sheet section > div:first-child { border-bottom: 0; padding-bottom: 0; }
+.doc-sheet section > div:first-child + .doc-flush { padding-top: 0.625rem; }
+.doc-sheet > :not(:first-child) { border-top: 1px solid hsl(var(--border)); }

@@ -11,7 +11,7 @@ import { lokasiText } from '@/features/npbg/api'
 import { PrintDocButton } from '@/components/PrintDocButton'
 import { RiSerialList } from '@/components/RiSerialEntry'
 import { Badge } from '@/components/ui/badge'
-import { DocPage, DocSection, FieldGrid, MetaList, SyncNote } from '@/components/doc/DocLayout'
+import { DocPage, DocPair, DocSection, DocSheet, FieldGrid, MetaList, SyncNote } from '@/components/doc/DocLayout'
 import { DocText } from '@/components/DocLink'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
@@ -66,27 +66,9 @@ export function RiDetailPage() {
         <PrintDocButton url={`/api/ri/${ri.id}/print`} docType="ri" />
         <TemplatePrintButton docType="RI" label="Design" id={ri.id} />
       </>}
-      aside={<>
-        <DocSection title="Receiving">
-          <MetaList items={[
-            { label: 'Source', value: ri.sumber ? RI_SOURCE[ri.sumber] : null },
-            { label: 'PO No', value: poLink },
-            { label: 'Inspector', value: ri.pemeriksa },
-            { label: 'Location', value: lokasiText(ri) },
-          ]} />
-        </DocSection>
-        {(ri.no_surat_jalan || ri.pengirim || ri.fob || (ri.shipdate && fmtDate(ri.shipdate) !== fmtDate(ri.tgl_ri))) && <DocSection title="Shipping">
-          <MetaList items={[
-            { label: 'Shipping date', value: fmtDate(ri.shipdate), hidden: fmtDate(ri.shipdate) === fmtDate(ri.tgl_ri) },
-            { label: 'Delivery note no.', value: ri.no_surat_jalan ?? null },
-            { label: 'Sender', value: ri.pengirim ?? null },
-            { label: 'FOB', value: ri.fob ?? null },
-          ]} />
-        </DocSection>}
-        <SyncNote at={ri.accurate_synced_at} />
-      </>}
     >
       <SmartButtons type="receipt" id={riId} />
+      <DocSheet>
       {many ? (
         // an RI of several items (e.g. from a PO): every line of it, this one marked
         <DocSection title="Items received" count={ri.lines!.length} flush>
@@ -130,6 +112,26 @@ export function RiDetailPage() {
           </div>}
         </DocSection>
       )}
+
+      <DocPair>
+        <DocSection title="Receiving">
+          <MetaList items={[
+            { label: 'Source', value: ri.sumber ? RI_SOURCE[ri.sumber] : null },
+            { label: 'PO No', value: poLink },
+            { label: 'Inspector', value: ri.pemeriksa },
+            { label: 'Location', value: lokasiText(ri) },
+          ]} />
+        </DocSection>
+        {(ri.no_surat_jalan || ri.pengirim || ri.fob || (ri.shipdate && fmtDate(ri.shipdate) !== fmtDate(ri.tgl_ri))) && <DocSection title="Shipping">
+          <MetaList items={[
+            { label: 'Shipping date', value: fmtDate(ri.shipdate), hidden: fmtDate(ri.shipdate) === fmtDate(ri.tgl_ri) },
+            { label: 'Delivery note no.', value: ri.no_surat_jalan ?? null },
+            { label: 'Sender', value: ri.pengirim ?? null },
+            { label: 'FOB', value: ri.fob ?? null },
+          ]} />
+        </DocSection>}
+        <SyncNote at={ri.accurate_synced_at} />
+      </DocPair>
 
       {ri.is_manual && <RiCorrections riId={ri.id} canRequest={hasPermission('ri.correct')} />}
 
@@ -179,6 +181,7 @@ export function RiDetailPage() {
           </div>
         </DocSection>
       )}
+      </DocSheet>
     </DocPage>
   )
 }

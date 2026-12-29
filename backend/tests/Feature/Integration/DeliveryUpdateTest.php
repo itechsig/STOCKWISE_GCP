@@ -47,7 +47,7 @@ class DeliveryUpdateTest extends IntegrationTestCase
         $this->assertSame(['DMS-1', 'DELIVERED', 'Budi', 'B 1 XY', 'Ibu Sinta'], [$d[0]['number'], $d[0]['status'], $d[0]['driver'], $d[0]['vehicle'], $d[0]['received_by']]);
         $this->assertSame(['DELIVERED', 'ON_THE_WAY', 'PICKED_UP', 'ASSIGNED'], array_column($d[0]['steps'], 'status'));
         $this->assertTrue(Carbon::parse('2026-12-24T10:00:00+07:00')->equalTo($d[0]['at']));
-        $this->getJson('/api/sales-orders')->assertOk()->assertJsonPath('data.0.tracking', 'DELIVERED');
+        $this->getJson('/api/sales-orders')->assertOk()->assertJsonPath('data.0.tracking', 'DELIVERED')->assertJsonStructure(['data' => [['tracking_info' => ['driver', 'vehicle', 'at']]]]);
         $this->assertSame(0, DB::table('stock_movements')->count());
 
         // a second delivery of the same order stands beside the first
@@ -108,6 +108,7 @@ class DeliveryUpdateTest extends IntegrationTestCase
         $down = true;
         $this->assertFalse($read()['ok']);
         $this->getJson($url)->assertOk()->assertJsonPath('data.dms.ok', false)->assertJsonPath('data.deliveries.0.status', 'ON_THE_WAY');
+        $this->getJson('/api/sales-orders/connections')->assertJsonPath('data.0.state', 'DOWN')->assertJsonPath('data.0.tells', true);
         // back again, done, with a time before what is known: it is still how things are now
         [$down, $rows[0]['state'], $rows[0]['upd']] = [false, 'Selesai', '2026-12-24T08:00:00+07:00'];
         $this->assertTrue($read()['ok']);
@@ -137,6 +138,28 @@ class DeliveryUpdateTest extends IntegrationTestCase
         $this->assertSame(['DR-000017', 'ACCEPTED', 'Diterima DMS', 'note' => null], $of($a)); // taken in by the DMS, not received by the customer
         $this->assertSame(['DR-000021', 'ACCEPTED', 'Dijadwalkan', 'note' => 'TRIP-00002'], $of($b));
         $this->assertSame(0, DB::table('integration_sync_errors')->count());
+    }
+
+    /** The sign on the Sales Order pages: contact is what really happened, never a guess, and it holds no secret. */
+    public function test_the_sales_pages_tell_whether_there_is_contact(): void
+    {
+        $url = '/api/sales-orders/connections';
+        $this->getJson($url)->assertOk()->assertJsonPath('data', []);
+        $this->integration(['items.read']); // has nothing to do with Sales Orders
+        $i = $this->integration(['sales_orders.read']);
+        $this->getJson($url)->assertOk()->assertJsonPath('data', []); // no key: it cannot call
+        $key = $this->key($i);
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.state', 'NEW')->assertJsonPath('data.0.reads', true)->assertJsonPath('data.0.tells', false);
+        $this->call_('GET', '/items', $key)->assertForbidden(); // a refused call is no contact
+        $this->getJson($url)->assertJsonPath('data.0.state', 'NEW');
+        $this->call_('GET', '/sales-orders', $key)->assertOk();
+        $r = $this->getJson($url)->assertJsonPath('data.0.state', 'CONNECTED');
+        $this->assertSame(['last_at', 'name', 'reads', 'state', 'tells'], collect($r->json('data.0'))->keys()->sort()->values()->all());
+        $this->travel(2)->days();
+        $this->getJson($url)->assertJsonPath('data.0.state', 'QUIET');
+        $this->travelBack();
+        $this->postJson("/api/integrations/{$i->id}/status", ['status' => 'INACTIVE'])->assertOk();
+        $this->getJson($url)->assertJsonPath('data', []);
     }
 
     public function test_what_is_refused(): void

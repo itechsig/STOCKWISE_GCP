@@ -68,7 +68,7 @@ export function FilterBar({ children, end, className }: { children: ReactNode; e
           <SlidersHorizontal className="size-4" /> {open ? 'Hide filters' : `More filters (${foldedWide})`} <Badge n={open ? 0 : active.wide} />
         </button>
       )}
-      {end && <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div>}
+      {end && <div className="ml-auto flex min-h-9 flex-wrap items-center gap-2">{end}</div>}
     </div>
   )
 }

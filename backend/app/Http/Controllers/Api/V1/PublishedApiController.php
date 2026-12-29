@@ -14,7 +14,9 @@ use App\Services\Integration\OpenApi;
 use App\Services\ItemRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -107,6 +109,15 @@ class PublishedApiController extends Controller
         ], ['status.in' => 'The status must be one of: '.implode(', ', DeliveryTracking::STATUSES).'.']);
 
         return new JsonResponse(['data' => ['order_number' => $data['order_number']] + $tracking->record($this->integration($request), $data)], 201);
+    }
+
+    /** GET /pickup-photos/{photo}: the goods of a sales order when they were ready, or when they were picked up. */
+    public function pickupPhoto(Request $request, string $photo): Response
+    {
+        $p = DataReader::pickupPhoto($photo, $this->integration($request)->access());
+        abort_unless($p && Storage::disk('local')->exists($p->path), 404, 'Not found.');
+
+        return new Response(Storage::disk('local')->get($p->path), 200, ['Content-Type' => $p->mime ?: 'image/jpeg']);
     }
 
     /** GET /ping: is the key good, and what may it do. */

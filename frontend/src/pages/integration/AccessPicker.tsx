@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { fieldLabel, fieldOn, fieldsOn, pricesOn, rightsOf, withData, withField, withFields, withGroup, withPrices, type AccessData, type AccessGroup } from '@/features/integration/access'
+import { SHOW_ACCOUNTING } from '@/lib/navigation'
 import { Input } from '@/components/ui/input'
 import { Check } from './common'
 
@@ -14,7 +15,9 @@ function Tick({ label, state, onChange, disabled }: { label: string; state: 'all
 }
 
 /** What another system may read and write: per module, per kind of data, per field. */
-export function AccessPicker({ groups, value, onChange, readOnly }: Props) {
+export function AccessPicker({ groups: every, value, onChange, readOnly }: Props) {
+  // a hidden module is not offered; what a key already has stays in sight
+  const groups = every.filter((g) => SHOW_ACCOUNTING || g.label !== 'Accounting' || rightsOf(g).some((s) => value.includes(s)))
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<string[]>([])
   const flip = (k: string) => setOpen(open.includes(k) ? open.filter((x) => x !== k) : [...open, k])

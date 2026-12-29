@@ -58,7 +58,7 @@ export function DocCell({ children, date }: { children: ReactNode; date?: string
   return (
     <div className="leading-tight">
       <div className="whitespace-nowrap">{children}</div>
-      {date && <div className="whitespace-nowrap text-[11px] text-muted-foreground">{date}</div>}
+      {date && date !== '—' && <div className="whitespace-nowrap text-[11px] text-muted-foreground">{date}</div>}
     </div>
   )
 }

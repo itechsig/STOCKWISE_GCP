@@ -7,6 +7,7 @@ import { invalidTo, toast } from '@/lib/notify'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
 import { FilterBar } from '@/components/FilterBar'
+import { RowCards } from '@/components/RowCards'
 import { ColumnMenu, useHiddenColumns, visibleColumns } from '@/components/ColumnVisibility'
 import { Modal } from '@/components/ui/modal'
 import { Badge } from '@/components/ui/badge'
@@ -110,8 +111,8 @@ export function VendorsPage() {
         actions={canManage && <Button size="sm" onClick={() => { setEditing(null); setFormOpen(true) }}><Plus className="size-4" /> Add</Button>} />
 
       <FilterBar end={<>
-        <span className="text-xs text-muted-foreground">{rows.length.toLocaleString('id-ID')} vendor / supplier</span>
-        <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={['name', 'aksi']} hint="Select the columns shown in the table." />
+        <span className="text-xs text-muted-foreground max-md:hidden">{rows.length.toLocaleString('id-ID')} vendors</span>
+        <div className="max-md:hidden"><ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={['name', 'aksi']} hint="Select the columns shown in the table." /></div>
       </>}>
         <Input className="w-full sm:max-w-sm" placeholder="Search name, code, phone, email, address…" value={typed} onChange={(e) => setTyped(e.target.value)} />
         <div className="w-full sm:w-44">
@@ -123,7 +124,16 @@ export function VendorsPage() {
         </div>
       </FilterBar>
 
-      <DataTable columns={visibleColumns(columns, hiddenCols, ['name', 'aksi'])} rows={rows} rowKey={(v) => v.id} isLoading={isLoading}
+      <RowCards rows={rows} rowKey={(v) => v.id} isLoading={isLoading} emptyText={search || status ? 'No vendors / suppliers for this filter.' : 'No vendors / suppliers yet.'}
+        title={(v) => v.name} badge={(v) => (v.is_active ? <Badge variant="success">Active</Badge> : <Badge variant="neutral">Inactive</Badge>)}>
+        {(v) => (
+          <div className="flex items-end justify-between gap-3 text-xs text-muted-foreground">
+            <span className="min-w-0 break-words">{[v.code, v.phone, v.email, v.address].filter(Boolean).join(' · ')}</span>
+            {canManage && <Button size="sm" variant="ghost" className="h-8 shrink-0" onClick={() => { setEditing(v); setFormOpen(true) }}><Pencil className="size-3.5" /> Edit</Button>}
+          </div>
+        )}
+      </RowCards>
+      <DataTable containerClassName="max-md:hidden" columns={visibleColumns(columns, hiddenCols, ['name', 'aksi'])} rows={rows} rowKey={(v) => v.id} isLoading={isLoading}
         emptyText={search || status ? 'No vendors / suppliers for this filter.' : 'No vendors / suppliers yet.'} />
 
       <VendorForm open={formOpen} vendor={editing} onClose={() => setFormOpen(false)} />

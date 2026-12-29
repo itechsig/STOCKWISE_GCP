@@ -6,7 +6,7 @@ export interface DraftSummary {
   id: number
   number: string
   note: string | null
-  /** DRAFT with Purchasing · WAITING for the Direktur's pick · DONE approved (in the Purchase Information) */
+  /** DRAFT with Purchasing · WAITING for the Director's pick · DONE approved (in the Purchase Information) */
   status: 'DRAFT' | 'WAITING' | 'DONE'
   created_by: string | null
   created_at: string | null
@@ -17,7 +17,7 @@ export interface DraftSummary {
   done_note?: string | null
   submitted_by?: string | null
   submitted_at?: string | null
-  /** the Direktur's note when the draft was sent back */
+  /** the Director's note when the draft was sent back */
   return_note?: string | null
   items_count: number | null
   vendors_count: number | null
@@ -54,7 +54,7 @@ export interface Draft extends DraftSummary {
   /** "itemId:vendorId" → 1 vendor unit = this many stock units, as the vendor says it (no fixed conversion yet) */
   cell_ratios?: Record<string, number>
   cell_ratios_ready?: boolean
-  /** the Direktur's pick: item id → vendor id */
+  /** the Director's pick: item id → vendor id */
   chosen: Record<string, number>
   /** "itemId:vendorId" → the vendor's last price updates, newest first */
   updates?: Record<string, import('@/components/purchasing/LastUpdate').PriceUpdate[]>
@@ -131,7 +131,7 @@ export function useDraftActions(id?: number) {
   const qc = useQueryClient()
   const done = () => qc.invalidateQueries({ queryKey: KEY })
   const put = (d: Draft) => { qc.setQueryData([...KEY, d.id], d); void done() }
-  // the Approval module holds the drafts sent to the Direktur
+  // the Approval module holds the drafts sent to the Director
   const approvals = () => qc.invalidateQueries({ queryKey: ['item-requests', 'approvals'] })
   return {
     create: useMutation({
@@ -176,13 +176,13 @@ export function useDraftActions(id?: number) {
       mutationFn: async (body: { item_id: number; vendor_id: number; price: number | null; unit_id?: number | null; ratio?: number | null }) => (await api.put(`/api/price-list/drafts/${id}/cells`, body)).data,
       onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, id] }),
     }),
-    /** Purchasing → the Direktur */
+    /** Purchasing → the Director */
     submit: useMutation({
       mutationFn: async (note?: string | null) => (await api.post<{ data: Draft }>(`/api/price-list/drafts/${id}/submit`, { note: note || null })).data.data,
-      meta: { successMessage: 'Sent to the Direktur.' },
+      meta: { successMessage: 'Sent to the Director.' },
       onSuccess: (d) => { put(d); void approvals() },
     }),
-    /** the Direktur picks the vendor of an item */
+    /** the Director picks the vendor of an item */
     choose: useMutation({
       mutationFn: async (body: { item_id: number; vendor_id: number }) => (await api.put<{ data: Draft }>(`/api/price-list/drafts/${id}/choice`, body)).data.data,
       meta: { successMessage: false },

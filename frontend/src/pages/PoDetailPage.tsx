@@ -15,7 +15,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { RequestStatusBadge } from '@/components/ui/request-badge'
 import { BackLink } from '@/components/BackLink'
 import { InBaseUom } from '@/components/UomEquivalent'
-import { Activity, DocPage, DocSection, FieldGrid, SyncNote, TONE_EDGE, type ActivityItem } from '@/components/doc/DocLayout'
+import { Activity, DocPage, DocSection, DocSheet, FieldGrid, SyncNote, TONE_EDGE, type ActivityItem } from '@/components/doc/DocLayout'
 import { confirmDialog } from '@/components/ui/confirm'
 import { DetailFallback } from '@/components/DetailFallback'
 import { Input } from '@/components/ui/input'
@@ -133,6 +133,7 @@ export function PoDetailPage() {
       {stockwise && <DirectorApproval po={po} onError={setErr} />}
       {!isFromAccurate && (po.can_upload_proof || po.proof) && <PurchaseProof po={po} onError={setErr} />}
 
+      <DocSheet>
       <DocSection title="Information">
         <FieldGrid cols={3} items={[
           { label: 'Date', value: po.date ? new Date(po.date).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '—' },
@@ -141,6 +142,7 @@ export function PoDetailPage() {
           { label: 'Approved', value: po.approved_at ? new Date(po.approved_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—' },
           { label: 'Supplier address', value: po.supplier_address, hidden: !po.supplier_address },
           { label: 'Ship to', value: <>{po.ship_to_name}{po.ship_to_address && <div className="text-xs text-muted-foreground">{po.ship_to_address}</div>}</>, hidden: !po.ship_to_name },
+          { label: 'Notes', value: <span className="whitespace-pre-wrap">{po.notes}</span>, wide: true, hidden: !po.notes },
         ]} />
       </DocSection>
 
@@ -149,12 +151,8 @@ export function PoDetailPage() {
         <DataTable columns={oneVendor ? lineColumns.filter((c) => c.key !== 'vendor') : lineColumns} rows={lines} rowKey={(l) => l.id} containerClassName="max-h-none rounded-none border-0" />
       </DocSection>
 
-      {(po.notes || activity.length > 0) && (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {po.notes && <DocSection title="Notes"><p className="whitespace-pre-wrap">{po.notes}</p></DocSection>}
-          {activity.length > 0 && <DocSection title="Activity"><Activity items={activity} /></DocSection>}
-        </div>
-      )}
+      {activity.length > 0 && <DocSection title="Activity"><Activity items={activity} /></DocSection>}
+      </DocSheet>
       {isFromAccurate
         ? <SyncNote at={po.accurate_synced_at} />
         : <SyncNote manual />}
@@ -228,7 +226,7 @@ function DirectorApproval({ po, onError }: { po: PurchaseOrder; onError: (m: str
       <CardContent className="space-y-3 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-medium">{waitingEntry ? 'Waiting for PO — its items are in Draft PO' : meta?.label}</div>
+            <div className="font-medium">{waitingEntry ? 'Waiting for PO' : meta?.label}</div>
           </div>
           <div className="flex flex-wrap gap-2">
             {po.can_complete && (waitingEntry

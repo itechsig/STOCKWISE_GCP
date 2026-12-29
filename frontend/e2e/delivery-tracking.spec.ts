@@ -28,14 +28,15 @@ test('the DMS reports a delivery and the open Sales Order follows', async ({ pag
   await signIn(page, 'superadmin')
   await page.goto(`/sales-orders/${so.id}`)
   await expect(page.getByText(so.number).first()).toBeVisible()
-  await expect(page.getByText('Delivery tracking')).toHaveCount(0)
+  await expect(page.getByText('No report from the DMS yet.')).toBeVisible()
   await tell(1, { status: 'ASSIGNED', driver: 'Joko', vehicle: 'L 1234 AB' })
-  await expect(page.getByText('Joko · L 1234 AB')).toBeVisible({ timeout: 20_000 }) // no reload
+  await expect(page.getByText('L 1234 AB')).toBeVisible({ timeout: 20_000 }) // no reload
   await tell(2, { status: 'ON_THE_WAY' })
   await expect(page.getByText('On the way · Joko', { exact: true })).toBeVisible({ timeout: 20_000 })
   await shot('dt-way')
   await tell(3, { status: 'DELIVERED', received_by: 'Ibu Sinta', note: 'lengkap' })
-  await expect(page.getByText('Delivered to Ibu Sinta · lengkap')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Delivered · lengkap')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Ibu Sinta')).toBeVisible()
   // the DMS's own word is shown instead of ours; with a connection to it, when it was last read
   let dmsState: object = { ok: true, checked_at: new Date().toISOString() }
   await page.route(`**/api/sales-orders/${so.id}`, async (r) => { const res = await r.fetch(); const json = await res.json(); json.data.dms = dmsState; await r.fulfill({ response: res, json }) })

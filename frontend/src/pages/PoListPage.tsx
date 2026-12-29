@@ -22,6 +22,7 @@ import { useInfiniteRows } from '@/components/InfiniteRows'
 import { useRemembered } from '@/lib/listMemory'
 import { FilterBar } from '@/components/FilterBar'
 import { QtyProgress } from '@/components/QtyProgress'
+import { RowCards } from '@/components/RowCards'
 
 const fmtDate = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString('en-GB') : '—')
 const ALWAYS_VISIBLE = ['number']
@@ -59,7 +60,6 @@ const columns: Column<PoListRow>[] = [
       </div>
     ),
   },
-  { key: 'qty', header: 'Qty', className: 'text-right', cell: (r) => <span className="whitespace-nowrap tabular-nums">{r.qty} {r.unit ?? ''}</span> },
   // ordered / received so far (RI): a partial delivery reads "10/5"
   { key: 'diterima', header: 'Ordered/Received', cell: (r) => <QtyProgress total={r.qty} done={r.received} unit={r.unit} /> },
   { key: 'status', header: 'Status', cell: (r) => <RequestStatusBadge status={r.status} /> },
@@ -131,7 +131,8 @@ export function PoListPage() {
 
   const [hiddenCols, toggleCol] = useHiddenColumns('stockwise:po-hidden-columns')
   const shownColumns = visibleColumns(columns, hiddenCols, ALWAYS_VISIBLE)
-  const visibleKeys = shownColumns.map((c) => c.key).join(',')
+  // the ordered qty has no column of its own (it is in Ordered/Received); the export keeps it
+  const visibleKeys = shownColumns.flatMap((c) => (c.key === 'diterima' ? ['qty', c.key] : [c.key])).join(',')
 
   return (
     <div className="space-y-4">
@@ -141,7 +142,6 @@ export function PoListPage() {
         icon={<ShoppingCart className="size-5" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <ExportBar dataset="purchase-orders" filters={activeFilters} filenameBase="purchase-order" viewPermission="po.view" columns={visibleKeys} />
             {hasPermission('po.create') && <>
               <Button size="sm" variant="outline" title="Items to buy without a Purchase Request: they wait in Orders like the others" onClick={() => setAdding(true)}>
                 <Plus className="size-4" />
@@ -157,20 +157,21 @@ export function PoListPage() {
       />
       <UnfinishedDraft kind="po" onOpen={() => setFormOpen(true)} />
 
-      <FilterBar className="grid gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end" end={<>
-        <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={ALWAYS_VISIBLE} />
+      <FilterBar end={<>
+        <ExportBar dataset="purchase-orders" filters={activeFilters} filenameBase="purchase-order" viewPermission="po.view" columns={visibleKeys} />
+        <div className="max-md:hidden"><ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={ALWAYS_VISIBLE} /></div>
       </>}>
-        <div className="relative sm:col-span-2 lg:w-80">
+        <div className="relative w-full md:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search PO no., vendor, item, Purchase Request / Receipt no., division, remarks…"
-            title="Several words at once, e.g. “sinar kabel”; every word must match, in any column"
+            placeholder="Search PO, vendor, item…"
+            title="PO, Purchase Request and Receipt no., vendor, item, division, remarks; several words at once"
             className="pl-9"
             value={search}
             onChange={(e) => resetPage(setSearch)(e.target.value)}
           />
         </div>
-        <div className="lg:w-44">
+        <div className="w-full sm:w-40">
           <Select value={status} onChange={(e) => resetPage(setStatus)(e.target.value)} aria-label="Status">
             <option value="">All statuses</option>
             {['MENUNGGU_PO', 'PENDING', 'DIBELI', 'PARTIAL_RECEIVED', 'RECEIVED', 'CLOSED'].map((s) => (
@@ -178,26 +179,26 @@ export function PoListPage() {
             ))}
           </Select>
         </div>
-        <div className="lg:w-48">
+        <div className="w-full sm:w-44">
           <Select value={vendorId} onChange={(e) => resetPage(setVendorId)(e.target.value)} aria-label="Vendor">
             <option value="">All vendors</option>
             {vendors?.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </Select>
         </div>
-        <div className="lg:w-44">
+        <div className="w-full sm:w-40">
           <Select value={divisi} onChange={(e) => resetPage(setDivisi)(e.target.value)} aria-label="Division">
             <option value="">All divisions</option>
             {divisiOptions?.map((d) => <option key={d} value={d}>{d}</option>)}
           </Select>
         </div>
-        <div className="lg:w-36">
+        <div className="w-full sm:w-36">
           <Select value={source} onChange={(e) => resetPage(setSource)(e.target.value)} aria-label="Source">
             <option value="">All sources</option>
             <option value="accurate">Accurate</option>
             <option value="internal">Internal</option>
           </Select>
         </div>
-        <DateRangeFilter className="lg:w-72" from={dateFrom} to={dateTo} onFrom={resetPage(setDateFrom)} onTo={resetPage(setDateTo)} />
+        <DateRangeFilter className="w-full sm:w-72" from={dateFrom} to={dateTo} onFrom={resetPage(setDateFrom)} onTo={resetPage(setDateTo)} />
         {hasFilters && (
           <Button variant="ghost" size="sm" className="h-9" onClick={clearFilters}>
             <X className="size-4" /> Reset filter
@@ -205,7 +206,16 @@ export function PoListPage() {
         )}
       </FilterBar>
 
+      <RowCards rows={scrollRows} rowKey={(r) => r.id} isLoading={isLoading} footer={scrollFooter} onOpen={(r) => navigate(`/purchase-orders/${r.po_id}`)}
+        emptyText={hasFilters ? 'No PO items for this filter.' : 'No PO data yet.'}
+        title={(r) => <span className="text-primary">{r.po_number}</span>} badge={(r) => <RequestStatusBadge status={r.status} />}>
+        {(r) => <>
+          <div className="flex items-end justify-between gap-3"><span className="min-w-0 break-words">{r.description ?? r.item_code}</span><QtyProgress className="shrink-0" total={r.qty} done={r.received} unit={r.unit} /></div>
+          <div className="text-xs text-muted-foreground">{[fmtDate(r.po_date), r.vendor_name, r.divisi].filter(Boolean).join(' · ')}</div>
+        </>}
+      </RowCards>
       <DataTable
+        containerClassName="max-md:hidden"
         columns={shownColumns}
         rows={scrollRows} scrollMemoryKey="purchase-orders"
         footer={scrollFooter}

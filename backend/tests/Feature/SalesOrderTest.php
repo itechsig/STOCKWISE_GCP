@@ -376,6 +376,7 @@ class SalesOrderTest extends TestCase
         DB::table('item_requests')->update(['updated_at' => now()->subDays(2)]);
         $read = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, new \App\Services\Integration\Access(['sales_orders.read']))->first();
         $this->assertSame([], $read()['pickups']); // the warehouse has not looked at it yet
+        $this->assertSame('IN_VERIFICATION', $read()['progress']);
         $this->assertSame(['COURIER', 'JNE'], [$read()['delivery_method'], $read()['delivery_note']]);
         $since = ['updated_since' => now()->subDay()->toIso8601String()];
         $this->assertNull($read($since));
@@ -385,6 +386,7 @@ class SalesOrderTest extends TestCase
         $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
         $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
         $this->assertNull($read($since)['pickups'][0] ?? null); // not before the approvals
+        $this->assertSame('IN_REQUEST_APPROVAL', $read()['progress']);
         $this->approveRequest($ir);
         $this->actingAsRole('super_admin');
         $stops = fn () => collect($read($since)['pickups'])->mapWithKeys(fn ($p) => [$p['warehouse_code'] => [$p['status'], $p['warehouse_address'], $p['taken_by'], collect($p['items'])->pluck('qty', 'item_code')->all()]])->all();
@@ -394,16 +396,28 @@ class SalesOrderTest extends TestCase
         $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
         $f = DB::table('item_request_fulfillments')->value('id');
         $this->assertSame([], $this->getJson($url)->json('data.ready'));
+        $this->assertSame(['PREPARED', null], [$read()['progress'], $read()['pickups'][0]['ready_photo_url']]);
         // Ready to ship: the photo may be left out; the order and the DMS see it at once
         $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/confirm", ['photo' => $png])->assertOk()->assertJsonPath('data.fulfillments.0.ready.photo', true)->assertJsonPath('data.status', 'SIAP_DISERAHKAN');
         $this->assertSame(['READY', 'READY'], array_column($read($since)['pickups'], 'status'));
         $this->assertNotNull($read($since)['pickups'][0]['ready_at']);
+        $this->assertSame(['READY_FOR_PICKUP', url("/api/v1/pickup-photos/{$f}-ready"), null], [$read()['progress'], $read()['pickups'][0]['ready_photo_url'], $read()['pickups'][0]['pickup_photo_url']]);
+        $may = new \App\Services\Integration\Access(['sales_orders.read']);
+        $this->assertSame('ready', DataReader::pickupPhoto("{$f}-ready", $may)?->slot);
+        $this->assertNull(DataReader::pickupPhoto("{$f}-pickup", $may)); // not picked up yet
+        $this->assertNull(DataReader::pickupPhoto("{$f}-signature", $may));
+        $this->assertNull(DataReader::pickupPhoto("{$f}-ready", new \App\Services\Integration\Access(['sales_orders.read', 'hide:sales_orders.pickups.ready_photo_url'])));
         $this->getJson($url)->assertJsonPath('data.ready.0.id', $f)->assertJsonPath('data.ready.0.photo', true);
         $this->get("{$url}/shipments/{$f}/photo?slot=ready")->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/confirm")->assertUnprocessable(); // said once
         // Pickup
         $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/handover", ['photo' => $png, 'signature' => $png, 'received_by' => 'Budi (driver)', 'note' => 'B 1 XY'])->assertOk();
         $this->getJson($url)->assertJsonPath('data.ready', [])->assertJsonPath('data.shipments.0.ready.photo', true);
+        $this->assertSame(['PICKED_UP', url("/api/v1/pickup-photos/{$f}-pickup")], [$read()['progress'], $read()['pickups'][0]['pickup_photo_url']]);
+        $this->assertSame('handover', DataReader::pickupPhoto("{$f}-pickup", $may)?->slot);
+        DB::table('warehouse_gate_links')->update(['owner_type' => 'X']); // goods of something else than a Sales Order
+        $this->assertNull(DataReader::pickupPhoto("{$f}-pickup", $may));
+        DB::table('warehouse_gate_links')->update(['owner_type' => SalesOrderService::OWNER]);
         $this->assertEquals([$a->code => ['HANDED_OVER', $a->address, 'Budi (driver)', ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['HANDED_OVER', 'Jl. Gudang B', 'Budi (driver)', ['PEN.001' => 3]]], $stops());
     }
 

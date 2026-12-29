@@ -292,10 +292,13 @@ export function crumbsFor(pathname: string): Crumb[] {
   return out
 }
 
+/** Accounting is hidden for now (2026-12-29): its pages and data stay; true brings the menu and the app back. */
+export const SHOW_ACCOUNTING = false
+
 /** The menu entries a user can open. */
 export function visibleNav(hasPermission: (p: string) => boolean, isSuperAdmin = false): NavGroup[] {
   const can = (perms?: string[]) => !perms || perms.some((p) => hasPermission(p))
-  return NAV.map((g) => ({
+  return NAV.filter((g) => SHOW_ACCOUNTING || g.label !== 'ACCOUNTING').map((g) => ({
     ...g,
     items: g.items.filter((n) => can(n.permissions)).map((n) => {
       if (!n.children) return n

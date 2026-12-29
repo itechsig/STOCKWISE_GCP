@@ -53,6 +53,7 @@ export interface So {
   delivery: Delivery | null
   /** the DMS's word on it, once there is one */
   tracking?: TrackingStatus | null; tracking_label?: string | null
+  tracking_info?: { driver: string | null; vehicle: string | null; at: string } | null
 }
 
 export interface SoLine extends Partial<import('@/lib/salesRows').RowFlags> {

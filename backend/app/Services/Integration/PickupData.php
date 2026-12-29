@@ -3,6 +3,7 @@
 namespace App\Services\Integration;
 
 use App\Models\Npbg;
+use App\Models\TrackingPhoto;
 use App\Services\ItemRequestFulfillmentService;
 use App\Services\SalesOrderService;
 use App\Support\SchemaCache;
@@ -14,10 +15,46 @@ use Illuminate\Support\Facades\DB;
 trait PickupData
 {
     private const PICKUP = ['delivery_order' => 'string', 'status' => 'string', 'warehouse_code' => 'string', 'warehouse_name' => 'string', 'warehouse_address' => 'string',
-        'prepared_at' => 'datetime', 'ready_at' => 'datetime', 'handed_over_at' => 'datetime', 'taken_by' => 'string',
+        'prepared_at' => 'datetime', 'ready_at' => 'datetime', 'ready_photo_url' => 'string', 'handed_over_at' => 'datetime', 'pickup_photo_url' => 'string', 'taken_by' => 'string',
         'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'qty' => 'decimal', 'unit' => 'string']];
 
     private const PICKUP_STATUS = ['DISIAPKAN' => 'PREPARED', 'SIAP' => 'READY', 'DISERAHKAN' => 'HANDED_OVER'];
+
+    /** a photo of a pickup, in its address => the slot it is kept in */
+    private const PICKUP_PHOTOS = ['ready' => 'ready', 'pickup' => 'handover'];
+
+    /** The photo at /pickup-photos/{fulfillment}-{ready|pickup}, when it is one of a Sales Order's goods and the key may see it. */
+    public static function pickupPhoto(string $name, Access $access): ?TrackingPhoto
+    {
+        if (! self::hasPickups() || ! preg_match('/^(\d{1,18})-(ready|pickup)$/', $name, $m) || array_intersect(['pickups', "pickups.{$m[2]}_photo_url"], $access->without('sales_orders'))
+            || ! self::orderWork()->where('f.id', (int) $m[1])->whereIn('f.status', $m[2] === 'ready' ? ['SIAP', 'DISERAHKAN'] : ['DISERAHKAN'])->exists()) {
+            return null;
+        }
+
+        return TrackingPhoto::where(['entity' => ItemRequestFulfillmentService::PHOTO_ENTITY, 'entity_id' => (int) $m[1], 'slot' => self::PICKUP_PHOTOS[$m[2]]])->first();
+    }
+
+    /** How far an order is, in one word: the approvals of the order, then those of its Item Request, then the warehouse. */
+    private static function progress(object $order, Collection $requests, array $pickups): string
+    {
+        if ($order->status !== 'CONFIRMED') {
+            return $order->status === 'WAITING' ? 'WAITING_APPROVAL' : $order->status;
+        }
+        $stops = array_column($pickups, 'status');
+        $open = $requests->whereNotIn('status', ['SELESAI', 'DITOLAK', 'DIBATALKAN'])->last();
+
+        return match (true) {
+            in_array('READY', $stops, true) => 'READY_FOR_PICKUP',
+            in_array('PREPARED', $stops, true) => 'PREPARED',
+            $open !== null => match (true) {
+                in_array($open->status, ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'], true) => 'IN_VERIFICATION',
+                str_starts_with($open->status, 'APPROVAL_') => 'IN_REQUEST_APPROVAL',
+                default => $stops ? 'PARTLY_PICKED_UP' : 'AT_WAREHOUSE',
+            },
+            $stops !== [] => 'PICKED_UP',
+            default => 'APPROVED',
+        };
+    }
 
     private static function hasPickups(): bool
     {
@@ -38,14 +75,14 @@ trait PickupData
             self::orderWork()->where(fn ($x) => $x->where('r.updated_at', '>=', $since)->orWhere('f.updated_at', '>=', $since))->select('g.owner_id'))));
     }
 
-    /** @return array{0: Collection, 1: Collection} order id => its pickups; order id => the last time the warehouse did something */
+    /** @return array{0: Collection, 1: Collection, 2: Collection} order id => its pickups; order id => the last time the warehouse did something; order id => its Item Requests, oldest first */
     private function pickups(Collection $orders): array
     {
         if (! self::hasPickups()) {
-            return [collect(), collect()];
+            return [collect(), collect(), collect()];
         }
-        $changed = self::orderWork()->whereIn('g.owner_id', $orders)->get(['g.owner_id', 'r.updated_at as r_at', 'f.updated_at as f_at'])
-            ->groupBy('owner_id')->map(fn ($g) => max($g->max('r_at'), $g->max('f_at')));
+        $work = self::orderWork()->whereIn('g.owner_id', $orders)->orderBy('r.id')->get(['g.owner_id', 'r.status', 'r.updated_at as r_at', 'f.updated_at as f_at'])->groupBy('owner_id');
+        $changed = $work->map(fn ($g) => max($g->max('r_at'), $g->max('f_at')));
         $lines = self::orderWork()->whereIn('g.owner_id', $orders)->whereIn('f.status', array_keys(self::PICKUP_STATUS))
             ->join('item_request_fulfillment_lines as l', 'l.item_request_fulfillment_id', '=', 'f.id')->join('item_request_lines as i', 'i.id', '=', 'l.item_request_line_id')
             ->orderBy('f.id')->orderBy('l.id')
@@ -56,6 +93,10 @@ trait PickupData
             ->whereIn('movement_type', ['RESERVATION', 'RELEASE_RESERVATION', 'STOCK_OUT'])->groupBy('reference_id', 'warehouse_id')
             ->selectRaw('reference_id, warehouse_id, SUM(reserved_after - reserved_before) as held, SUM(actual_before - actual_after) as gone')->get()->groupBy('reference_id');
         $ready = ItemRequestFulfillmentService::readyMany($lines->unique('id'));
+        $photos = DB::table('tracking_photos')->where('entity', ItemRequestFulfillmentService::PHOTO_ENTITY)->whereIn('slot', self::PICKUP_PHOTOS)->whereIn('entity_id', $lines->pluck('id')->unique())
+            ->get(['entity_id', 'slot'])->mapWithKeys(fn ($p) => ["{$p->entity_id}-{$p->slot}" => true]);
+        // fetched with the same API key
+        $photo = fn (object $f, string $kind) => isset($photos["{$f->id}-".self::PICKUP_PHOTOS[$kind]]) && ($kind === 'ready' ? $f->status !== 'DISIAPKAN' : $f->status === 'DISERAHKAN') ? url("/api/v1/pickup-photos/{$f->id}-{$kind}") : null;
         $stops = [];
         foreach ($lines as $l) {
             $done = $l->status === 'DISERAHKAN';
@@ -74,7 +115,8 @@ trait PickupData
         return [collect($stops)->groupBy(fn ($s) => $s['of']->owner_id)->map(fn ($g) => $g->map(fn ($s) => [
             'delivery_order' => $s['of']->no_npbg, 'status' => self::PICKUP_STATUS[$s['of']->status], 'warehouse_code' => $warehouses->get($s['wh'])?->code,
             'warehouse_name' => $warehouses->get($s['wh'])?->name, 'warehouse_address' => $warehouses->get($s['wh'])?->address ?? null,
-            'prepared_at' => self::time($s['of']->prepared_at), 'ready_at' => $ready[$s['of']->id]['at'] ?? null, 'handed_over_at' => self::time($s['of']->handed_at), 'taken_by' => $s['of']->received_by_name, 'items' => $s['items'],
-        ])->values()->all()), $changed];
+            'prepared_at' => self::time($s['of']->prepared_at), 'ready_at' => $ready[$s['of']->id]['at'] ?? null, 'ready_photo_url' => $photo($s['of'], 'ready'),
+            'handed_over_at' => self::time($s['of']->handed_at), 'pickup_photo_url' => $photo($s['of'], 'pickup'), 'taken_by' => $s['of']->received_by_name, 'items' => $s['items'],
+        ])->values()->all()), $changed, $work];
     }
 }

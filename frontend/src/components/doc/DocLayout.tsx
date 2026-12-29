@@ -38,7 +38,7 @@ export function DocPage({ back, number, status, subtitle, actions, children, asi
       {chatter ? (
         <ChatterLayout chatter={chatter}>
           {children}
-          {aside && <div className="grid items-start gap-4 md:grid-cols-2 md:[&>p]:col-span-2">{aside}</div>}
+          {aside && <DocSheet><DocPair>{aside}</DocPair></DocSheet>}
         </ChatterLayout>
       ) : (
         <div className={cn('grid items-start gap-4', aside && 'lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]')}>
@@ -63,6 +63,16 @@ export function ChatterLayout({ chatter, children, className }: { chatter: React
   )
 }
 
+/** One box around several DocSections: they become parts of it instead of a box each. */
+export function DocSheet({ children }: { children: ReactNode }) {
+  return <div className="doc-sheet overflow-hidden rounded-lg border bg-card empty:hidden has-[>div:only-child:empty]:hidden">{children}</div>
+}
+
+/** Two parts of a DocSheet side by side; a single one takes the whole width. */
+export function DocPair({ children }: { children: ReactNode }) {
+  return <div className="grid items-start md:grid-cols-2 md:[&>section:only-of-type]:col-span-2 [&>p]:px-4 [&>p]:pb-3 md:[&>p]:col-span-2 empty:hidden">{children}</div>
+}
+
 /** A titled block of the document (main column or aside). */
 export function DocSection({ title, count, actions, children, className, bodyClassName, flush }: {
   title: ReactNode
@@ -83,7 +93,7 @@ export function DocSection({ title, count, actions, children, className, bodyCla
         </h2>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
-      <div className={cn(!flush && 'p-4', 'text-sm', bodyClassName)}>{children}</div>
+      <div className={cn(flush ? 'doc-flush' : 'p-4', 'text-sm', bodyClassName)}>{children}</div>
     </section>
   )
 }

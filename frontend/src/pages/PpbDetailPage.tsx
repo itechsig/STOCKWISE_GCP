@@ -9,7 +9,7 @@ import { InBaseUom } from '@/components/UomEquivalent'
 import { PpbApprovalCard, ppbActivity } from '@/components/PpbApproval'
 import { DetailFallback } from '@/components/DetailFallback'
 import { QtyProgress } from '@/components/QtyProgress'
-import { Activity, DocPage, DocSection, MetaList, SyncNote } from '@/components/doc/DocLayout'
+import { Activity, DocPage, DocPair, DocSection, DocSheet, MetaList, SyncNote } from '@/components/doc/DocLayout'
 import { cn } from '@/lib/utils'
 import { SmartButtons } from '@/components/documents/SmartButtons'
 import { Chatter } from '@/components/documents/Chatter'
@@ -39,23 +39,11 @@ export function PpbDetailPage() {
       status={<PpbStatusBadges ppb={ppb} />}
       subtitle={[fmtDate(ppb.tgl_ppb), ppbDivisi(ppb.divisi), ppb.peminta].filter((x) => x && x !== '—').join(' · ')}
       actions={<><PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" /><TemplatePrintButton docType="PR" label="Design" id={ppb.id} /></>}
-      aside={<>
-        {(ppb.keterangan || (fromAccurate && ppb.status)) && (
-          <DocSection title="Information">
-            <MetaList items={[
-              // a STOCKWISE Purchase Request has no Accurate document status
-              { label: 'Documents in Accurate', value: ppb.status ? PPB_STATUS[ppb.status]?.label ?? ppb.status : null, hidden: !fromAccurate },
-              { label: 'Remarks', value: <span className="whitespace-pre-wrap"><DocText text={ppb.keterangan} /></span>, hidden: !ppb.keterangan },
-            ]} />
-          </DocSection>
-        )}
-        {activity.length > 0 && <DocSection title="Activity"><Activity items={activity} /></DocSection>}
-        <SyncNote at={ppb.accurate_synced_at} />
-      </>}
     >
       <SmartButtons type="purchase_request" id={ppbId} />
       <PpbApprovalCard ppb={ppb} />
 
+      <DocSheet>
       {items ? (
         // the approval covers every line of the document: one list of all of them, this one marked
         <DocSection title="Items" count={items.length} flush>
@@ -121,6 +109,20 @@ export function PpbDetailPage() {
           </ul>
         </DocSection>
       )}
+      <DocPair>
+        {(ppb.keterangan || (fromAccurate && ppb.status)) && (
+          <DocSection title="Information">
+            <MetaList items={[
+              // a STOCKWISE Purchase Request has no Accurate document status
+              { label: 'Documents in Accurate', value: ppb.status ? PPB_STATUS[ppb.status]?.label ?? ppb.status : null, hidden: !fromAccurate },
+              { label: 'Remarks', value: <span className="whitespace-pre-wrap"><DocText text={ppb.keterangan} /></span>, hidden: !ppb.keterangan },
+            ]} />
+          </DocSection>
+        )}
+        {activity.length > 0 && <DocSection title="Activity"><Activity items={activity} /></DocSection>}
+        <SyncNote at={ppb.accurate_synced_at} />
+      </DocPair>
+      </DocSheet>
     </DocPage>
   )
 }

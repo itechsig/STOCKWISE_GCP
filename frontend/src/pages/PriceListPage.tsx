@@ -30,7 +30,7 @@ function useDebounced<T>(value: T, ms = 350) {
 
 const fmtDate = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '—')
 
-/** One crossing of the matrix: the vendor's price for the item, coloured by its status; green = the Direktur's pick (the lowest price is only a label). */
+/** One crossing of the matrix: the vendor's price for the item, coloured by its status; green = the Director's pick (the lowest price is only a label). */
 function Cell({ cell, lowest, onOpen, onAdd }: { cell?: PriceCell; lowest: boolean; onOpen: (id: number) => void; onAdd?: () => void }) {
   if (!cell) {
     return onAdd
@@ -57,7 +57,7 @@ function Cell({ cell, lowest, onOpen, onAdd }: { cell?: PriceCell; lowest: boole
         {cell.status === 'EXPIRED' && <span className="font-medium text-amber-700">· Expired</span>}
         {cell.status === 'DRAFT' && <span className="font-medium">· Draft</span>}
         {lowest && cell.status === 'ACTIVE' && <span>· Lowest</span>}
-        {cell.preferred && <span className="inline-flex items-center gap-0.5 font-medium text-emerald-700 dark:text-emerald-400" title="The Direktur's pick: a PO takes this vendor by default"><Star className="size-3 fill-emerald-500 text-emerald-600" />Pick</span>}
+        {cell.preferred && <span className="inline-flex items-center gap-0.5 font-medium text-emerald-700 dark:text-emerald-400" title="The Director's pick: a PO takes this vendor by default"><Star className="size-3 fill-emerald-500 text-emerald-600" />Pick</span>}
         {(cell.tiers ?? 1) > 1 && <span title="More prices (tiers) in the List view">· +{(cell.tiers ?? 1) - 1}</span>}
       </span>
       {cell.updated_at && <span className="text-[10.5px] text-muted-foreground" title={cell.updated_by ? `by ${cell.updated_by}` : undefined}>Last update {new Date(cell.updated_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' })}</span>}
@@ -95,7 +95,7 @@ function Legend() {
   const dot = 'inline-block size-2.5 rounded-sm border'
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span className="flex items-center gap-1.5"><span className={cn(dot, 'border-emerald-300 bg-emerald-50')} /> Direktur's pick</span>
+      <span className="flex items-center gap-1.5"><span className={cn(dot, 'border-emerald-300 bg-emerald-50')} /> Director's pick</span>
       <span className="flex items-center gap-1.5"><span className={cn(dot, 'bg-card')} /> Active</span>
       <span className="flex items-center gap-1.5"><span className={cn(dot, 'border-dashed border-slate-400 bg-card')} /> Draft</span>
       <span className="flex items-center gap-1.5"><span className={cn(dot, 'border-amber-300 bg-amber-50')} /> Expired</span>

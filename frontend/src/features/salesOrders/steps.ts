@@ -1,5 +1,5 @@
 import type { TimelineStep } from '@/features/itemRequests/api'
-import { trackingText, type SoDetail } from './api'
+import { TRACKING, trackingText, type SoDelivery, type SoDetail, type TrackingStatus } from './api'
 
 /**
  * Where the order is: made → approved → (bought, when it was not in stock: PR → PO) → at the warehouse → on delivery
@@ -49,4 +49,15 @@ export function soSteps(so: SoDetail): TimelineStep[] {
       received || !trip ? null : [trackingText(trip), trip.driver].filter(Boolean).join(' · '))] : []),
     step('delivered', 'Delivered', received ? 'done' : closed ? 'skipped' : shipped && so.delivery_method !== 'DELIVERY' ? 'current' : 'todo', trip?.status === 'DELIVERED' ? trip.at : null),
   ]
+}
+
+const ROAD: TrackingStatus[] = ['ACCEPTED', 'ASSIGNED', 'PICKED_UP', 'ON_THE_WAY', 'ARRIVED', 'DELIVERED']
+
+/** How far one delivery is. The DMS may pass over a step; a failed one stops after the furthest step it reached. */
+export function trackingSteps(d: SoDelivery): TimelineStep[] {
+  const failed = d.status === 'FAILED'
+  const at = failed ? Math.max(-1, ...d.steps.map((s) => ROAD.indexOf(s.status))) : ROAD.indexOf(d.status)
+  const step = (key: string, label: string, state: TimelineStep['state']): TimelineStep => ({ key, label, state, at: null, by: null, note: null })
+  if (failed) return [...ROAD.slice(0, at + 1).map((k) => step(k, TRACKING[k].label, 'done')), step('FAILED', TRACKING.FAILED.label, 'rejected')]
+  return ROAD.map((k, i) => step(k, TRACKING[k].label, i < at || d.status === 'DELIVERED' ? 'done' : i === at ? 'current' : 'todo'))
 }

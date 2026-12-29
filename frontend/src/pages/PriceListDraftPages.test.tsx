@@ -20,6 +20,7 @@ function mockApi(permissions: string[]) {
     if (url === '/api/price-list/drafts/7') return Promise.resolve({ data: { data: draft } }) as never
     if (url === '/api/vendors') return Promise.resolve({ data: { data: [{ id: 10, name: 'Sinar', code: 'V-01' }, { id: 11, name: 'Jaya', code: null }] } }) as never
     if (url === '/api/price-list/drafts/available-items') return Promise.resolve({ data: { data: [{ id: 1, code: 'BRG.1', description: 'Bearing', unit: 'PCS' }] } }) as never
+    if (url === '/api/price-list/drafts') return Promise.resolve({ data: { data: [], meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 } } }) as never
     return Promise.resolve({ data: { data: [] } }) as never
   })
 }
@@ -43,7 +44,7 @@ describe('PriceListDraftPage', () => {
     await userEvent.type(empty, '4500')
     await userEvent.tab()
     expect(put).toHaveBeenCalledWith('/api/price-list/drafts/7/cells', { item_id: 2, vendor_id: 11, price: 4500 })
-    expect(screen.getByRole('button', { name: /Send to Direktur/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Send to Director/ })).toBeEnabled()
   })
 
   it('each vendor prices in its own unit: 1 KG -> 20 PCS beside the price', async () => {

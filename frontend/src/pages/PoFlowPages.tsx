@@ -1,13 +1,14 @@
 import { money, rupiah, typed } from '@/lib/money'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, BadgeCheck, ChevronDown, ChevronRight, Eye, FileText, Loader2, Lock, Pencil, Plus, Send, Trash2, TriangleAlert, Undo2, X } from 'lucide-react'
+import { ArrowRight, BadgeCheck, ChevronDown, ChevronRight, Eye, FileText, Loader2, Lock, Pencil, Plus, Search, Send, Trash2, TriangleAlert, Undo2, X } from 'lucide-react'
 import { apiErrorMessage } from '@/lib/api'
 import { usePoDraftActions, usePoDraftLines, usePoLineUnits, type PoDraftLine, type PoQuote, type PoStage } from '@/features/poDrafts/api'
 import { useSaveVendor, useVendors } from '@/features/purchasing/api'
 import { useAuth } from '@/auth/AuthContext'
 import { docDateError, today } from '@/lib/today'
 import { LastUpdate } from '@/components/purchasing/LastUpdate'
+import { FilterBar } from '@/components/FilterBar'
 import { PageHeader } from '@/components/PageHeader'
 import { InBaseUom } from '@/components/UomEquivalent'
 import { Badge } from '@/components/ui/badge'
@@ -176,7 +177,7 @@ const td = 'px-3 py-2.5'
 function FlowSteps({ at, counts }: { at: 'pi' | 'siap' | 'po' | 'rfq'; counts?: Partial<Record<PoStage, number>> }) {
   const waiting = counts ? Object.entries(counts).reduce((t, [k, n]) => t + (k === 'PO' ? 0 : n ?? 0), 0) : undefined
   const steps = [
-    { key: 'pi', to: '/price-list/drafts', label: 'Purchase Information (Director pick)', n: undefined },
+    { key: 'pi', to: '/price-list/drafts', label: 'Purchase Information', n: undefined },
     { key: 'siap', to: '/purchase-orders/siap-po', label: 'Orders', n: waiting },
     { key: 'po', to: '/purchase-orders', label: 'Purchase Order', n: undefined },
   ] as const
@@ -416,24 +417,31 @@ export function PoReadyPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Orders" subtitle="Items to buy and items already ordered: from Purchase Requests or ordered directly."
-        actions={purchasing && <div className="flex gap-2"><Button size="sm" variant="outline" title="Items to buy without a Purchase Request: they wait here like the others" onClick={() => setAdding(true)}><Plus className="size-4" /> Add (non-PR)</Button><Button size="sm" onClick={() => setCreating({ mode: 'PR' })}><Plus className="size-4" /> Create PO</Button></div>} />
-      <FlowSteps at="siap" counts={data?.meta.stages} />
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <Input className="sm:w-80" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item / Purchase Request no. / requester / division" aria-label="Search" />
-        <div className="flex flex-wrap items-center gap-2">
-          <Select className="h-8 w-44" value={source} onChange={(e) => setSource(e.target.value as typeof source)} aria-label="Source">
+        actions={purchasing && <div className="flex gap-2"><Button size="sm" variant="outline" title="Items to buy without a Purchase Request: they wait here like the others" onClick={() => setAdding(true)}><Plus className="size-4" /> Add (non-PR)</Button>{c.live.length === 0 && <Button size="sm" onClick={() => setCreating({ mode: 'PR' })}><Plus className="size-4" /> Create PO</Button>}</div>} />
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <FlowSteps at="siap" counts={data?.meta.stages} />
+        <ProgressFilter value={progress} onChange={setProgress} todo={todo.length} done={done.length} />
+      </div>
+      <FilterBar>
+        <div className="relative w-full md:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search request, item, requester…" aria-label="Search" />
+        </div>
+        <div className="w-full sm:w-48">
+          <Select value={source} onChange={(e) => setSource(e.target.value as typeof source)} aria-label="Source">
             <option value="">All sources</option><option value="PR">From Purchase Request</option><option value="ITEM">Non-PR / direct item</option>
           </Select>
-          <Select className="h-8 w-48" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
+        </div>
+        <div className="w-full sm:w-48">
+          <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
             <option value="">All statuses</option>
             {(['NO_PI', 'PI_INCOMPLETE', 'READY', 'ORDERED'] as const).map((k) => <option key={k} value={k}>{GROUP_STATUS[k]} ({counts[k] ?? 0})</option>)}
           </Select>
-          <ProgressFilter value={progress} onChange={setProgress} todo={todo.length} done={done.length} />
         </div>
-      </div>
+      </FilterBar>
       {progress !== 'done' && noPi > 0 && (
         <p className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />{noPi} items have no Purchase Information yet. Tick them and choose Create PI; once the Director picks a vendor and approves it, they are ready for PO.
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" />{noPi} items have no Purchase Information yet: tick them, then Create PI.
         </p>
       )}
       <Card className="overflow-hidden">
@@ -446,8 +454,8 @@ export function PoReadyPage() {
                   <button type="button" className="rounded p-1 hover:bg-muted hover:text-foreground" aria-label={allOpen ? 'Collapse all' : 'Expand all'} title={allOpen ? 'Collapse all' : 'Expand all'}
                     onClick={() => setOpenKeys(allOpen ? new Set() : new Set(groups.map((g) => g.key)))}>{allOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</button>
                 </th>
-                {['Purchase Request No', 'Date', 'Division', 'Requester', 'Needed', 'Items'].map((h) => <th key={h} className={cn(th, h === 'Items' && 'text-right')}>{h}</th>)}
-                <th className={cn(th, 'text-right')}>Total</th>
+                {['Purchase Request', 'Date', 'Division', 'Requester', 'Needed', 'Items'].map((h, i) => <th key={h} className={cn(th, i > 0 && 'max-md:hidden', h === 'Items' && 'text-right')}>{h}</th>)}
+                <th className={cn(th, 'text-right max-md:hidden')}>Total</th>
                 <th className={th}>Status</th>
               </tr>
             </thead>
@@ -474,13 +482,14 @@ export function PoReadyPage() {
                     </td>
                     <td className={cn(td, 'whitespace-nowrap font-medium')} onClick={(e) => l0.ppb && e.stopPropagation()}>
                       {l0.ppb ? <Link to={`/ppb/${l0.ppb.id}`} className="text-primary hover:underline">{l0.ppb.no_ppb}</Link> : <Badge variant="neutral" title={l0.direct?.notes ?? undefined}>{l0.direct ? 'Non-PR' : 'Direct item'}</Badge>}
+                      <div className="whitespace-normal text-xs font-normal text-muted-foreground md:hidden">{[`${g.lines.length} items`, l0.ppb?.divisi ?? l0.direct?.divisi, l0.ppb?.peminta ?? l0.direct?.requester].filter(Boolean).join(' · ')}</div>
                     </td>
-                    <td className={cn(td, 'whitespace-nowrap text-xs')}>{fmtDate(l0.ppb?.tgl_ppb ?? l0.direct?.date)}</td>
-                    <td className={cn(td, 'text-xs')}>{l0.ppb?.divisi ?? l0.direct?.divisi ?? '—'}</td>
-                    <td className={cn(td, 'text-xs')}>{l0.ppb?.peminta ?? l0.direct?.requester ?? '—'}</td>
-                    <td className={cn(td, 'whitespace-nowrap text-xs')}>{fmtDate(l0.ppb?.tgl_diperlukan ?? l0.direct?.needed)}</td>
-                    <td className={cn(td, 'text-right tabular-nums')}>{g.lines.length}{on > 0 && <span className="ml-1 text-xs text-primary">({on} ticked)</span>}</td>
-                    <td className={cn(td, 'whitespace-nowrap text-right tabular-nums')}>{total > 0 ? rupiah(total) : <span className="text-muted-foreground">—</span>}</td>
+                    <td className={cn(td, 'whitespace-nowrap max-md:hidden')}>{fmtDate(l0.ppb?.tgl_ppb ?? l0.direct?.date)}</td>
+                    <td className={cn(td, 'max-md:hidden')}>{l0.ppb?.divisi ?? l0.direct?.divisi ?? '—'}</td>
+                    <td className={cn(td, 'max-md:hidden')}>{l0.ppb?.peminta ?? l0.direct?.requester ?? '—'}</td>
+                    <td className={cn(td, 'whitespace-nowrap max-md:hidden')}>{fmtDate(l0.ppb?.tgl_diperlukan ?? l0.direct?.needed)}</td>
+                    <td className={cn(td, 'text-right tabular-nums max-md:hidden')}>{g.lines.length}{on > 0 && <span className="ml-1 text-xs text-primary">({on} ticked)</span>}</td>
+                    <td className={cn(td, 'whitespace-nowrap text-right tabular-nums max-md:hidden')}>{total > 0 ? rupiah(total) : <span className="text-muted-foreground">—</span>}</td>
                     <td className={td}><GroupBadge g={g} /></td>
                   </tr>
                   {open && (
@@ -527,10 +536,10 @@ export function PoReadyPage() {
           </table>
         </div>
       </Card>
-      {purchasing && (
+      {purchasing && c.live.length > 0 && (
         <div className="sticky bottom-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-2.5 shadow-md">
           <span className="text-sm text-muted-foreground">
-            {c.live.length ? `${c.live.length} items selected · ${ready.length} ready for PO${c.live.length - ready.length ? ` · ${c.live.length - ready.length} without PI` : ''}` : 'Tick items to create a PO or a Purchase Information.'}
+            {`${c.live.length} items selected · ${ready.length} ready for PO${c.live.length - ready.length ? ` · ${c.live.length - ready.length} without PI` : ''}`}
           </span>
           <div className="flex flex-wrap gap-2">
             {canPi && (
@@ -639,7 +648,7 @@ function PickLog({ l }: { l: PoDraftLine }) {
 /** the note of a price the matrix took from the Purchase Information ("Dari Price List" before the rename) */
 const isPiNote = (note?: string | null) => !!note && (note.startsWith('Dari Purchase Information') || note.startsWith('Dari Price List'))
 
-/** The Direktur's pick of a line: picked on the quotation (the old flow), else the item's vendor in the Purchase Information. */
+/** The Director's pick of a line: picked on the quotation (the old flow), else the item's vendor in the Purchase Information. */
 function pickOf(l: PoDraftLine): PoQuote | undefined {
   return l.quotes.find((q) => q.chosen) ?? (l.pi_pick_vendor_id ? l.quotes.find((q) => q.vendor_id === l.pi_pick_vendor_id) : undefined)
 }
@@ -762,14 +771,14 @@ export function PoDraftPage() {
     return [...by].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
   }, [rows])
   // no approval of the quotation: a priced line goes to a PO at once (approved as a PO); a line still waiting for
-  // the Direktur's pick the old way stays with the Direktur
+  // the Director's pick the old way stays with the Director
   const checkable = (l: PoDraftLine) => purchasing && (l.stage === 'PENAWARAN' || (l.stage === 'DIPILIH' && l.quotes.some((q) => q.chosen)))
   const c = useChecks(rows.filter(checkable))
   const priced = c.live.filter((l) => l.stage === 'PENAWARAN')
   const unpriced = priced.filter((l) => l.quotes.length === 0)
   const ordering = c.live.filter((l) => l.quotes.length > 0)
   const [vendorOf, setVendorOf] = useState<Record<number, number>>({})
-  // the vendor a line is bought from: the one clicked, else the Direktur's pick, else the cheapest (quotes come cheapest first)
+  // the vendor a line is bought from: the one clicked, else the Director's pick, else the cheapest (quotes come cheapest first)
   const usedQuote = (l: PoDraftLine) => l.quotes.find((q) => q.vendor_id === (l.po?.vendor_id ?? vendorOf[l.id])) ?? pickOf(l) ?? l.quotes[0]
   const groups = useMemo(() => {
     const by = new Map<number, VendorLines>()
@@ -882,7 +891,7 @@ export function PoDraftPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <PageHeader title="Price Quotation" subtitle="Prices come from the Purchase Information with the Direktur's vendor; create the PO straight away, the Direktur approves the PO." />
+        <PageHeader title="Price Quotation" subtitle="Prices come from the Purchase Information with the Director's vendor; create the PO straight away, the Director approves the PO." />
         {purchasing && <Button size="sm" onClick={() => setAddingItem(true)}><Plus className="size-4" /> Add Item</Button>}
       </div>
       <FlowSteps at="rfq" counts={data?.meta.stages} />
@@ -965,7 +974,7 @@ export function PoDraftPage() {
       {c.live.length > 0 && (
         <div className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-2.5 shadow-md">
           <span className="text-sm text-muted-foreground">
-            {ordering.length > 0 && <>{ordering.length} items for PO · {groups.length} vendor · <span className="font-medium tabular-nums text-foreground">{rupiah(total)}</span>{offPick > 0 && <span className="ml-2 font-medium text-amber-800 dark:text-amber-300">{offPick} not Direktur's pick</span>}</>}
+            {ordering.length > 0 && <>{ordering.length} items for PO · {groups.length} vendor · <span className="font-medium tabular-nums text-foreground">{rupiah(total)}</span>{offPick > 0 && <span className="ml-2 font-medium text-amber-800 dark:text-amber-300">{offPick} not Director's pick</span>}</>}
             {unpriced.length > 0 && <span className="ml-2 text-amber-800 dark:text-amber-300">{unpriced.length} without a price</span>}
           </span>
           <div className="flex flex-wrap gap-2">
@@ -1054,7 +1063,7 @@ function EditItemModal({ item, onClose }: { item: PoDraftLine; onClose: () => vo
   )
 }
 
-/** The picked items of the Direktur's vendor → one PO, submitted to the Direktur (prices from the pick, editable). */
+/** The picked items of the Director's vendor → one PO, submitted to the Director (prices from the pick, editable). */
 function CreatePoModal({ vendorId, vendorName, lines, left, onClose, onDone }: { vendorId: number; vendorName: string; lines: PoDraftLine[]; left: number; onClose: () => void; onDone: (po: { id: number }) => void }) {
   const act = usePoDraftActions()
   const quote = (l: PoDraftLine) => l.quotes.find((q) => q.vendor_id === vendorId)

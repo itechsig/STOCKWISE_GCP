@@ -14,6 +14,7 @@ use App\Services\SalesOrderPurchasing;
 use App\Services\SalesOrderService;
 use App\Services\SalesPrices;
 use App\Services\Integration\DeliveryPull;
+use App\Services\Integration\SalesConnections;
 use App\Services\WarehouseGate;
 use App\Support\LooseSearch;
 use App\Support\Prices;
@@ -49,7 +50,8 @@ class SalesOrderController extends Controller
         $tracked = app(DeliveryTracking::class)->of(collect($page->items())->pluck('id')->all());
 
         return response()->json([
-            'data' => collect($page->items())->map(fn (SalesOrder $o) => $this->summary($o) + ['tracking' => $tracked->get($o->id)[0]['status'] ?? null, 'tracking_label' => $tracked->get($o->id)[0]['label'] ?? null, 'delivery' => in_array($o->status, ['CONFIRMED', 'DONE'], true) ? $this->service->delivery($o)['state'] : null]),
+            'data' => collect($page->items())->map(fn (SalesOrder $o) => $this->summary($o) + ['tracking' => $tracked->get($o->id)[0]['status'] ?? null, 'tracking_label' => $tracked->get($o->id)[0]['label'] ?? null,
+                'tracking_info' => ($t = $tracked->get($o->id)[0] ?? null) ? ['driver' => $t['driver'], 'vehicle' => $t['vehicle'], 'at' => $t['at']] : null, 'delivery' => in_array($o->status, ['CONFIRMED', 'DONE'], true) ? $this->service->delivery($o)['state'] : null]),
             'meta' => ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
         ]);
     }
@@ -141,6 +143,12 @@ class SalesOrderController extends Controller
             'activity' => DB::table('sales_order_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.sales_order_id', $o->id)->orderByDesc('e.id')
                 ->get(['e.id', 'e.action', 'e.note', 'e.created_at', 'u.name as user_name'])->map(fn ($e) => ['id' => $e->id, 'action' => $e->action, 'note' => $money || $e->action !== 'UPDATED' ? $e->note : null, 'user_name' => $e->user_name, 'at' => $this->iso($e->created_at)]),
         ]]);
+    }
+
+    /** Which other systems the orders are shared with, and whether there is contact. */
+    public function connections(): JsonResponse
+    {
+        return response()->json(['data' => SalesConnections::all()]);
     }
 
     /** Somebody looks at an order delivered by us: read the DMS now. */

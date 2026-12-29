@@ -37,11 +37,23 @@ test('goods of a sales order are made ready to ship and picked up', async ({ pag
   await expect(page.getByRole('button', { name: 'Pickup' })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('img', { name: 'Ready to ship #1' })).toBeVisible({ timeout: 20_000 })
   await shot('rs-request')
-  expect(await pickup()).toMatchObject({ status: 'READY', taken_by: null, ready_at: expect.any(String) })
+  expect(await pickup()).toMatchObject({ status: 'READY', taken_by: null, ready_at: expect.any(String), pickup_photo_url: null })
+  // the other system reads the status of the order and fetches the photo with its key; without a key it gets nothing
+  const order = async () => (await (await dms.get(`${API_URL}/api/v1/sales-orders?number=${encodeURIComponent(so.number)}`)).json()).data[0]
+  const photo = async (k: 'ready_photo_url' | 'pickup_photo_url') => {
+    const url = `${API_URL}${new URL((await pickup())[k]).pathname}`
+    const r = await dms.get(url)
+    expect(r.status()).toBe(200)
+    expect(r.headers()['content-type']).toMatch(/^image\//)
+    expect((await request.get(url)).status()).toBe(401)
+  }
+  expect((await order()).progress).toBe('READY_FOR_PICKUP')
+  await photo('ready_photo_url')
 
   await page.goto(`/sales-orders/${so.id}`)
   await expect(page.getByText('ready to ship', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Photo', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Connections:/ })).toContainText('onnected')
   await shot('rs-order')
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -60,6 +72,8 @@ test('goods of a sales order are made ready to ship and picked up', async ({ pag
   await dialog.getByRole('button', { name: 'Picked up' }).click()
   await expect(page.getByText('Picked up', { exact: true })).toBeVisible({ timeout: 20_000 })
   expect(await pickup()).toMatchObject({ status: 'HANDED_OVER', taken_by: 'Joko (driver)' })
+  expect((await order()).progress).toBe('PICKED_UP')
+  await photo('pickup_photo_url')
   await page.goto(`/sales-orders/${so.id}`)
   await expect(page.getByText(/taken by Joko/)).toBeVisible({ timeout: 20_000 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)

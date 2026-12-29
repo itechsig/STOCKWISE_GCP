@@ -8,7 +8,7 @@ final class OpenApi
     private const EXAMPLES = [
         'string' => 'text', 'integer' => 1, 'decimal' => 12.5, 'boolean' => true, 'date' => '2026-12-23', 'datetime' => '2026-12-23T08:30:00+00:00',
         'code' => 'AUT.0001', 'item_code' => 'AUT.0001', 'number' => 'REQ/XII/26/001', 'name' => 'BOLT M10 X 50', 'item_name' => 'BOLT M10 X 50', 'description' => 'BOLT M10 X 50',
-        'unit' => 'PCS', 'warehouse_code' => 'GUDANG 1', 'kind' => 'BARANG', 'email' => 'info@example.com', 'line' => 1,
+        'unit' => 'PCS', 'warehouse_code' => 'GUDANG 1', 'progress' => 'READY_FOR_PICKUP', 'photo' => '12-ready', 'kind' => 'BARANG', 'email' => 'info@example.com', 'line' => 1,
     ];
 
     /** @param  Access|null  $access  only what it opens; null = everything */
@@ -36,6 +36,9 @@ final class OpenApi
                 $op['requestBody'] = ['required' => true, 'content' => ['application/json' => self::body($e['body'])]];
                 $op['responses']['201'] = ['description' => 'Created', 'content' => ['application/json' => ['schema' => self::object(['data' => $ref])]]];
                 $op['responses'] += self::errors(['400', '409', '422']);
+            } elseif (isset($e['file'])) {
+                $op['responses']['200'] = ['description' => 'The file', 'content' => [$e['file'] => ['schema' => ['type' => 'string', 'format' => 'binary']]]];
+                $op['responses'] += self::errors(['404']);
             } elseif (isset($e['one'])) {
                 $op['responses']['200'] = ['description' => 'The record', 'content' => ['application/json' => ['schema' => self::object(['data' => $ref])]]];
                 $op['responses'] += self::errors(['404']);

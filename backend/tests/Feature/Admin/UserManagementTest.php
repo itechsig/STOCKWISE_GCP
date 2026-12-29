@@ -63,7 +63,10 @@ class UserManagementTest extends TestCase
 
     public function test_super_admin_can_crud_a_user(): void
     {
-        Sanctum::actingAs($this->makeUser('super_admin'));
+        $admin = $this->makeUser('super_admin');
+        // a made-up name can hold the word searched for below
+        $admin->forceFill(['name' => 'Admin', 'username' => 'admin-uji', 'email' => 'admin-uji@example.com'])->save();
+        Sanctum::actingAs($admin);
 
         $id = $this->postJson('/api/users', $this->validNew())->assertCreated()
             ->assertJsonPath('data.username', 'budi')
