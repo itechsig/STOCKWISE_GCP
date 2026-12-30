@@ -5,14 +5,17 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\User;
+use App\Services\EmployeeExcel;
+use App\Support\LooseSearch;
+use App\Support\SchemaCache;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
-use PhpOffice\PhpSpreadsheet\IOFactory;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Master Data · Data Pekerja: the people of the company (roster) — name, position, divisi, phone,
@@ -23,16 +26,22 @@ class EmployeeController extends Controller
     /** GET /api/employees?search=&department_id=&is_active= */
     public function index(Request $request): JsonResponse
     {
+        return response()->json(['data' => $this->query($request)->limit(2000)->get()->map(fn (Employee $e) => $this->row($e))]);
+    }
+
+    private function query(Request $request): Builder
+    {
         $q = Employee::query()->with('department:id,name', 'user:id,name,username')->orderBy('name')->orderBy('id');
-        foreach (\App\Support\LooseSearch::words($request->string('search')->value()) as $w) {
+        foreach (LooseSearch::words($request->string('search')->value()) as $w) {
             $q->where(fn ($x) => $x->where('name', 'like', "%{$w}%")->orWhere('position', 'like', "%{$w}%")
+                ->when(SchemaCache::hasColumn('employees', 'education'), fn ($y) => $y->orWhere('education', 'like', "%{$w}%"))
                 ->orWhere('phone_wa', 'like', "%{$w}%")->orWhere('phone_office', 'like', "%{$w}%")
                 ->orWhereHas('department', fn ($d) => $d->where('name', 'like', "%{$w}%")));
         }
         $request->whenFilled('department_id', fn ($v) => $q->where('department_id', $v));
         $request->whenFilled('is_active', fn ($v) => $q->where('is_active', filter_var($v, FILTER_VALIDATE_BOOL)));
 
-        return response()->json(['data' => $q->limit(2000)->get()->map(fn (Employee $e) => $this->row($e))]);
+        return $q;
     }
 
     /** GET /api/employees/departments — the divisi to pick from. */
@@ -58,7 +67,7 @@ class EmployeeController extends Controller
     /** GET /api/employees/users — STOCKWISE accounts to link a worker to (the one they log in with). */
     public function users(): JsonResponse
     {
-        return response()->json(['data' => \App\Models\User::query()->orderBy('name')->get(['id', 'name', 'username'])]);
+        return response()->json(['data' => User::query()->orderBy('name')->get(['id', 'name', 'username'])]);
     }
 
     public function store(Request $request): JsonResponse
@@ -85,15 +94,18 @@ class EmployeeController extends Controller
     {
         $s = $update ? 'sometimes' : 'required';
 
-        return $request->validate([
+        $data = $request->validate([
             'name' => [$s, 'string', 'max:150'],
             'position' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'education' => ['sometimes', 'nullable', 'string', 'max:100'],
             'phone_wa' => ['sometimes', 'nullable', 'string', 'max:40'],
             'phone_office' => ['sometimes', 'nullable', 'string', 'max:40'],
             'department_id' => ['sometimes', 'nullable', 'integer', 'exists:departments,id'],
             'user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id', Rule::unique('employees', 'user_id')->ignore($request->route('employee')?->id)],
             'is_active' => ['sometimes', 'boolean'],
         ], ['user_id.unique' => 'Akun ini sudah dipakai pekerja lain.']);
+
+        return SchemaCache::hasColumn('employees', 'education') ? $data : Arr::except($data, 'education');
     }
 
     /** One person once per divisi (same rule as the table). */
@@ -109,142 +121,31 @@ class EmployeeController extends Controller
     private function row(Employee $e): array
     {
         return [
-            'id' => $e->id, 'name' => $e->name, 'position' => $e->position, 'phone_wa' => $e->phone_wa, 'phone_office' => $e->phone_office,
+            'id' => $e->id, 'name' => $e->name, 'position' => $e->position, 'education' => $e->education, 'phone_wa' => $e->phone_wa, 'phone_office' => $e->phone_office,
             'department_id' => $e->department_id, 'department' => $e->department?->name,
             'user_id' => $e->user_id, 'user' => $e->user ? ['id' => $e->user->id, 'name' => $e->user->name, 'username' => $e->user->username] : null,
             'is_active' => $e->is_active, 'needs_review' => $e->needs_review, 'source' => $e->source,
         ];
     }
 
-    /** GET /api/employees/template — download Excel template for import. */
-    public function template(): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    /** GET /api/employees/export — the list as Excel, with the same filters; it can be changed and imported again. */
+    public function export(Request $request, EmployeeExcel $excel): StreamedResponse
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-
-        // Set headers
-        $sheet->setCellValue('A1', 'NO');
-        $sheet->setCellValue('B1', 'NAMA');
-        $sheet->setCellValue('C1', 'DIVISI');
-        $sheet->setCellValue('D1', 'NO WA');
-        $sheet->setCellValue('E1', 'NO TLP KANTOR');
-
-        // Style header row
-        $headerRange = 'A1:E1';
-        $sheet->getStyle($headerRange)->getFont()->setBold(true);
-        $sheet->getStyle($headerRange)->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-            ->getStartColor()->setARGB('FFE0E0E0');
-
-        // Add example row
-        $sheet->setCellValue('A2', '1');
-        $sheet->setCellValue('B2', 'Contoh Nama Pekerja');
-        $sheet->setCellValue('C2', 'Gudang');
-        $sheet->setCellValue('D2', '6281234567890');
-        $sheet->setCellValue('E2', '02112345678');
-
-        // Auto-size columns
-        foreach (range('A', 'E') as $col) {
-            $sheet->getColumnDimension($col)->setAutoSize(true);
-        }
-
-        $filename = 'template_data_pekerja.xlsx';
-        $tempPath = storage_path('app/temp/'.$filename);
-        if (! is_dir(dirname($tempPath))) {
-            mkdir(dirname($tempPath), 0755, true);
-        }
-
-        $writer = new Xlsx($spreadsheet);
-        $writer->save($tempPath);
-
-        return response()->download($tempPath, $filename)->deleteFileAfterSend(true);
+        return $excel->download($this->query($request)->get(), 'data-karyawan-'.now()->timezone('Asia/Jakarta')->format('Y-m-d').'.xlsx');
     }
 
-    /** POST /api/employees/import — import employees from Excel. */
-    public function import(Request $request): JsonResponse
+    /** GET /api/employees/template — the same columns, empty. */
+    public function template(EmployeeExcel $excel): StreamedResponse
     {
-        $request->validate([
-            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120'],
-        ]);
+        return $excel->download([], 'template-data-karyawan.xlsx');
+    }
 
-        $file = $request->file('file');
-        $path = $file->storeAs('temp', 'employees_import_'.time().'.'.$file->getClientOriginalExtension());
-        $fullPath = storage_path('app/'.$path);
+    /** POST /api/employees/import {file, preview?} — preview: what it would do, nothing saved. */
+    public function import(Request $request, EmployeeExcel $excel): JsonResponse
+    {
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120'], 'preview' => ['sometimes', 'boolean']]);
+        $path = $request->file('file')->getRealPath();
 
-        try {
-            $spreadsheet = IOFactory::load($fullPath);
-            $sheet = $spreadsheet->getActiveSheet();
-            $rows = $sheet->toArray();
-
-            // Skip header row
-            array_shift($rows);
-
-            $created = 0;
-            $updated = 0;
-            $errors = [];
-
-            foreach ($rows as $index => $row) {
-                $rowNum = $index + 2; // Excel row number (1-indexed + header)
-
-                // Skip empty rows
-                if (empty(array_filter($row))) {
-                    continue;
-                }
-
-                $nama = trim($row[1] ?? '');
-                $divisi = trim($row[2] ?? '');
-                $noWa = trim($row[3] ?? '');
-                $noTlpKantor = trim($row[4] ?? '');
-
-                if (empty($nama)) {
-                    $errors[] = "Baris {$rowNum}: Nama wajib diisi";
-                    continue;
-                }
-
-                // Find department by name
-                $department = null;
-                if (! empty($divisi)) {
-                    $department = Department::where('name', $divisi)->first();
-                    if (! $department) {
-                        $errors[] = "Baris {$rowNum}: Divisi '{$divisi}' tidak ditemukan";
-                    }
-                }
-
-                // Find existing employee by name and department
-                $employee = Employee::where('name_normalized', Employee::normalize($nama))
-                    ->where('department_id', $department?->id)
-                    ->first();
-
-                $data = [
-                    'name' => $nama,
-                    'phone_wa' => $noWa ?: null,
-                    'phone_office' => $noTlpKantor ?: null,
-                    'department_id' => $department?->id,
-                    'needs_review' => false,
-                    'source' => 'import:manual',
-                ];
-
-                if ($employee) {
-                    $employee->update($data);
-                    $updated++;
-                } else {
-                    Employee::create($data + ['is_active' => true]);
-                    $created++;
-                }
-            }
-
-            Storage::delete($path);
-
-            return response()->json([
-                'data' => [
-                    'created' => $created,
-                    'updated' => $updated,
-                    'errors' => $errors,
-                ],
-            ]);
-        } catch (\Throwable $e) {
-            Storage::delete($path);
-
-            return response()->json(['message' => 'Gagal mengimpor: '.$e->getMessage()], 500);
-        }
+        return response()->json(['data' => $request->boolean('preview') ? $excel->plan($path) : $excel->apply($path)]);
     }
 }

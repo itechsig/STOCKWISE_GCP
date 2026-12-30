@@ -655,6 +655,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
         ->middleware('permission:master.employee.manage')->name('api.employees.departments.store');
     Route::get('/employees/users', [EmployeeController::class, 'users'])
         ->middleware('permission:master.employee.manage')->name('api.employees.users');
+    Route::get('/employees/export', [EmployeeController::class, 'export'])
+        ->middleware('permission:master.employee.view')->name('api.employees.export');
     Route::get('/employees/template', [EmployeeController::class, 'template'])
         ->middleware('permission:master.employee.manage')->name('api.employees.template');
     Route::post('/employees/import', [EmployeeController::class, 'import'])

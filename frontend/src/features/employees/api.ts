@@ -6,6 +6,7 @@ export interface Employee {
   id: number
   name: string
   position: string | null
+  education: string | null
   phone_wa: string | null
   phone_office: string | null
   department_id: number | null
@@ -18,7 +19,9 @@ export interface Employee {
   source: string | null
 }
 
-export function useEmployees(params: { search?: string; department_id?: string; is_active?: string } = {}) {
+export type EmployeeFilter = { search?: string; department_id?: string; is_active?: string }
+
+export function useEmployees(params: EmployeeFilter = {}) {
   return useQuery({
     queryKey: ['employees', params],
     queryFn: async () => (await api.get<{ data: Employee[] }>('/api/employees', { params })).data.data,
@@ -53,7 +56,7 @@ export function useEmployeeUsers(enabled: boolean) {
   })
 }
 
-export type EmployeePayload = Partial<Pick<Employee, 'name' | 'position' | 'phone_wa' | 'phone_office' | 'department_id' | 'user_id' | 'is_active'>> & { id?: number }
+export type EmployeePayload = Partial<Pick<Employee, 'name' | 'position' | 'education' | 'phone_wa' | 'phone_office' | 'department_id' | 'user_id' | 'is_active'>> & { id?: number }
 
 export function useSaveEmployee() {
   const qc = useQueryClient()
@@ -65,26 +68,43 @@ export function useSaveEmployee() {
   })
 }
 
-/** Download Excel template for employee import. */
-export async function downloadEmployeeTemplate() {
-  const res = await api.get('/api/employees/template', { responseType: 'blob' })
-  const url = URL.createObjectURL(res.data as Blob)
+async function download(url: string, name: string, params?: object) {
+  const res = await api.get(url, { responseType: 'blob', params })
+  const href = URL.createObjectURL(res.data as Blob)
   const a = document.createElement('a')
-  a.href = url
-  a.download = 'template_data_pekerja.xlsx'
+  a.href = href
+  a.download = name
   a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  setTimeout(() => URL.revokeObjectURL(href), 60_000)
 }
 
-/** Import employees from Excel file. */
+export const downloadEmployeeTemplate = () => download('/api/employees/template', 'template-data-karyawan.xlsx')
+/** The list as Excel, as it is filtered now. */
+export const exportEmployees = (params: EmployeeFilter) => download('/api/employees/export', `data-karyawan-${new Date().toLocaleDateString('en-CA')}.xlsx`, params)
+
+/** What an Excel file would do, row by row. */
+export interface EmployeeImportPlan {
+  sheet: string
+  counts: Record<'NEW' | 'UPDATE' | 'SAME' | 'ERROR', number>
+  new_departments: string[]
+  warnings: string[]
+  rows: { row: number; id: number | null; name: string; action: 'NEW' | 'UPDATE' | 'SAME' | 'ERROR'; changes: { field: string; from: string | null; to: string }[]; errors: string[] }[]
+}
+
+const send = async <T>(file: File, preview: boolean) => {
+  const form = new FormData()
+  form.append('file', file)
+  if (preview) form.append('preview', '1')
+  return (await api.post<{ data: T }>('/api/employees/import', form)).data.data
+}
+
+export const usePreviewEmployees = () => useMutation({ mutationFn: (file: File) => send<EmployeeImportPlan>(file, true), meta: { successMessage: false } })
+
 export function useImportEmployees() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (file: File) => {
-      const formData = new FormData()
-      formData.append('file', file)
-      return (await api.post<{ data: { created: number; updated: number; errors: string[] } }>('/api/employees/import', formData)).data.data
-    },
+    mutationFn: (file: File) => send<{ created: number; updated: number; same: number }>(file, false),
+    meta: { successMessage: false },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['employees'] }),
   })
 }

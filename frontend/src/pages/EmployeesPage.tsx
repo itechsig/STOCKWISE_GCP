@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Download, FileUp, Pencil, Plus, UserRound } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
-import { useAddDepartment, useEmployeeDepartments, useEmployees, useEmployeeUsers, useSaveEmployee, downloadEmployeeTemplate, useImportEmployees, type Employee } from '@/features/employees/api'
+import { useAddDepartment, useEmployeeDepartments, useEmployees, useEmployeeUsers, useSaveEmployee, exportEmployees, type Employee } from '@/features/employees/api'
 import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
+import { EmployeeImport } from '@/components/EmployeeImport'
+import { RowCards } from '@/components/RowCards'
 import { FilterBar } from '@/components/FilterBar'
 import { ColumnMenu, useHiddenColumns, visibleColumns } from '@/components/ColumnVisibility'
 import { Modal } from '@/components/ui/modal'
@@ -15,8 +17,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 
-type Draft = { id?: number; name: string; position: string; phone_wa: string; phone_office: string; department_id: string; user_id: string; is_active: boolean }
-const EMPTY: Draft = { name: '', position: '', phone_wa: '', phone_office: '', department_id: '', user_id: '', is_active: true }
+type Draft = { id?: number; name: string; position: string; education: string; phone_wa: string; phone_office: string; department_id: string; user_id: string; is_active: boolean }
+const EMPTY: Draft = { name: '', position: '', education: '', phone_wa: '', phone_office: '', department_id: '', user_id: '', is_active: true }
 
 /** Add / edit one worker. */
 function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Employee | null; onClose: () => void }) {
@@ -29,7 +31,7 @@ function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Em
     if (!open) return
     setErr(null)
     setD(employee ? {
-      id: employee.id, name: employee.name, position: employee.position ?? '', phone_wa: employee.phone_wa ?? '', phone_office: employee.phone_office ?? '',
+      id: employee.id, name: employee.name, position: employee.position ?? '', education: employee.education ?? '', phone_wa: employee.phone_wa ?? '', phone_office: employee.phone_office ?? '',
       department_id: employee.department_id ? String(employee.department_id) : '', user_id: employee.user_id ? String(employee.user_id) : '', is_active: employee.is_active,
     } : EMPTY)
   }, [open, employee])
@@ -52,7 +54,7 @@ function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Em
     setErr(null)
     if (!d.name.trim()) return invalidTo(setErr, 'The employee name is required.', 'e-name')
     save.mutate({
-      id: d.id, name: d.name.trim(), position: d.position.trim() || null, phone_wa: d.phone_wa.trim() || null, phone_office: d.phone_office.trim() || null,
+      id: d.id, name: d.name.trim(), position: d.position.trim() || null, education: d.education.trim() || null, phone_wa: d.phone_wa.trim() || null, phone_office: d.phone_office.trim() || null,
       department_id: d.department_id ? Number(d.department_id) : null, user_id: d.user_id ? Number(d.user_id) : null,
       ...(d.id ? { is_active: d.is_active } : {}),
     }, {
@@ -71,9 +73,12 @@ function EmployeeForm({ open, employee, onClose }: { open: boolean; employee: Em
         <div className="space-y-1.5"><Label htmlFor="e-name">Name *</Label><Input id="e-name" value={d.name} maxLength={150} onChange={set('name')} placeholder="Full name" /></div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5"><Label htmlFor="e-pos">Position</Label><Input id="e-pos" value={d.position} maxLength={100} onChange={set('position')} placeholder="e.g. Driver" /></div>
-          <div className="space-y-1.5"><Label htmlFor="e-phone-wa">WA No</Label><Input id="e-phone-wa" value={d.phone_wa} maxLength={40} onChange={set('phone_wa')} placeholder="628..." /></div>
+          <div className="space-y-1.5"><Label htmlFor="e-edu">Education</Label><Input id="e-edu" value={d.education} maxLength={100} onChange={set('education')} placeholder="e.g. S1 MANAJEMEN" /></div>
         </div>
-        <div className="space-y-1.5"><Label htmlFor="e-phone-office">Office Phone</Label><Input id="e-phone-office" value={d.phone_office} maxLength={40} onChange={set('phone_office')} placeholder="021..." /></div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5"><Label htmlFor="e-phone-wa">Phone / WA</Label><Input id="e-phone-wa" value={d.phone_wa} maxLength={40} onChange={set('phone_wa')} placeholder="0812-…" /></div>
+          <div className="space-y-1.5"><Label htmlFor="e-phone-office">Office phone</Label><Input id="e-phone-office" value={d.phone_office} maxLength={40} onChange={set('phone_office')} placeholder="031-…" /></div>
+        </div>
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <Label htmlFor="e-div">Division</Label>
@@ -120,19 +125,23 @@ export function EmployeesPage() {
   const [status, setStatus] = useState('')
   const [editing, setEditing] = useState<Employee | null>(null)
   const [formOpen, setFormOpen] = useState(false)
-  const importEmployees = useImportEmployees()
+  const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
   useEffect(() => { const t = setTimeout(() => setSearch(typed), 300); return () => clearTimeout(t) }, [typed])
   const { data: departments } = useEmployeeDepartments()
-  const { data, isLoading } = useEmployees({ search: search || undefined, department_id: division || undefined, is_active: status || undefined })
+  const filter = { search: search || undefined, department_id: division || undefined, is_active: status || undefined }
+  const { data, isLoading } = useEmployees(filter)
   const rows = data ?? []
+  const emptyText = search || division || status ? 'No employees for this filter.' : 'No employee data yet.'
 
   const columns: Column<Employee>[] = [
     { key: 'name', header: 'Name', cell: (e) => <span className="font-medium">{e.name}</span>, className: 'min-w-[14rem]' },
-    { key: 'position', header: 'Position', cell: (e) => e.position ?? '' },
     { key: 'department', header: 'Division', cell: (e) => <span className="whitespace-nowrap">{e.department ?? ''}</span> },
-    { key: 'phone_wa', header: 'WA No', cell: (e) => <span className="whitespace-nowrap">{e.phone_wa ?? ''}</span> },
-    { key: 'phone_office', header: 'Office Phone', cell: (e) => <span className="whitespace-nowrap">{e.phone_office ?? ''}</span> },
-    { key: 'user', header: 'Account', cell: (e) => (e.user ? <span className="whitespace-nowrap">{e.user.name} <span className="text-[13px] text-muted-foreground">({e.user.username})</span></span> : <span className="text-muted-foreground">-</span>) },
+    { key: 'education', header: 'Education', cell: (e) => e.education ?? '' },
+    { key: 'position', header: 'Position', cell: (e) => e.position ?? '' },
+    { key: 'phone_wa', header: 'Phone / WA', cell: (e) => <span className="whitespace-nowrap">{e.phone_wa ?? ''}</span> },
+    { key: 'phone_office', header: 'Office phone', cell: (e) => <span className="whitespace-nowrap">{e.phone_office ?? ''}</span> },
+    { key: 'user', header: 'Account', cell: (e) => (e.user ? <span className="whitespace-nowrap">{e.user.name} <span className="text-[13px] text-muted-foreground">({e.user.username})</span></span> : '') },
     { key: 'status', header: 'Status', cell: (e) => (e.is_active ? <Badge variant="success">Active</Badge> : <Badge variant="neutral">Inactive</Badge>) },
     ...(canManage ? [{
       key: 'aksi', header: <span className="sr-only">Actions</span>, className: 'text-right',
@@ -141,40 +150,20 @@ export function EmployeesPage() {
   ]
   const [hiddenCols, toggleCol] = useHiddenColumns('stockwise:employee-hidden-columns')
 
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    importEmployees.mutate(file, {
-      onSuccess: (result) => {
-        toast.success(`Import finished: ${result.created} added, ${result.updated} updated`)
-        if (result.errors.length > 0) {
-          toast.warning(`${result.errors.length} error: ${result.errors.slice(0, 3).join(', ')}${result.errors.length > 3 ? '...' : ''}`)
-        }
-      },
-      onError: (err) => {
-        toast.fromError(err, apiErrorMessage(err))
-      },
-    })
-  }
-
   return (
     <div className="space-y-4">
       <PageHeader title="Employees" icon={<UserRound className="size-5" />}
-        subtitle="Company employee data: name, position, division, and STOCKWISE account."
-        actions={canManage && <>
-          <Button size="sm" variant="outline" onClick={downloadEmployeeTemplate}><Download className="size-4" /> Template</Button>
-          <Button size="sm" variant="outline" onClick={() => document.getElementById('employee-import')?.click()} disabled={importEmployees.isPending}>
-            <FileUp className="size-4" /> {importEmployees.isPending ? 'Importing...' : 'Import'}
-          </Button>
-          <input id="employee-import" type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-          <Button size="sm" onClick={() => { setEditing(null); setFormOpen(true) }}><Plus className="size-4" /> Add</Button>
+        actions={<>
+          <Button size="sm" variant="outline" disabled={exporting || rows.length === 0} onClick={() => { setExporting(true); exportEmployees(filter).catch((e) => toast.fromError(e, apiErrorMessage(e))).finally(() => setExporting(false)) }}><Download className="size-4" /> Export</Button>
+          {canManage && <Button size="sm" variant="outline" onClick={() => setImporting(true)}><FileUp className="size-4" /> Import</Button>}
+          {canManage && <Button size="sm" onClick={() => { setEditing(null); setFormOpen(true) }}><Plus className="size-4" /> Add</Button>}
         </>} />
 
       <FilterBar end={<>
         <span className="text-xs text-muted-foreground">{rows.length.toLocaleString('id-ID')} employees</span>
-        <ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={['name', 'aksi']} hint="Select the columns shown in the table." />
+        <span className="max-md:hidden"><ColumnMenu columns={columns} hiddenCols={hiddenCols} onToggle={toggleCol} alwaysVisible={['name', 'aksi']} hint="Select the columns shown in the table." /></span>
       </>}>
-        <Input className="w-full sm:max-w-sm" placeholder="Search name, position, WA no., office phone, division…" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <Input className="w-full sm:max-w-sm" placeholder="Search name, division, phone…" value={typed} onChange={(e) => setTyped(e.target.value)} />
         <div className="w-full sm:w-52">
           <Select aria-label="Division" value={division} onChange={(e) => setDivision(e.target.value)}>
             <option value="">All divisions</option>
@@ -190,9 +179,18 @@ export function EmployeesPage() {
         </div>
       </FilterBar>
 
-      <DataTable columns={visibleColumns(columns, hiddenCols, ['name', 'aksi'])} rows={rows} rowKey={(e) => e.id} isLoading={isLoading}
-        emptyText={search || division || status ? 'No employees for this filter.' : 'No employee data yet.'} />
+      <RowCards rows={rows} rowKey={(e) => e.id} isLoading={isLoading} emptyText={emptyText} title={(e) => e.name}
+        onOpen={canManage ? (e) => { setEditing(e); setFormOpen(true) } : undefined}
+        badge={(e) => !e.is_active && <Badge variant="neutral">Inactive</Badge>}>
+        {(e) => <>
+          <div className="text-xs text-muted-foreground">{[e.department, e.position, e.education].filter(Boolean).join(' · ')}</div>
+          {(e.phone_wa || e.phone_office) && <div className="text-xs tabular-nums">{[e.phone_wa, e.phone_office].filter(Boolean).join(' · ')}</div>}
+        </>}
+      </RowCards>
+      <DataTable containerClassName="max-md:hidden" columns={visibleColumns(columns, hiddenCols, ['name', 'aksi'])} rows={rows} rowKey={(e) => e.id} isLoading={isLoading}
+        emptyText={emptyText} />
 
+      {importing && <EmployeeImport onClose={() => setImporting(false)} />}
       <EmployeeForm open={formOpen} employee={editing} onClose={() => setFormOpen(false)} />
     </div>
   )
