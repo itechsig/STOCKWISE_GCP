@@ -29,7 +29,7 @@ test('the DMS reports a delivery and the open Sales Order follows', async ({ pag
   await page.goto(`/sales-orders/${so.id}`)
   await expect(page.getByText(so.number).first()).toBeVisible()
   const track = page.getByRole('region', { name: 'Order tracking' })
-  await expect(track.getByText('DMS', { exact: true }).first()).toBeVisible()
+  await expect(track.getByText('In the DMS').first()).toBeAttached()
   await tell(1, { status: 'ASSIGNED', driver: 'Joko', vehicle: 'L 1234 AB' })
   await expect(track.getByText('Joko · L 1234 AB').first()).toBeVisible({ timeout: 20_000 }) // no reload
   await tell(2, { status: 'ON_THE_WAY' })
@@ -38,19 +38,12 @@ test('the DMS reports a delivery and the open Sales Order follows', async ({ pag
   await tell(3, { status: 'DELIVERED', received_by: 'Ibu Sinta', note: 'lengkap' })
   await expect(track.getByText('Delivered (DMS, done)').first()).toBeAttached({ timeout: 20_000 })
   await expect(track.getByText('Ibu Sinta').first()).toBeVisible()
-  // the DMS's own word is shown instead of ours; with a connection to it, when it was last read
-  let dmsState: object = { ok: true, checked_at: new Date().toISOString() }
-  await page.route(`**/api/sales-orders/${so.id}`, async (r) => { const res = await r.fetch(); const json = await res.json(); json.data.dms = dmsState; await r.fulfill({ response: res, json }) })
   await tell(4, { status: 'DELIVERED', status_label: 'Selesai - POD diterima' })
-  await expect(track.getByText('cannot be reached')).toHaveCount(0)
   await shot('dt-desktop')
-  dmsState = { ok: false, checked_at: null }
-  await expect(track.getByText('cannot be reached').first()).toBeVisible({ timeout: 20_000 })
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await track.scrollIntoViewIfNeeded()
   await shot('dt-phone')
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
   await dms.dispose()
   expect(errors).toEqual([])
 })

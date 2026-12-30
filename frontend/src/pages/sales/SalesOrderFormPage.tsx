@@ -331,8 +331,8 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
         </Field>
         {customer && addresses.length === 0 && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">This customer has no address in the master yet: type it here, or add it in Master Data › Customers.</p>}
         <Field wide label="Delivery method *" htmlFor="delivery-method"><DeliveryMethodField value={method} note={methodNote} onChange={setMethod} onNote={setMethodNote} /></Field>
-          <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
           <Field label="Order date *" htmlFor="so-date"><Input id="so-date" type="date" value={h.order_date} onChange={set('order_date')} /></Field>
+          <Field label="Delivery date" htmlFor="so-del"><Input id="so-del" type="date" min={h.order_date} value={h.delivery_date} onChange={set('delivery_date')} /></Field>
           <Field wide label="PIC (requested by)" htmlFor="so-pic">
             <Input id="so-pic" list="so-pics" maxLength={150} disabled={!customer || !billing} placeholder={customer ? 'Who asked for it at the customer' : 'Select the customer first'} value={h.contact_person} onChange={set('contact_person')} />
             <datalist id="so-pics">{pics.map((p) => <option key={p} value={p} />)}</datalist></Field>

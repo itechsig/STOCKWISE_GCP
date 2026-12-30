@@ -40,7 +40,7 @@ test('not in stock: the PR, then the PO, then the goods', () => {
   const po = { item: 'A', number: 'PO/1', step: 'PO' as const, stage: 'Waiting for the goods' }
   expect(read({ purchasing: [po, { ...po, item: 'B' }] }).slice(5, 8)).toEqual(['Purchase Request:done', 'Purchase Order:current(PO/1 · Waiting for the goods · +1 more)', 'Goods prepared:todo'])
   expect(now({ purchasing: [{ ...po, step: 'DONE' }] })).toEqual(['INVENTORY Goods prepared'])
-  expect(now({ purchasing: [{ ...pr, step: 'REJECTED', stage: 'PR rejected' }] })).toEqual(['INVENTORY Purchase Request (RST/1 · PR rejected)'])
+  expect(now({ purchasing: [{ ...pr, step: 'REJECTED', stage: 'PR rejected' }] })).toEqual(['PURCHASE Purchase Request (RST/1 · PR rejected)'])
 })
 
 test('the DMS moves the last steps; other methods have none of its own', () => {

@@ -1,8 +1,8 @@
 import type { TimelineStep } from '@/features/itemRequests/api'
 import { trackingText, type SoDelivery, type SoDetail } from './api'
 
-/** who has the order at a step: Sales, the warehouse (its request, approvals, buying, goods) or the DMS */
-export type StepOwner = 'SO' | 'INVENTORY' | 'DMS'
+/** who has the order at a step: Sales, the warehouse (its request, approvals, goods), Purchase or the DMS */
+export type StepOwner = 'SO' | 'INVENTORY' | 'PURCHASE' | 'DMS'
 export type SoStep = TimelineStep & { owner: StepOwner }
 
 /**
@@ -73,17 +73,17 @@ export function soSteps(so: SoDetail): SoStep[] {
       () => step('verify', 'Verification', refused ? 'rejected' : cleared || atManager || atDirector ? 'done' : verifying || unasked ? 'current' : 'todo', log.verified,
         refused ? (ir!.status === 'DITOLAK' ? 'rejected' : 'cancelled') : verifying && ir!.status === 'PERLU_PERBAIKAN' ? 'sent back to admin' : unasked ? 'not asked yet' : null),
       () => step('manager', 'Manager approval', cleared || atDirector ? 'done' : atManager ? 'current' : 'todo', log.manager),
-      () => step('director', 'Director approval', cleared ? 'done' : atDirector ? 'current' : 'todo', log.director),
-      // only when something had to be bought
-      ...(buying.length ? [
-        () => step('pr', 'Purchase Request', !waiting ? 'done' : inPr.length ? 'current' : rejected.length ? 'rejected' : 'done', null, waiting ? says(inPr.length ? inPr : rejected) : null),
-        () => step('po', 'Purchase Order', !waiting ? 'done' : inPo.length ? 'current' : 'todo', null, waiting ? says(inPo) : null),
-      ] : []),
+      () => step('director', 'Director approval', cleared ? 'done' : atDirector ? 'current' : 'todo', log.director)),
+    // only when something had to be bought
+    ...(buying.length ? own('PURCHASE',
+      () => step('pr', 'Purchase Request', !waiting ? 'done' : inPr.length ? 'current' : rejected.length ? 'rejected' : 'done', null, waiting ? says(inPr.length ? inPr : rejected) : null),
+      () => step('po', 'Purchase Order', !waiting ? 'done' : inPo.length ? 'current' : 'todo', null, waiting ? says(inPo) : null)) : []),
+    ...own('INVENTORY',
       () => step('prepared', 'Goods prepared', goods(!!so.prepared, cleared && !waiting), log.prepared, partly && !closed && !so.prepared ? 'partly shipped' : null),
       () => step('ready', 'Ready to ship', goods(ready, !!so.prepared), log.ready),
       () => step('pickup', 'Picked up', goods(false, ready || moving), log.picked_up, !over && moving ? 'handover not recorded' : null)),
     ...(so.delivery_method === 'DELIVERY' ? own('DMS',
-      () => step('dms', 'In the DMS', trip || received ? 'done' : closed ? 'skipped' : shipped ? 'current' : 'todo', { at: told('ACCEPTED') }),
+      () => step('dms', 'In the DMS', trip || received ? 'done' : closed ? 'skipped' : shipped ? 'current' : 'todo', { at: told('ACCEPTED'), by: trip?.number }),
       () => step('driver', 'Driver assigned', road >= 1 || failed || received ? 'done' : closed ? 'skipped' : trip && (ready || shipped) ? 'current' : 'todo',
         { at: told('ASSIGNED'), by: [trip?.driver, trip?.vehicle].filter(Boolean).join(' · ') || null }, trip && road < 1 && !failed && !received ? trackingText(trip) : null),
       () => step('road', 'On the way', failed ? 'rejected' : received ? 'done' : closed ? 'skipped' : road >= 2 || (road === 1 && shipped) ? 'current' : 'todo', { at: told('ON_THE_WAY') },
