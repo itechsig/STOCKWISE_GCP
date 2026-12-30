@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudRainWind, CloudSnow, CloudSun, Moon, Sun, type LucideIcon } from 'lucide-react'
 import { api } from '@/lib/api'
 
-export interface Weather { symbol: string; temperature: number; /** the office's town when the device gave no location */ place: string | null }
+export interface Weather { symbol: string; temperature: number; /** the device's kecamatan, else the office's town */ place: string | null; /** the station that saw it, or the forecast */ source?: string }
 export interface Look { icon: LucideIcon; label: string; chip: string; halo: string; spin: boolean }
 
 /** MET Norway's symbol ("lightrainshowers_day") as an icon with its colours and its name */
@@ -40,18 +40,19 @@ export function weatherScene(symbol: string, now = new Date()): Scene {
 }
 
 const LAST = 'stockwise_weather'
-const HALF_HOUR = 30 * 60_000
+const TEN_MINUTES = 10 * 60_000
 
 /** the last weather this browser showed, up to 3 hours old */
 function lastWeather(): Weather | null {
   try {
     const { at, weather } = JSON.parse(localStorage.getItem(LAST) ?? '') as { at: number; weather: Weather }
-    return Date.now() - at < 6 * HALF_HOUR && weather.symbol ? weather : null
+    return Date.now() - at < 18 * TEN_MINUTES && weather.symbol ? weather : null
   } catch { return null }
 }
 
 /**
- * The office's weather at once, then the one where this device is (asked once, to about 11 km; only on https and when allowed).
+ * The office's weather at once, then the one where this device is (asked once, to about 1 km; only on https and when allowed;
+ * a rough guess, such as from the internet address, is not used: it would name the wrong kecamatan).
  * No answer: the last weather stays, and it is asked again each minute.
  */
 export function useWeather() {
@@ -60,14 +61,14 @@ export function useWeather() {
   useEffect(() => {
     if (!window.isSecureContext || !navigator.geolocation) return
     let here = true
-    const round = (n: number) => Math.round(n * 10) / 10
-    navigator.geolocation.getCurrentPosition((p) => { if (here) setAt({ lat: round(p.coords.latitude), lon: round(p.coords.longitude) }) }, () => {}, { maximumAge: 3_600_000, timeout: 10_000 })
+    const round = (n: number) => Math.round(n * 100) / 100
+    navigator.geolocation.getCurrentPosition((p) => { if (here && p.coords.accuracy <= 5000) setAt({ lat: round(p.coords.latitude), lon: round(p.coords.longitude) }) }, () => {}, { enableHighAccuracy: true, maximumAge: 600_000, timeout: 15_000 })
     return () => { here = false }
   }, [])
   const { data, dataUpdatedAt } = useQuery({
     queryKey: ['weather', at],
     queryFn: async () => (await api.get<{ data: Weather | null }>('/api/weather', { params: at ?? undefined })).data.data,
-    staleTime: (q) => (q.state.data?.symbol ? HALF_HOUR : 0), refetchInterval: (q) => (q.state.data?.symbol ? HALF_HOUR : 60_000), retry: 1,
+    staleTime: (q) => (q.state.data?.symbol ? TEN_MINUTES : 0), refetchInterval: (q) => (q.state.data?.symbol ? TEN_MINUTES : 60_000), retry: 1,
   })
   useEffect(() => {
     if (!data?.symbol) return

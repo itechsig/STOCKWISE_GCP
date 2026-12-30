@@ -22,7 +22,7 @@ trait ModuleData
         'projects' => ['Projects', 'id', ['id' => 'integer', 'code' => 'string', 'name' => 'string', 'customer' => 'string', 'status' => 'string', 'updated_at' => 'datetime']],
         'sites' => ['Sites', 'code', ['code' => 'string', 'name' => 'string', 'address' => 'string', 'is_active' => 'boolean', 'updated_at' => 'datetime']],
         'departments' => ['Departments', 'id', ['id' => 'integer', 'code' => 'string', 'name' => 'string', 'is_active' => 'boolean', 'updated_at' => 'datetime']],
-        'employees' => ['Employees', 'id', ['id' => 'integer', 'name' => 'string', 'position' => 'string', 'department' => 'string', 'site_code' => 'string', 'is_active' => 'boolean', 'updated_at' => 'datetime']],
+        'employees' => ['Employees', 'id', ['id' => 'integer', 'name' => 'string', 'position' => 'string', 'department' => 'string', 'education' => 'string', 'phone' => 'string', 'office_phone' => 'string', 'site_code' => 'string', 'is_active' => 'boolean', 'updated_at' => 'datetime']],
         'stock_analysis' => ['Stock analysis', 'item_code', ['item_code' => 'string', 'item_name' => 'string', 'unit' => 'string', 'on_hand' => 'decimal', 'available' => 'decimal', 'safety_stock' => 'decimal', 'lead_time_days' => 'integer', 'status' => 'string', 'priority' => 'string', 'recommendation' => 'string', 'recommended_qty' => 'decimal', 'computed_at' => 'datetime', 'updated_at' => 'datetime']],
         'stock_transfers' => ['Stock transfers', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'from_warehouse_code' => 'string', 'to_warehouse_code' => 'string', 'note' => 'string', 'updated_at' => 'datetime', 'items' => self::GOODS]],
         'stock_adjustments' => ['Stock adjustments', 'number', ['number' => 'string', 'date' => 'date', 'status' => 'string', 'warehouse_code' => 'string', 'reason' => 'string', 'note' => 'string', 'posted_at' => 'datetime', 'updated_at' => 'datetime', 'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'system_qty' => 'decimal', 'actual_qty' => 'decimal', 'difference' => 'decimal', 'unit' => 'string']]],
@@ -143,8 +143,8 @@ trait ModuleData
         $q = DB::table('employees as e')->leftJoin('departments as d', 'd.id', '=', 'e.department_id')->leftJoin('sites as s', 's.id', '=', 'e.site_id')->select('e.*', 'd.name as department', 's.code as site_code');
         $this->words($q, $f['search'] ?? null, ['e.name']);
 
-        // no phone numbers: they are not needed to name somebody
-        return $this->flat($q, 'e.id', $since, 'e.updated_at', fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'position' => $r->position, 'department' => $r->department, 'site_code' => $r->site_code, 'is_active' => (bool) $r->is_active]);
+        return $this->flat($q, 'e.id', $since, 'e.updated_at', fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'position' => $r->position, 'department' => $r->department,
+            'education' => $r->education ?? null, 'phone' => $r->phone_wa, 'office_phone' => $r->phone_office, 'site_code' => $r->site_code, 'is_active' => (bool) $r->is_active]);
     }
 
     private function qStockAnalysis(array $f, ?string $since): array

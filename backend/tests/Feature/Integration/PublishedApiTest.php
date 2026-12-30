@@ -47,6 +47,22 @@ class PublishedApiTest extends IntegrationTestCase
         $this->call_('GET', '/openapi.json', $key)->assertOk()->assertJsonPath('openapi', '3.1.0');
     }
 
+    public function test_employees_are_shared_and_their_phone_numbers_only_where_allowed(): void
+    {
+        $d = \App\Models\Department::create(['name' => 'HELPER']);
+        \App\Models\Employee::create(['name' => 'ROSA INDAH', 'department_id' => $d->id, 'education' => 'S1', 'phone_wa' => '0812-0000-0001']);
+        $read = fn ($i) => $this->call_('GET', '/organization/employees?search=rosa', $this->key($i))->assertOk()->json('data.0');
+        $all = $this->integration(['read:employees']);
+        $this->assertSame(['ROSA INDAH', 'HELPER', 'S1', '0812-0000-0001', null], array_values(array_intersect_key($read($all), array_flip(['name', 'department', 'education', 'phone', 'office_phone']))));
+
+        // who had access before these fields were there does not get them by itself; the administrator can tick them
+        (require database_path('migrations/2026_12_30_110000_keep_employee_contacts_from_existing_api_access.php'))->up();
+        $this->assertSame([], array_intersect(['education', 'phone', 'office_phone'], array_keys($read($all->refresh()))));
+        $this->putJson("/api/integrations/{$all->id}/access", ['scopes' => ['read:employees', 'hide:employees.office_phone'], 'ip_rules' => []])->assertOk();
+        $this->assertSame('0812-0000-0001', $read($all->refresh())['phone']);
+        $this->call_('GET', '/organization/employees', $this->key($this->integration(['read:sites'])))->assertForbidden();
+    }
+
     public function test_every_right_is_offered_once_and_opens_a_published_list(): void
     {
         $offered = array_merge(...array_values(ApiCatalog::GROUPS));

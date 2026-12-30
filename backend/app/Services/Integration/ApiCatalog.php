@@ -16,7 +16,7 @@ final class ApiCatalog
         'items.read' => 'Read the product master',
         'masters.read' => 'Read item categories, units and unit conversions',
         'projects.read' => 'Read projects',
-        'organization.read' => 'Read sites, departments and employees (no phone numbers)',
+        'organization.read' => 'Read sites, departments and employees (education and phone numbers can be left out)',
         'stock_analysis.read' => 'Read stock analysis (safety stock, what to reorder)',
         'transfers.read' => 'Read stock transfers',
         'adjustments.read' => 'Read stock adjustments',

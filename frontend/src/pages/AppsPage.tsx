@@ -72,7 +72,7 @@ function Greeting({ name, weather }: { name: string; weather: Weather | null }) 
       </p>
       {/* its line is kept while the weather is asked, so the apps do not jump */}
       <p className="mt-1 min-h-5 text-sm text-slate-600 dark:text-slate-300">
-        {weather && look && <span className="sw-rise inline-block" title="Data cuaca: MET Norway">{look.label}, {weather.temperature}°C{weather.place ? ` di ${weather.place}` : ''}</span>}
+        {weather && look && <span className="sw-rise inline-block" title={weather.source ?? undefined}>{look.label}, {weather.temperature}°C{weather.place ? ` di ${weather.place}` : ''}</span>}
       </p>
     </div>
   )

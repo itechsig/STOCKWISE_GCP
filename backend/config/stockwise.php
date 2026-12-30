@@ -108,11 +108,12 @@ return [
     /* cacert.pem for calls to other servers, where PHP has none (Laragon on the office PC). Empty = PHP's own. */
     'ca_bundle' => env('STOCKWISE_CA_BUNDLE', ''),
 
-    /* The office, for the App Launcher's weather when a device gives no location. */
+    /* The office, for the App Launcher's weather: used by every device within office_km of it, and by one that gives no location. */
     'weather' => [
-        'lat' => (float) env('WEATHER_LAT', -7.45),
-        'lon' => (float) env('WEATHER_LON', 112.72),
-        'place' => env('WEATHER_PLACE', 'Sidoarjo'),
+        'lat' => (float) env('WEATHER_LAT', -7.4597),
+        'lon' => (float) env('WEATHER_LON', 112.7432),
+        'place' => env('WEATHER_PLACE', 'Rangkah Kidul, Sidoarjo'),
+        'office_km' => (float) env('WEATHER_OFFICE_KM', 25),
     ],
 
     /*
