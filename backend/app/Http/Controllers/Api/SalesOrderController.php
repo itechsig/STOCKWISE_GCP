@@ -124,6 +124,7 @@ class SalesOrderController extends Controller
                 'requested' => $share($l, 'requested'), 'issued' => $share($l, 'issued'),
             ]),
             'requests' => $requests,
+            'request_log' => $this->requestLog($requests),
             // its documents (the customer's PO, a quotation …): they may carry prices, so only for who sees them
             'attachments' => $money ? $this->attachments($o) : [],
             'attachments_ready' => self::filesReady(),
@@ -366,6 +367,25 @@ class SalesOrderController extends Controller
             'from_quotation' => (bool) $o->sales_quotation_id, 'review_required' => (bool) $o->review_required,
             'responsible_id' => $o->responsible_id, 'responsible_name' => $o->responsible?->name, 'lines_count' => $o->lines_count ?? null,
         ];
+    }
+
+    /**
+     * When and by whom each step of the Item Request that counts (the running one, or the last) was done.
+     *
+     * @return object{verified?: array, manager?: array, director?: array, prepared?: array, ready?: array, picked_up?: array}
+     */
+    private function requestLog(array $requests): object
+    {
+        $r = collect($requests)->last(fn ($r) => ! in_array($r['status'], ['SELESAI', 'DITOLAK', 'DIBATALKAN'], true)) ?? collect($requests)->last();
+        $steps = ['ADMIN VALIDASI' => 'verified', 'MANAGER APPROVE' => 'manager', 'DIREKTUR APPROVE' => 'director', 'GUDANG FULFILL' => 'prepared', 'GUDANG CONFIRM' => 'ready', 'SERAH_TERIMA HANDOVER' => 'picked_up'];
+        $out = [];
+        foreach ($r ? DB::table('item_request_approvals')->where('item_request_id', $r['id'])->orderBy('id')->get(['stage', 'action', 'user_name', 'created_at']) : [] as $l) {
+            if ($step = $steps["{$l->stage} {$l->action}"] ?? null) {
+                $out[$step] = ['at' => $l->created_at ? $this->iso(Carbon::parse($l->created_at)) : null, 'by' => $l->user_name];
+            }
+        }
+
+        return (object) $out;
     }
 
     private function iso(mixed $t): ?string

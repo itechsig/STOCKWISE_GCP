@@ -386,6 +386,8 @@ class SalesOrderTest extends TestCase
         $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
         $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
         $this->assertNull($read($since)['pickups'][0] ?? null); // not before the approvals
+        $dms = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, new \App\Services\Integration\Access(['sales_orders.read', 'only:sales_orders.prepared']))->first();
+        $this->assertNull($dms()); // a delivery system does not get it yet
         $this->assertSame('IN_REQUEST_APPROVAL', $read()['progress']);
         $this->approveRequest($ir);
         $this->actingAsRole('super_admin');
@@ -397,6 +399,8 @@ class SalesOrderTest extends TestCase
         $f = DB::table('item_request_fulfillments')->value('id');
         $this->assertSame([], $this->getJson($url)->json('data.ready'));
         $this->assertSame(['PREPARED', null], [$read()['progress'], $read()['pickups'][0]['ready_photo_url']]);
+        $this->assertSame('PREPARED', $dms($since)['progress']); // now it does
+        $this->assertSame(['verified', 'manager', 'director', 'prepared'], array_keys($this->getJson($url)->json('data.request_log'))); // the steps on the order's page
         // Ready to ship: the photo may be left out; the order and the DMS see it at once
         $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f}/confirm", ['photo' => $png])->assertOk()->assertJsonPath('data.fulfillments.0.ready.photo', true)->assertJsonPath('data.status', 'SIAP_DISERAHKAN');
         $this->assertSame(['READY', 'READY'], array_column($read($since)['pickups'], 'status'));
@@ -419,6 +423,34 @@ class SalesOrderTest extends TestCase
         $this->assertNull(DataReader::pickupPhoto("{$f}-pickup", $may));
         DB::table('warehouse_gate_links')->update(['owner_type' => SalesOrderService::OWNER]);
         $this->assertEquals([$a->code => ['HANDED_OVER', $a->address, 'Budi (driver)', ['PEN.001' => 7, 'BUK.001' => 2]], 'GD-B' => ['HANDED_OVER', 'Jl. Gudang B', 'Budi (driver)', ['PEN.001' => 3]]], $stops());
+    }
+
+    public function test_a_delivery_system_hears_when_the_prepared_goods_are_taken_back_and_when_they_are_being_bought(): void
+    {
+        [, $url] = $this->approved();
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $dms = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, new \App\Services\Integration\Access(['sales_orders.read', 'only:sales_orders.prepared']))->first();
+        $this->actingAsRole('super_admin');
+        $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
+        $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $this->approveRequest($ir);
+        $this->actingAsRole('super_admin');
+        $f = \App\Models\ItemRequestFulfillment::where('item_request_id', $ir)->sole();
+        foreach (['sales_orders', 'item_requests', 'item_request_fulfillments'] as $t) {
+            DB::table($t)->update(['updated_at' => now()->subDays(2)]);
+        }
+        DB::table('item_request_approvals')->update(['created_at' => now()->subDays(2)]);
+        $since = ['updated_since' => now()->subDay()->toIso8601String()];
+        $this->assertNull($dms($since));
+        // nothing of it is handed over after all: the delivery order is gone, and that is news too
+        $this->postJson("/api/item-requests/{$ir}/fulfillments/{$f->id}/confirm", ['quantities' => $f->lines->mapWithKeys(fn ($l) => [$l->id => 0])->all()])->assertOk();
+        $this->assertNull($f->fresh());
+        $this->assertSame([[], 'AT_WAREHOUSE'], [$dms($since)['pickups'], $dms()['progress']]);
+        $this->assertGreaterThan(now()->subDay()->toIso8601String(), $dms()['updated_at']);
+        foreach (['MENUNGGU_PENGADAAN', 'MENUNGGU_BARANG'] as $s) {
+            DB::table('item_requests')->update(['status' => $s]);
+            $this->assertSame('WAITING_PURCHASE', $dms()['progress']);
+        }
     }
 
     public function test_each_item_names_its_warehouse_and_the_goods_and_the_api_follow_it(): void

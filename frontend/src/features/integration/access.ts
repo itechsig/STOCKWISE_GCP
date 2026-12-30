@@ -1,13 +1,13 @@
-/** The rights of an integration as the screen ticks them. Stored: the right of a kind of data, `price:<kind>` and `hide:<kind>.<field>` (App\Services\Integration\Access). */
+/** The rights of an integration as the screen ticks them. Stored: the right of a kind of data, `price:<kind>`, `hide:<kind>.<field>` and `only:<kind>.<part>` (App\Services\Integration\Access). */
 
 export interface AccessField { path: string; type: string; price: boolean }
-export interface AccessData { key: string; label: string; scope: string; names: string; fields: AccessField[] }
+export interface AccessData { key: string; label: string; scope: string; names: string; fields: AccessField[]; limit?: { scope: string; label: string } | null }
 export interface AccessGroup { label: string; data: AccessData[]; actions: { scope: string; label: string }[] }
 
 const hidden = (d: AccessData, f: AccessField) => `hide:${d.key}.${f.path}`
 const price = (d: AccessData) => `price:${d.key}`
 /** what belongs to one kind of data */
-const own = (d: AccessData, s: string) => s === d.scope || s === price(d) || s.startsWith(`hide:${d.key}.`)
+const own = (d: AccessData, s: string) => s === d.scope || s === price(d) || s === d.limit?.scope || s.startsWith(`hide:${d.key}.`)
 
 export const fieldOn = (v: string[], d: AccessData, f: AccessField) => !v.includes(hidden(d, f)) && (!f.price || v.includes(price(d)))
 export const fieldsOn = (v: string[], d: AccessData) => d.fields.filter((f) => fieldOn(v, d, f))
@@ -15,7 +15,7 @@ export const fieldsOn = (v: string[], d: AccessData) => d.fields.filter((f) => f
 /** Exactly these fields of one kind of data. The prices need a right of their own, so no price ticked = no price right. */
 export function withFields(v: string[], d: AccessData, on: AccessField[]): string[] {
   const prices = on.some((f) => f.price)
-  return [...v.filter((s) => !own(d, s)), d.scope, ...(prices ? [price(d)] : []), ...d.fields.filter((f) => !on.includes(f) && (!f.price || prices)).map((f) => hidden(d, f))]
+  return [...v.filter((s) => !own(d, s)), d.scope, ...(prices ? [price(d)] : []), ...(d.limit && v.includes(d.limit.scope) ? [d.limit.scope] : []), ...d.fields.filter((f) => !on.includes(f) && (!f.price || prices)).map((f) => hidden(d, f))]
 }
 export const withField = (v: string[], d: AccessData, f: AccessField, on: boolean) => withFields(v, d, d.fields.filter((x) => (x === f ? on : fieldOn(v, d, x))))
 /** A kind of data on (all but its prices) or off. */

@@ -4,6 +4,7 @@ namespace App\Services\Integration;
 
 use App\Models\Npbg;
 use App\Models\TrackingPhoto;
+use App\Services\DeliveryTracking;
 use App\Services\ItemRequestFulfillmentService;
 use App\Services\SalesOrderService;
 use App\Support\SchemaCache;
@@ -49,7 +50,9 @@ trait PickupData
             $open !== null => match (true) {
                 in_array($open->status, ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'], true) => 'IN_VERIFICATION',
                 str_starts_with($open->status, 'APPROVAL_') => 'IN_REQUEST_APPROVAL',
-                default => $stops ? 'PARTLY_PICKED_UP' : 'AT_WAREHOUSE',
+                $stops !== [] => 'PARTLY_PICKED_UP',
+                in_array($open->status, ['MENUNGGU_PENGADAAN', 'MENUNGGU_BARANG'], true) => 'WAITING_PURCHASE',
+                default => 'AT_WAREHOUSE',
             },
             $stops !== [] => 'PICKED_UP',
             default => 'APPROVED',
@@ -68,11 +71,28 @@ trait PickupData
             ->leftJoin('item_request_fulfillments as f', 'f.item_request_id', '=', 'r.id')->where('g.owner_type', SalesOrderService::OWNER);
     }
 
+    /** what the warehouse noted on a Sales Order's requests; it stays when a delivery order is taken back whole */
+    private static function warehouseNotes(): Builder
+    {
+        return DB::table('warehouse_gate_links as g')->join('item_request_approvals as a', 'a.item_request_id', '=', 'g.item_request_id')
+            ->where(['g.owner_type' => SalesOrderService::OWNER, 'a.stage' => 'GUDANG']);
+    }
+
+    /** Orders whose goods the warehouse has prepared at some time, and those the delivery system has already: it must hear when one is taken back. */
+    private function onlyPrepared(Builder $q): void
+    {
+        $q->where(fn ($w) => $w->whereRaw('1 = 0')
+            ->when(self::hasPickups(), fn ($w) => $w->orWhereIn('sales_orders.id', self::orderWork()->whereNotNull('f.id')->select('g.owner_id'))
+                ->orWhereIn('sales_orders.id', self::warehouseNotes()->where('a.action', 'FULFILL')->select('g.owner_id')))
+            ->when(DeliveryTracking::ready(), fn ($w) => $w->orWhereIn('sales_orders.id', DB::table(DeliveryTracking::TABLE)->select('sales_order_id'))));
+    }
+
     /** changed since then: the order itself or what the warehouse did for it, which leaves the order's own time as it was */
     private function ordersChangedSince(Builder $q, string $since): void
     {
         $q->where(fn ($w) => $w->where('updated_at', '>=', $since)->when(self::hasPickups(), fn ($w) => $w->orWhereIn('id',
-            self::orderWork()->where(fn ($x) => $x->where('r.updated_at', '>=', $since)->orWhere('f.updated_at', '>=', $since))->select('g.owner_id'))));
+            self::orderWork()->where(fn ($x) => $x->where('r.updated_at', '>=', $since)->orWhere('f.updated_at', '>=', $since))->select('g.owner_id'))
+            ->orWhereIn('id', self::warehouseNotes()->where('a.created_at', '>=', $since)->select('g.owner_id'))));
     }
 
     /** @return array{0: Collection, 1: Collection, 2: Collection} order id => its pickups; order id => the last time the warehouse did something; order id => its Item Requests, oldest first */
@@ -82,7 +102,8 @@ trait PickupData
             return [collect(), collect(), collect()];
         }
         $work = self::orderWork()->whereIn('g.owner_id', $orders)->orderBy('r.id')->get(['g.owner_id', 'r.status', 'r.updated_at as r_at', 'f.updated_at as f_at'])->groupBy('owner_id');
-        $changed = $work->map(fn ($g) => max($g->max('r_at'), $g->max('f_at')));
+        $noted = self::warehouseNotes()->whereIn('g.owner_id', $orders)->groupBy('g.owner_id')->selectRaw('g.owner_id, MAX(a.created_at) as at')->pluck('at', 'owner_id');
+        $changed = $work->map(fn ($g, $id) => max($g->max('r_at'), $g->max('f_at'), $noted->get($id)));
         $lines = self::orderWork()->whereIn('g.owner_id', $orders)->whereIn('f.status', array_keys(self::PICKUP_STATUS))
             ->join('item_request_fulfillment_lines as l', 'l.item_request_fulfillment_id', '=', 'f.id')->join('item_request_lines as i', 'i.id', '=', 'l.item_request_line_id')
             ->orderBy('f.id')->orderBy('l.id')

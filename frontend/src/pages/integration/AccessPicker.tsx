@@ -83,6 +83,7 @@ function DataRow({ d, value, onChange, readOnly, open, onFlip }: { d: AccessData
         <Check label={d.label} disabled={readOnly} checked={on} onChange={(v) => onChange(withData(value, d, v))} />
         {on && <button type="button" aria-expanded={open} aria-label={`Fields of ${d.label}`} className="shrink-0 text-xs text-primary hover:underline" onClick={onFlip}>{n === d.fields.length ? 'All fields' : `${n} of ${d.fields.length} fields`}</button>}
       </div>
+      {on && d.limit && <div className="py-1 pl-6"><Check label={d.limit.label} disabled={readOnly} checked={value.includes(d.limit.scope)} onChange={(v) => onChange(v ? [...value, d.limit!.scope] : value.filter((s) => s !== d.limit!.scope))} /></div>}
       {on && open && (
         <div role="group" aria-label={`${d.label} fields`} className="mb-2 space-y-3 rounded-md bg-muted/50 p-3">
           <div className={grid}><Check label={fieldLabel(d.names)} disabled checked onChange={() => {}} />{head.map(box)}</div>

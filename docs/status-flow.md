@@ -115,6 +115,10 @@ CANCELLED sebelum ada yang diserahkan
 Harga diambil dari Sales Information. `CONFIRMED` membuat Item Request (customer + tipe "Penjualan"); stok keluar di
 serah terima Delivery Order. SO sendiri tidak menggerakkan stok.
 
+**Ke DMS (API):** sistem pengiriman baru menerima SO setelah gudang menyiapkan barangnya (hak `only:sales_orders.prepared`),
+bukan saat `CONFIRMED`. `progress`: IN_VERIFICATION → IN_REQUEST_APPROVAL → AT_WAREHOUSE / WAITING_PURCHASE → **PREPARED**
+(masuk DMS, stok sudah dipesankan) → **READY_FOR_PICKUP** (driver boleh berangkat) → PICKED_UP.
+
 ## 8. Manufacturing Order & Disassembly — `Mrp\ProductionService`, `Disassembly\DisassemblyService`
 
 ```

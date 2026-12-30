@@ -149,7 +149,7 @@ class DeliveryTracking
         return $now;
     }
 
-    /** @return Collection<int, Collection<int, array<string, mixed>>> order id => its deliveries, the latest moved first, each with its steps (newest first) */
+    /** @return Collection<int, Collection<int, array<string, mixed>>> order id => its deliveries, the latest moved first (one only taken in, then a cancelled one, last), each with its steps (newest first) */
     public function of(array $orderIds): Collection
     {
         if (! self::ready() || $orderIds === []) {
@@ -164,7 +164,8 @@ class DeliveryTracking
                 return ['number' => (string) $number, 'status' => $steps[0]->status, 'label' => $steps[0]->label ?? null, 'at' => $iso($steps[0]->happened_at), 'delivery_order' => $last('delivery_order'),
                     'driver' => $last('driver'), 'vehicle' => $last('vehicle'), 'received_by' => $last('received_by'),
                     'steps' => $steps->map(fn ($s) => ['id' => $s->id, 'status' => $s->status, 'label' => $s->label ?? null, 'at' => $iso($s->happened_at), 'note' => $s->note])->values()->all()];
-            })->values());
+            // the DMS gives an order it took in and the trip made for it as two: the trip says more, a cancelled one the least
+            })->sortBy(fn (array $d) => ['ACCEPTED' => 1, 'CANCELLED' => 2][$d['status']] ?? 0)->values());
     }
 
     private function deliveryOrders(int $orderId): Collection

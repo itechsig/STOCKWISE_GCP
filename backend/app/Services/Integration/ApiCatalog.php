@@ -60,6 +60,11 @@ final class ApiCatalog
         'Accounting' => ['accounting.read'],
     ];
 
+    /** a kind of data => [the right that narrows it, what the screen says, the event that would tell of the rest] */
+    public const LIMITS = [
+        'sales_orders' => ['only:sales_orders.prepared', 'Only after the warehouse has prepared the goods', 'sales.order.approved'],
+    ];
+
     /** event => [what happened, the scope an integration needs to receive it] */
     public const EVENTS = [
         'item.created' => ['An item was added to the product master', 'items.read'],
@@ -132,7 +137,7 @@ final class ApiCatalog
                     'items' => ['items', true, 'The goods to buy, 1 to 50', null],
                 ]],
             'purchase_orders.index' => self::list('/purchase-orders', 'purchase_orders', 'Purchasing', 'List purchase orders', self::DATES + ['status' => ['string', 'One status']]),
-            'sales_orders.index' => self::list('/sales-orders', 'sales_orders', 'Sales', 'List sales orders with the admin who made them; items[].warehouse_* is the warehouse each item is to be picked up from, pickups[] what the warehouse has prepared, with the photos taken when the goods were ready and when they were picked up; progress is how far the order is: DRAFT, WAITING_APPROVAL, APPROVED, IN_VERIFICATION, IN_REQUEST_APPROVAL, AT_WAREHOUSE, PREPARED, READY_FOR_PICKUP, PARTLY_PICKED_UP, PICKED_UP, DONE, CANCELLED; delivery_method is DELIVERY (delivered by us), PICKUP or COURIER', self::DATES + ['status' => ['string', 'One status or several with a comma: CONFIRMED (in process), DONE, CANCELLED, DRAFT, WAITING']]),
+            'sales_orders.index' => self::list('/sales-orders', 'sales_orders', 'Sales', 'List sales orders with the admin who made them; items[].warehouse_* is the warehouse each item is to be picked up from, pickups[] what the warehouse has prepared, with the photos taken when the goods were ready and when they were picked up; progress is how far the order is: DRAFT, WAITING_APPROVAL, APPROVED, IN_VERIFICATION, IN_REQUEST_APPROVAL, WAITING_PURCHASE (not in stock, being bought), AT_WAREHOUSE, PREPARED, READY_FOR_PICKUP, PARTLY_PICKED_UP, PICKED_UP, DONE, CANCELLED; a driver may leave from READY_FOR_PICKUP on; the goods in pickups[] are already reserved for the order, so they are no longer in the available stock; a connection may be limited to orders whose goods were prepared; delivery_method is DELIVERY (delivered by us), PICKUP or COURIER', self::DATES + ['status' => ['string', 'One status or several with a comma: CONFIRMED (in process), DONE, CANCELLED, DRAFT, WAITING']]),
             'pickup_photos.show' => ['method' => 'GET', 'path' => '/pickup-photos/{photo}', 'scope' => 'sales_orders.read', 'entity' => null, 'group' => 'Sales', 'file' => 'image/*',
                 'summary' => 'The photo at pickups[].ready_photo_url or pickup_photo_url of a sales order, fetched with the same API key', 'params' => [], 'one' => 'photo'],
             'item_categories.index' => self::module('/item-categories', 'item_categories', 'Items', self::SEARCH),

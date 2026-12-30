@@ -135,6 +135,8 @@ export interface SoDetail extends So {
   /** false until migration 2026_12_23_140000 has run: no sections, notes or options */
   line_actions?: boolean
   requests: { id: number; number: string; status: string }[]
+  /** when and by whom each step of the Item Request that counts was done */
+  request_log?: Partial<Record<'verified' | 'manager' | 'director' | 'prepared' | 'ready' | 'picked_up', { at: string | null; by: string | null }>>
   delivery_orders: { no: string; id: number; status: string }[]
   /** what left the warehouse, and what the customer received */
   shipments: SoShipment[]

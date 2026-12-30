@@ -30,6 +30,12 @@ describe('rights of an integration', () => {
     expect(pricesOn(v, [g])).toBe(true)
     expect(withPrices(v, [g], false).sort()).toEqual(['hide:purchase_orders.vendor', 'purchase_orders.read'])
   })
+  it('keeps the limit of a kind of data when its fields change, not when it is taken off', () => {
+    const d = { ...po, limit: { scope: 'only:purchase_orders.x', label: 'Only x' } }
+    const v = withField(['purchase_orders.read', 'only:purchase_orders.x'], d, d.fields[0], false)
+    expect(v.sort()).toEqual(['hide:purchase_orders.vendor', 'only:purchase_orders.x', 'purchase_orders.read'])
+    expect(withData(v, d, false)).toEqual([])
+  })
   it('drops what is left of a kind of data that is not ticked', () => {
     expect(tidy(['items.read', 'price:purchase_orders', 'hide:purchase_orders.vendor'], [g])).toEqual(['items.read'])
   })

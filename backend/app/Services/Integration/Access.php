@@ -7,6 +7,7 @@ namespace App\Services\Integration;
  *   items.read, read:customers       one kind of data (read:… where an older right opens several kinds)
  *   requests.create, …               what it may write
  *   price:purchase_orders            the prices in one kind of data
+ *   only:sales_orders.prepared       not every record: only those of ApiCatalog::LIMITS
  *   hide:customers.phone             one field it does not get; hide:sales_orders.items.unit is one of the lines
  * The older, wider rights (partners.read, prices.read, …) keep opening all they stood for.
  */
@@ -24,6 +25,12 @@ final class Access
     public function can(string $right): bool
     {
         return $this->rights === null || isset($this->rights[$right]) || (isset(self::wide()[$right]) && ! array_diff(self::wide()[$right], array_keys($this->rights)));
+    }
+
+    /** Does it get only a part of the records (ApiCatalog::LIMITS)? */
+    public function limited(string $entity): bool
+    {
+        return isset(ApiCatalog::LIMITS[$entity], $this->rights[ApiCatalog::LIMITS[$entity][0]]);
     }
 
     /** @return list<string> the fields it does not get; items.price is one of every line */
@@ -124,7 +131,7 @@ final class Access
     {
         static $known = null;
         if ($known === null) {
-            $known = array_fill_keys([...array_keys(ApiCatalog::SCOPES), ...array_merge(...array_values(self::wide()))], true);
+            $known = array_fill_keys([...array_keys(ApiCatalog::SCOPES), ...array_merge(...array_values(self::wide())), ...array_column(ApiCatalog::LIMITS, 0)], true);
             foreach (array_keys(DataReader::ENTITIES) as $e) {
                 foreach (self::fields($e) as $f) {
                     $known["hide:{$e}.{$f['path']}"] = true;
@@ -141,7 +148,8 @@ final class Access
         return collect(ApiCatalog::GROUPS)->map(fn ($rights, $label) => [
             'label' => $label,
             'data' => collect($rights)->flatMap(fn ($r) => array_keys(array_filter(DataReader::ENTITIES, fn ($e) => DataReader::right($e) === $r, ARRAY_FILTER_USE_KEY)))
-                ->map(fn ($e) => ['key' => $e, 'label' => DataReader::ENTITIES[$e][0], 'scope' => self::reading($e), 'names' => DataReader::ENTITIES[$e][1], 'fields' => self::fields($e)])->values(),
+                ->map(fn ($e) => ['key' => $e, 'label' => DataReader::ENTITIES[$e][0], 'scope' => self::reading($e), 'names' => DataReader::ENTITIES[$e][1], 'fields' => self::fields($e),
+                    'limit' => isset(ApiCatalog::LIMITS[$e]) ? ['scope' => ApiCatalog::LIMITS[$e][0], 'label' => ApiCatalog::LIMITS[$e][1]] : null])->values(),
             'actions' => collect($rights)->reject(fn ($r) => str_ends_with($r, '.read'))->map(fn ($r) => ['scope' => $r, 'label' => ApiCatalog::SCOPES[$r]])->values(),
         ])->values()->all();
     }

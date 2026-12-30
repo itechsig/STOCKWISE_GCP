@@ -51,7 +51,7 @@ test('goods of a sales order are made ready to ship and picked up', async ({ pag
   await photo('ready_photo_url')
 
   await page.goto(`/sales-orders/${so.id}`)
-  await expect(page.getByText('ready to ship', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Ready to ship (Inventory, done)').first()).toBeAttached({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Photo', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Connections:/ })).toContainText('onnected')
   await shot('rs-order')

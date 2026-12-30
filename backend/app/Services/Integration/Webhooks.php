@@ -36,7 +36,8 @@ class Webhooks
         foreach ($events as $e) {
             DB::transaction(function () use ($e, $subs, $syncs, &$made) {
                 foreach ($subs as $s) {
-                    if (in_array($e->type, $s->events ?? [], true) && $s->created_at->lte($e->occurred_at->copy()->addSecond()) && $s->integration->hasScope(ApiCatalog::EVENTS[$e->type][1] ?? '')) {
+                    if (in_array($e->type, $s->events ?? [], true) && $s->created_at->lte($e->occurred_at->copy()->addSecond()) && $s->integration->hasScope(ApiCatalog::EVENTS[$e->type][1] ?? '')
+                        && ! ($e->type === ApiCatalog::LIMITS['sales_orders'][2] && $s->integration->access()->limited('sales_orders'))) { // it hears of the order when the goods are prepared
                         $made += DB::table('webhook_deliveries')->insertOrIgnore(['subscription_id' => $s->id, 'event_id' => $e->id, 'status' => 'PENDING', 'next_attempt_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
                     }
                 }

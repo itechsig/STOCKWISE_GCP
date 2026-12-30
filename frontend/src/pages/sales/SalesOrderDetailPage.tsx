@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/lib/api'
 import { invalidTo, toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { DELIVERY, SO_ACTIVITY, SO_STATUS, TRACKING, trackingText, useReadDms, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
+import { DELIVERY, SO_ACTIVITY, SO_STATUS, deleteSoFile, downloadSoFile, shipmentProof, quotationFor, uploadSoFiles, useSo, useSoStep, type SoDetail, type SoShipment } from '@/features/salesOrders/api'
 import { REQUEST_STATUS, type ItemRequestStatus } from '@/features/itemRequests/api'
 import { SalesConnections } from '@/components/sales/SalesConnections'
 import { SoFiles } from '@/components/sales/SoFiles'
@@ -16,12 +16,10 @@ import { fmtDate, fmtDateTime, fmtQty } from '@/features/mrp/api'
 import { ApprovalPanel, NoteModal } from '@/components/mrp/OrderParts'
 import { BackLink } from '@/components/BackLink'
 import { DetailFallback } from '@/components/DetailFallback'
-import { Activity, DocPage, DocPair, DocSection, DocSheet, FieldGrid, MetaList } from '@/components/doc/DocLayout'
+import { Activity, DocPage, DocPair, DocSection, DocSheet, MetaList } from '@/components/doc/DocLayout'
 import { Chatter } from '@/components/documents/Chatter'
-import { StepsBar } from '@/components/itemRequests/RequestTimeline'
-import { soSteps, trackingSteps } from '@/features/salesOrders/steps'
+import { OrderTracking } from '@/components/sales/OrderTracking'
 import { Badge } from '@/components/ui/badge'
-import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
@@ -121,11 +119,6 @@ export function SoLines({ so, delivery = true }: { so: SoDetail; delivery?: bool
   )
 }
 
-function SoSteps({ so }: { so: SoDetail }) {
-  if (so.status === 'CANCELLED') return null
-  return <Card className="rounded-lg px-4 py-4 sm:px-5"><StepsBar steps={soSteps(so)} showNote /></Card>
-}
-
 /** The customer received a shipment: who, when, and the photo of the signed delivery note. */
 function DeliveredModal({ so, shipment, onClose }: { so: SoDetail; shipment: SoShipment; onClose: () => void }) {
   const step = useSoStep(so.id)
@@ -204,7 +197,7 @@ export function SalesOrderDetailPage() {
         </DocSection>}
         <DocSection title="Activity"><Activity items={so.activity.map((a) => ({ id: a.id, label: SO_ACTIVITY[a.action] ?? a.action, who: a.user_name, at: a.at, note: a.note, tone: a.action === 'CANCELLED' ? 'bad' : a.action === 'RETURNED' ? 'warn' : a.action.startsWith('APPROVED') ? 'ok' : 'info' }))} /></DocSection>
       </>}>
-      <SoSteps so={so} />
+      <OrderTracking so={so} />
       {so.review_required && <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 dark:bg-red-950/40 dark:text-red-200">On hold for review: {so.review_note ?? 'its quotation is being revised'}. The warehouse waits.{so.quotation && <> <Link className="underline" to={`/sales-quotations/${so.quotation.latest_id}`}>Open the quotation</Link></>}</div>}
       {so.quotation && <div className="rounded-md border px-3 py-2 text-sm">From quotation <Link className="font-medium text-primary hover:underline" to={`/sales-quotations/${so.quotation.id}`}>{so.quotation.label}</Link>
         {so.quotation.current_id !== so.quotation.id && so.quotation.current_label && <> · now on <Link className="text-primary hover:underline" to={`/sales-quotations/${so.quotation.current_id}`}>{so.quotation.current_label}</Link></>}
@@ -245,7 +238,6 @@ export function SalesOrderDetailPage() {
       </DocSheet>
       {/* where the goods are */}
       <DocSheet>
-      <SoTracking so={so} />
       {so.shipments.length + (so.ready?.length ?? 0) > 0 && (
         <DocSection title="Shipments" count={so.shipments.length + (so.ready?.length ?? 0)} flush>
           <ul className="divide-y">
@@ -291,50 +283,6 @@ export function SalesOrderDetailPage() {
       {ask === 'close' && <NoteModal title={`Close ${so.number}?`} description="Not everything was shipped and received by the customer: write why it is closed." label="Reason" required confirmLabel="Close" pending={step.close.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.close.mutate(n, done('Sales Order closed.'))} />}
       {ask === 'cancel' && <NoteModal title={`Cancel ${so.number}?`} label={so.status === 'DRAFT' ? 'Reason (optional)' : 'Reason'} required={so.status !== 'DRAFT'} confirmLabel="Cancel Sales Order" pending={step.cancel.isPending} onClose={() => setAsk(null)} onSubmit={(n) => step.cancel.mutate(n, done('Sales Order cancelled.'))} />}
     </DocPage>
-  )
-}
-
-/**
- * The deliveries of an order delivered by us, as the DMS reports them, for who sells: how far each is, who drives what,
- * who received it, and every step with its time.
- */
-function SoTracking({ so }: { so: SoDetail }) {
-  useReadDms(so)
-  if (!so.deliveries?.length && !(so.delivery_method === 'DELIVERY' && ['CONFIRMED', 'DONE'].includes(so.status))) return null
-  const checked = so.dms?.checked_at && fmtDateTime(so.dms.checked_at)
-  return (
-    <DocSection title="Delivery tracking" flush actions={so.dms && so.status === 'CONFIRMED' && (so.dms.ok
-      ? checked && <span className="text-xs text-muted-foreground">DMS · {checked}</span>
-      : <span className="text-xs text-red-700 dark:text-red-400">DMS cannot be reached{checked ? ` · last read ${checked}` : ''}</span>)}>
-      {!so.deliveries?.length && <p className="px-4 py-3 text-sm text-muted-foreground">{so.dms ? 'Not in the DMS yet.' : 'No report from the DMS yet.'}</p>}
-      <ul className="divide-y">
-        {so.deliveries?.map((d) => (
-          <li key={d.number} className="space-y-4 px-4 py-4 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">{d.number}</span>
-              <Badge variant={TRACKING[d.status].variant}>{trackingText(d)}</Badge>
-            </div>
-            {d.status !== 'CANCELLED' && <StepsBar steps={trackingSteps(d)} />}
-            <FieldGrid cols={3} items={[
-              { label: 'Driver', value: d.driver ?? '—' },
-              { label: 'Vehicle', value: d.vehicle ?? '—' },
-              { label: 'Last update', value: fmtDateTime(d.at) },
-              { label: 'Delivery Order', value: d.delivery_order, hidden: !d.delivery_order },
-              { label: 'Received by', value: d.received_by, hidden: !d.received_by },
-            ]} />
-            <ol className="space-y-1.5 border-l pl-4">
-              {d.steps.map((s, i) => (
-                <li key={s.id} className="relative flex flex-wrap justify-between gap-x-3 text-xs">
-                  <span className={cn('absolute -left-[1.3rem] top-1 size-2 rounded-full', i === 0 ? 'bg-primary' : 'bg-muted-foreground/40')} />
-                  <span className={cn(i > 0 && 'text-muted-foreground')}>{trackingText(s)}{s.note ? ` · ${s.note}` : ''}</span>
-                  <span className="tabular-nums text-muted-foreground">{fmtDateTime(s.at)}</span>
-                </li>
-              ))}
-            </ol>
-          </li>
-        ))}
-      </ul>
-    </DocSection>
   )
 }
 

@@ -186,4 +186,48 @@ class DeliveryUpdateTest extends IntegrationTestCase
         $this->getJson('/api/sales-orders')->assertOk();
         $this->assertSame(503, $try([])->status());
     }
+
+    public function test_a_connection_limited_to_prepared_goods_gets_no_order_and_no_news_before(): void
+    {
+        $limit = 'only:sales_orders.prepared';
+        $all = $this->integration(['sales_orders.read']);
+        $dms = $this->integration(['sales_orders.read', 'deliveries.update', $limit]);
+        [$a, $b] = [$this->key($all), $this->key($dms)];
+        foreach ([$all, $dms] as $i) {
+            $this->postJson('/api/integrations/webhooks', ['integration_id' => $i->id, 'direction' => 'OUT', 'name' => 'w', 'url' => 'https://hook.example.com/x', 'events' => ['sales.order.approved']])->assertCreated();
+        }
+        \App\Services\Integration\IntegrationEvents::forget();
+        $o = $this->order('SO/EARLY', 'WAITING');
+        $o->update(['status' => 'CONFIRMED']);
+        app(\App\Services\Integration\Webhooks::class)->fanOut();
+        $this->assertSame([$all->id], \Illuminate\Support\Facades\DB::table('webhook_deliveries as d')->join('webhook_subscriptions as s', 's.id', '=', 'd.subscription_id')->pluck('s.integration_id')->all());
+        $get = fn (string $key) => $this->withToken($key)->getJson('/api/v1/sales-orders')->assertOk()->json('meta.total');
+        $this->assertSame([1, 0], [$get($a), $get($b)]);
+        // one the delivery system has already stays in its sight
+        app(\App\Services\DeliveryTracking::class)->record($dms, ['order_number' => 'SO/EARLY', 'delivery_number' => 'DR-1', 'status' => 'ACCEPTED']);
+        $this->assertSame(1, $get($b));
+    }
+
+    public function test_the_trip_comes_before_the_order_taken_in_and_a_cancelled_one_last(): void
+    {
+        $i = $this->integration(['sales_orders.read', 'deliveries.update']);
+        $o = $this->order('SO/TWO');
+        $t = app(\App\Services\DeliveryTracking::class);
+        foreach ([['TRIP-1', 'ASSIGNED', 3], ['DR-1', 'ACCEPTED', 2], ['TRIP-0', 'CANCELLED', 1]] as [$no, $status, $ago]) {
+            $t->record($i, ['order_number' => 'SO/TWO', 'delivery_number' => $no, 'status' => $status, 'happened_at' => now()->subHours($ago)->toIso8601String()]);
+        }
+        $this->assertSame(['TRIP-1', 'DR-1', 'TRIP-0'], $t->of([$o->id])->get($o->id)->pluck('number')->all());
+    }
+
+    public function test_the_migration_limits_only_who_reports_deliveries(): void
+    {
+        $limit = 'only:sales_orders.prepared';
+        $dms = $this->integration(['sales_orders.read', 'deliveries.update']);
+        $other = $this->integration(['sales_orders.read']);
+        $m = require database_path('migrations/2026_12_30_120000_delivery_systems_get_prepared_sales_orders.php');
+        $m->up();
+        $m->up();
+        $this->assertSame(1, $dms->scopes()->where('scope', $limit)->count());
+        $this->assertSame(0, $other->scopes()->where('scope', $limit)->count());
+    }
 }

@@ -78,6 +78,9 @@ class DataReader
         }
         $since = isset($f['updated_since']) ? Carbon::parse($f['updated_since'])->timezone(config('app.timezone'))->toDateTimeString() : null;
         [$query, $order, $rows] = $this->{'q'.str_replace('_', '', ucwords($entity, '_'))}($f, $since);
+        if ($entity === 'sales_orders' && $access->limited($entity)) {
+            $this->onlyPrepared($query);
+        }
         // $steady: an order no edit changes, so a run over many pages leaves nothing out
         $steady ? $query->orderBy($order === 'last_id' ? $query->groups[0] : $order) : $query->orderBy($order, $entity === 'items' ? 'asc' : 'desc');
         $p = $query->paginate($per, ['*'], 'page', $page);
