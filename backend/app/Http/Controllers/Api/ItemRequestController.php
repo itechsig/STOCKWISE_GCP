@@ -83,7 +83,7 @@ class ItemRequestController extends Controller
             $byStatus = (clone $query);
             $v = strtoupper((string) $v);
             if ($v === 'APPROVAL') {
-                $query->whereIn('status', ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN']);
+                $query->whereIn('status', ['CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN']);
             } elseif ($v === 'BERJALAN') {
                 // approved, not finished: Gudang still owes something
                 $query->whereIn('status', ItemRequest::FULFILMENT_STATUSES);
@@ -94,7 +94,7 @@ class ItemRequestController extends Controller
             }
         });
         // still to do first, and among those the urgent ones
-        $query->orderByRaw("CASE WHEN status = 'MENUNGGU' THEN 0 WHEN status IN ('DIPROSES', 'PERLU_PERBAIKAN') THEN 1 WHEN status IN ('APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN') THEN 2 ELSE 3 END")
+        $query->orderByRaw("CASE WHEN status = 'MENUNGGU' THEN 0 WHEN status IN ('DIPROSES', 'PERLU_PERBAIKAN') THEN 1 WHEN status IN ('CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN') THEN 2 ELSE 3 END")
             ->orderByRaw("CASE WHEN status IN ('MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN') AND urgency = 'URGENT' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
         $counts = ($byStatus ?? (clone $query))->reorder()->select('status')->selectRaw('count(*) as n')->groupBy('status')->pluck('n', 'status');
@@ -196,6 +196,7 @@ class ItemRequestController extends Controller
             'can_approve' => isset(ItemRequestApprovalService::STAGES[$itemRequest->status]) && ItemRequestApprovalService::canAct($user, $itemRequest),
             // MANAGER / DIREKTUR / GUDANG — a Direktur at the Manager step approves as Direktur (bypass)
             'approve_as' => ItemRequestApprovalService::actsAs($user, $itemRequest),
+            ...$this->fieldCheck($itemRequest),
             // Gudang: give from stock now (no NPBG waiting for its serah terima), hand over the prepared one, close what is left
             // (more goods may join the NPBG still waiting for its serah terima)
             'can_fulfill' => $gudang && $fulfilling && ($plan = $this->fulfillment->plan($itemRequest)) !== [] && collect($plan)->contains(fn ($p) => ($p['available'] ?? 0) > 0 || ! $p['in_procurement']),
@@ -466,10 +467,10 @@ class ItemRequestController extends Controller
                 ->orderByDesc('updated_at')->limit(50);
         } else {
             $stage = strtoupper((string) $request->input('stage', ''));
-            $query->whereIn('status', $stage !== '' && in_array($stage, $statuses, true) ? [$stage] : $statuses)
+            ItemRequestApprovalService::waitingFor($query, $user, $stage !== '' && in_array($stage, $statuses, true) ? [$stage] : $statuses)
                 ->orderByRaw("CASE WHEN urgency = 'URGENT' THEN 0 ELSE 1 END")->orderBy('updated_at');
         }
-        $counts = $statuses ? ItemRequest::whereIn('status', $statuses)->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status') : collect();
+        $counts = $statuses ? ItemRequestApprovalService::waitingFor(ItemRequest::query(), $user, $statuses)->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status') : collect();
 
         $rows = $query->get();
         RequestOrigin::load($rows);
@@ -507,8 +508,9 @@ class ItemRequestController extends Controller
                     'item_id' => $l->item_id, 'available' => $l->item_id && array_key_exists($l->item_id, $stock) ? $stock[$l->item_id] : null,
                     'on_hand' => $l->item_id && array_key_exists($l->item_id, $onHand) ? $onHand[$l->item_id] : null,
                 ]),
-                'can_approve' => isset(ItemRequestApprovalService::STAGES[$r->status]) && in_array($r->status, $statuses, true),
+                'can_approve' => isset(ItemRequestApprovalService::STAGES[$r->status]) && ItemRequestApprovalService::canAct($user, $r),
                 'approve_as' => ItemRequestApprovalService::actsAs($user, $r),
+                ...$this->fieldCheck($r),
                 // Gudang: the prepared NPBG is handed over in one step (its quantities fixed there)
                 'can_handover' => in_array($r->status, ['DISIAPKAN', 'SIAP_DISERAHKAN'], true) && in_array($r->status, $statuses, true) && ($open = $openOf($r)) !== [],
                 'can_fulfill' => $r->status === 'DISIAPKAN' && in_array('DISIAPKAN', $statuses, true) && $openOf($r) === [],
@@ -533,8 +535,8 @@ class ItemRequestController extends Controller
         $purchasing = collect(PurchasingApprovalController::PERMISSIONS)->contains(fn ($p) => $user->hasPermission($p))
             ? PurchasingApprovalController::waiting($user)['total'] : 0;
 
-        return response()->json(['data' => ['total' => ($statuses ? ItemRequest::whereIn('status', $statuses)->count() : 0) + $purchasing,
-            'requests' => $statuses ? ItemRequest::whereIn('status', $statuses)->count() : 0, 'purchasing' => $purchasing]]);
+        return response()->json(['data' => ['total' => ($requests = $statuses ? ItemRequestApprovalService::waitingFor(ItemRequest::query(), $user, $statuses)->count() : 0) + $purchasing,
+            'requests' => $requests, 'purchasing' => $purchasing]]);
     }
 
     /**
@@ -546,10 +548,12 @@ class ItemRequestController extends Controller
         $data = $request->validate([
             'action' => ['required', Rule::in(['APPROVE', 'REJECT', 'RETURN'])],
             'note' => ['nullable', 'string', 'max:500'],
+            // Ready Order: the lines whose goods were found as the system says, and a photo of them (optional)
+            'checked' => ['nullable', 'array', 'max:200'], 'checked.*' => ['integer'], 'photo' => ['nullable', 'string', 'max:12000000'],
         ]);
         // quantities are revised by admin gudang (RETURN), never by the approver
         ApprovalQuantities::refuseFromApprover($request->input('quantities'));
-        $this->approvals->decide($itemRequest, $request->user(), $data['action'], $data['note'] ?? null, []);
+        $this->approvals->decide($itemRequest, $request->user(), $data['action'], $data['note'] ?? null, [], array_map('intval', $data['checked'] ?? []), $data['photo'] ?? null);
 
         return $this->show($request, $itemRequest->refresh());
     }
@@ -787,6 +791,13 @@ class ItemRequestController extends Controller
     private function hasFile(int $id, string $slot, string $entity = ItemRequestApprovalService::PHOTO_ENTITY): bool
     {
         return TrackingPhoto::where(['entity' => $entity, 'entity_id' => $id, 'slot' => $slot])->exists();
+    }
+
+    /** Ready Order of a Sales Order's goods: what is to be checked now, or who checked it. */
+    private function fieldCheck(ItemRequest $r): array
+    {
+        return RequestOrigin::isSale($r) ? ['to_check' => $r->status === ItemRequestApprovalService::FIELD_CHECK ? ItemRequestApprovalService::toCheck($r) : [],
+            'ready_check' => ItemRequestApprovalService::readyCheck($r)] : [];
     }
 
     private function step(ItemRequestApproval $a): array

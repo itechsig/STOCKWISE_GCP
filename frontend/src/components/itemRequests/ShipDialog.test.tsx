@@ -32,8 +32,8 @@ describe('the goods of a Sales Order', () => {
   it('are first made ready to ship, with or without a photo, then picked up', () => {
     const f = { id: 7, seq: 1, status: 'DISIAPKAN' as const, no_npbg: 'DO/1', lines: [{ id: 1, line_id: 1, deskripsi: 'BOLT', satuan: 'PCS', qty: 2, handed_qty: null, npbg_id: null }] as never }
     const { rerender } = render(<MemoryRouter><ApprovalActions req={{ ...req, origin, fulfillments: [f] }} /></MemoryRouter>)
-    fireEvent.click(screen.getByRole('button', { name: 'Ready to ship' }))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Ready to ship' }).at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: 'Ready Order' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ready Order' }).at(-1)!)
     expect(ready.mock.calls[0][0]).toBeNull()
     rerender(<MemoryRouter><ApprovalActions key="2" req={{ ...req, origin, fulfillments: [{ ...f, status: 'SIAP' }] }} /></MemoryRouter>)
     expect(screen.getByRole('button', { name: 'Pickup' })).toBeInTheDocument()

@@ -48,7 +48,7 @@ trait PickupData
             in_array('READY', $stops, true) => 'READY_FOR_PICKUP',
             in_array('PREPARED', $stops, true) => 'PREPARED',
             $open !== null => match (true) {
-                in_array($open->status, ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'], true) => 'IN_VERIFICATION',
+                in_array($open->status, ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN', 'CEK_LAPANGAN'], true) => 'IN_VERIFICATION',
                 str_starts_with($open->status, 'APPROVAL_') => 'IN_REQUEST_APPROVAL',
                 $stops !== [] => 'PARTLY_PICKED_UP',
                 in_array($open->status, ['MENUNGGU_PENGADAAN', 'MENUNGGU_BARANG'], true) => 'WAITING_PURCHASE',

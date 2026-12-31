@@ -21,6 +21,9 @@ class StockAdjustmentController extends Controller
 {
     private const PEOPLE = ['warehouse:id,code,name', 'creator:id,name', 'submitter:id,name', 'approver:id,name', 'rejecter:id,name', 'poster:id,name', 'canceller:id,name', 'reversalOf:id,number', 'reversals:id,number,status,reversal_of_id'];
 
+    /** items with serial numbers: line id => the serials no longer there */
+    private const SERIALS = ['serials' => ['nullable', 'array'], 'serials.*' => ['array', 'max:5000'], 'serials.*.*' => ['string', 'max:100']];
+
     public function __construct(private readonly StockAdjustmentService $service) {}
 
     private function ready(): void
@@ -118,9 +121,9 @@ class StockAdjustmentController extends Controller
 
     public function approve(Request $request, int $id): JsonResponse
     {
-        $note = $request->validate(['note' => ['nullable', 'string', 'max:500']])['note'] ?? null;
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:500']] + self::SERIALS);
 
-        return $this->payload($this->service->approve($this->doc($id), $request->user(), $note), $request->user());
+        return $this->payload($this->service->approve($this->doc($id), $request->user(), $data['note'] ?? null, $data['serials'] ?? []), $request->user());
     }
 
     public function reject(Request $request, int $id): JsonResponse
@@ -140,9 +143,7 @@ class StockAdjustmentController extends Controller
 
     public function post(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate([
-            // items with serial numbers: line id => the serials no longer there
-            'serials' => ['nullable', 'array'], 'serials.*' => ['array', 'max:5000'], 'serials.*.*' => ['string', 'max:100']]);
+        $data = $request->validate(self::SERIALS);
 
         return $this->payload($this->service->post($this->doc($id), $request->user(), $data['serials'] ?? []), $request->user());
     }

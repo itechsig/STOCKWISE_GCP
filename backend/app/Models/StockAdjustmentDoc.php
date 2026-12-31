@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 /**
- * A Stock Adjustment document (StockAdjustmentService): DRAFT → SUBMITTED → APPROVED → POSTED; SUBMITTED may be
+ * A Stock Adjustment document (StockAdjustmentService): DRAFT → SUBMITTED → approved = POSTED; SUBMITTED may be
  * REJECTED, and anything not posted CANCELLED. It is never deleted, and once POSTED (or CANCELLED) never edited: a
  * posted one is corrected by a reversal or a new adjustment.
  */

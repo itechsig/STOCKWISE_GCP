@@ -424,7 +424,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/item-requests/{itemRequest}/image/{slot}', [ItemRequestController::class, 'image'])->whereIn('slot', ['img1', 'img2', 'img3'])
         ->middleware('permission:item_request.create|item_request.view|item_request.approve_manager|item_request.approve_director|item_request.handover')->name('api.item-requests.image');
     Route::get('/item-requests/{itemRequest}/handover/{slot}', [ItemRequestController::class, 'handoverFile'])
-        ->whereIn('slot', ['handover', 'signature'])
+        ->whereIn('slot', ['handover', 'signature', 'ready'])
         ->middleware('permission:item_request.create|item_request.view|item_request.approve_manager|item_request.approve_director|item_request.handover')->name('api.item-requests.handover-file');
     // pickup by a representative: the requester's own (checked in the controller)
     Route::post('/item-requests/{itemRequest}/proxy', [ItemRequestController::class, 'createProxy'])
@@ -1009,6 +1009,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/', [$c, 'index'])->middleware('permission:sq.view')->name('api.sales-quotations.index');
         Route::get('/form-options', [$c, 'formOptions'])->middleware('permission:sq.create')->name('api.sales-quotations.form-options');
         Route::get('/next-number', [$c, 'nextNumber'])->middleware('permission:sq.create')->name('api.sales-quotations.next-number');
+        Route::get('/last-prices', [$c, 'lastPrices'])->middleware('permission:sq.create')->name('api.sales-quotations.last-prices');
         Route::get('/{quotation}', [$c, 'show'])->whereNumber('quotation')->middleware('permission:sq.view')->name('api.sales-quotations.show');
         Route::post('/', [$c, 'store'])->middleware(['permission:sq.create', 'throttle:60,1'])->name('api.sales-quotations.store');
         Route::put('/{quotation}', [$c, 'update'])->whereNumber('quotation')->middleware('permission:sq.create')->name('api.sales-quotations.update');

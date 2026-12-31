@@ -26,6 +26,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** /api/sales-quotations — see SalesQuotationService. Everyone here may see sale prices (sq.view is a price permission). */
 class SalesQuotationController extends Controller
 {
+    /** Only what the Direktur rejected is drafted again; once approved a quotation stays as it is (decided 2026-12-31). */
+    private const REVISABLE = ['REJECTED'];
+
     private const FILE_MIMES = 'pdf,jpg,jpeg,png,webp,heic,doc,docx,xls,xlsx,csv,txt';
 
     public function __construct(private readonly SalesQuotationService $service)
@@ -133,7 +136,7 @@ class SalesQuotationController extends Controller
                 'edit' => $create && $editable,
                 'submit' => $create && $editable,
                 'decide' => $q->status === 'WAITING' && $user->hasPermission('sq.approve'),
-                'revise' => $create && ! $q->isClosed() && in_array($q->status, ['APPROVED', 'REJECTED', 'CONFIRMED'], true) && ! $open && $this->service->standing($q)->id === $q->id,
+                'revise' => $create && ! $q->isClosed() && in_array($q->status, self::REVISABLE, true) && ! $open && $this->service->standing($q)->id === $q->id,
                 'respond' => $create && $q->status === 'APPROVED' && ! $q->isExpired() && ! $q->customer_response && ! $open,
                 // a new order is made on its own (Sales Orders), priced from Sales Information; here only a revision is applied to an order made before
                 'confirm' => $create && $blockers === [] && ($order || ! SalesOrderService::standalone()),
@@ -171,6 +174,26 @@ class SalesQuotationController extends Controller
         ]]);
     }
 
+    /** What the customer was last quoted per item and delivery address: the price a new quotation to that address starts with. */
+    public function lastPrices(Request $request): JsonResponse
+    {
+        $data = $request->validate(['customer_id' => ['required', 'integer'], 'except' => ['nullable', 'integer']]);
+        $address = "lower(btrim(regexp_replace(coalesce(q.delivery_address, ''), '\\s+', ' ', 'g')))";
+        $rows = DB::table('sales_quotation_lines as l')->join('sales_quotations as q', 'q.id', '=', 'l.sales_quotation_id')
+            // a draft may be half done; what was refused or cancelled is no price
+            ->where('q.customer_id', $data['customer_id'])->whereNotIn('q.status', ['DRAFT', 'REVISION', 'REJECTED', 'CANCELLED'])
+            ->when($data['except'] ?? null, fn ($x, $id) => $x->where('q.id', '!=', $id))
+            ->whereNotNull('l.item_id')
+            ->selectRaw("distinct on (l.item_id, {$address}) l.item_id, q.delivery_address, l.price, l.discount_pct, l.unit, q.id as quotation_id")
+            ->orderByRaw("l.item_id, {$address}, q.id desc, l.id desc")->get();
+        $quotations = SalesQuotation::whereIn('id', $rows->pluck('quotation_id')->unique())->get()->keyBy('id');
+
+        return response()->json(['data' => $rows->map(fn ($r) => [
+            'item_id' => (int) $r->item_id, 'delivery_address' => $r->delivery_address, 'price' => (float) $r->price, 'discount_pct' => (float) $r->discount_pct,
+            'unit' => $r->unit, 'label' => $quotations[$r->quotation_id]->label(), 'date' => $quotations[$r->quotation_id]->quotation_date?->toDateString(),
+        ])->values()]);
+    }
+
     /** The number a new document will get if it is saved now. Only shown: it is taken when saving. */
     public function nextNumber(DocumentNumberService $numbers): JsonResponse
     {
@@ -203,6 +226,7 @@ class SalesQuotationController extends Controller
 
     public function revise(Request $request, SalesQuotation $quotation): JsonResponse
     {
+        abort_unless(in_array($quotation->status, self::REVISABLE, true), 422, 'Quotation yang sudah disetujui Direktur tidak bisa direvisi atau diedit lagi. Batalkan, lalu buat quotation baru.');
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']], ['reason.required' => 'Isi alasan revisi.']);
 
         return $this->show($request, $this->service->revise($quotation, $request->user(), $data['reason']))->setStatusCode(201);

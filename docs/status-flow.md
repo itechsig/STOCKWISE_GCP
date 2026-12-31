@@ -15,7 +15,7 @@ Desain awal (Material Request 12 status, RFQ, Receiving `CHECKING`) sudah digant
 Sumber: karyawan, link form publik, **Sales Order** (otomatis saat SO `CONFIRMED`), **MO / Disassembly** (bahan).
 
 ```
-MENUNGGU ──admin gudang verifikasi (process)──▶ APPROVAL_MANAGER ──▶ APPROVAL_DIREKTUR ──▶ (pemenuhan)
+MENUNGGU ──admin gudang verifikasi (process)──▶ [CEK_LAPANGAN: hanya dari SO] ──▶ APPROVAL_MANAGER ──▶ APPROVAL_DIREKTUR ──▶ (pemenuhan)
    │  DIPROSES = sedang diverifikasi
    └─ approver: kembalikan ──▶ PERLU_PERBAIKAN ──▶ (verifikasi ulang)   ·  tolak ──▶ DITOLAK
 
@@ -31,6 +31,9 @@ DIBATALKAN            sebelum ada yang diserahkan
 
 - Verifikasi: admin gudang memilih item master + qty usulan. Request dari SO / MO: item tidak boleh ditukar; SO harus
   masih `CONFIRMED`.
+- **Ready Order** (`CEK_LAPANGAN`, sejak 2026-12-31): orang gudang lain, bukan yang memverifikasi, mencocokkan barang fisik dengan
+  jumlah di sistem (`item_request.handover`). Tidak cocok → kembali ke admin gudang. Dilewati kalau tidak ada stok sama sekali.
+  Setelah Direktur setuju, NPBG-nya langsung `SIAP` kalau jumlahnya sama dengan yang dicek (stok berubah → dicek lagi); barang yang dibeli belakangan tetap ditandai Ready Order sesudahnya.
 - Approver boleh mengubah qty disetujui. Qty disetujui = kebutuhan resmi; pemenuhan tidak mengubahnya.
 - Kekurangan stok → Draft PR (`allocate`, `shortage_to_ppb`).
 
@@ -93,7 +96,7 @@ DRAFT / REVISION ──submit──▶ WAITING ──Direktur──┬─ APPROV
                                                  ├─ REJECTED
                                                  └─ REVISION (kembali ke Sales)
 APPROVED ──customer terima──▶ CONFIRMED (CLOSED di layar; harga masuk Sales Information)
-revisi = versi baru (revision + 1); versi lama SUPERSEDED saat versi baru disetujui  ·  CANCELLED
+APPROVED tidak bisa direvisi atau diedit lagi (sejak 2026-12-31): batalkan, lalu buat baru. Revisi (revision + 1) hanya dari REJECTED  ·  CANCELLED
 ```
 
 Tidak menggerakkan stok.
@@ -116,8 +119,8 @@ Harga diambil dari Sales Information. `CONFIRMED` membuat Item Request (customer
 serah terima Delivery Order. SO sendiri tidak menggerakkan stok.
 
 **Ke DMS (API):** sistem pengiriman baru menerima SO setelah gudang menyiapkan barangnya (hak `only:sales_orders.prepared`),
-bukan saat `CONFIRMED`. `progress`: IN_VERIFICATION → IN_REQUEST_APPROVAL → AT_WAREHOUSE / WAITING_PURCHASE → **PREPARED**
-(masuk DMS, stok sudah dipesankan) → **READY_FOR_PICKUP** (driver boleh berangkat) → PICKED_UP.
+bukan saat `CONFIRMED`. `progress`: IN_VERIFICATION → IN_REQUEST_APPROVAL → WAITING_PURCHASE → **READY_FOR_PICKUP**
+(masuk DMS begitu Direktur setuju, karena Ready Order dicek sebelum approval; PREPARED hanya untuk barang yang dibeli belakangan. Driver boleh berangkat) → PICKED_UP.
 
 ## 8. Manufacturing Order & Disassembly — `Mrp\ProductionService`, `Disassembly\DisassemblyService`
 
@@ -144,11 +147,12 @@ pilih SN yang hilang.
 ## 10. Stock Adjustment — `StockAdjustmentService`
 
 ```
-DRAFT ──▶ SUBMITTED ──approve──▶ APPROVED ──post──▶ POSTED
-SUBMITTED ──reject (alasan)──▶ REJECTED ──▶ DRAFT   ·  APPROVED ──reopen──▶ DRAFT   ·  belum posting ──▶ CANCELLED
+DRAFT ──▶ SUBMITTED ──approve (stok langsung berubah)──▶ POSTED
+SUBMITTED ──reject (alasan)──▶ REJECTED ──▶ DRAFT   ·  belum posting ──▶ CANCELLED
 ```
 
-Pembuat, approver dan yang memposting tidak boleh orang yang sama. `POSTED` final; koreksi lewat dokumen reversal.
+Pembuat tidak boleh menyetujui dokumennya sendiri. Barang ber-SN yang turun: approver memilih SN yang hilang.
+`APPROVED` hanya untuk dokumen lama yang disetujui sebelum 2026-12-31: diposting manual atau dikembalikan ke draft. `POSTED` final; koreksi lewat dokumen reversal.
 
 ## 11. Stock Transfer — `StockTransferService`
 

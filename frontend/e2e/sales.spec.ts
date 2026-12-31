@@ -49,7 +49,7 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await expect(page.locator('#sq-ship')).toContainText('Jl. Kirim 1')
   await expect(page.locator('#sq-ship')).not.toContainText('Jl. Kirim 2') // switched off
   const item = (await (await api.get('/items?per_page=1')).json()).data[0] as { code: string }
-  await page.getByLabel('Nama Barang').fill(item.code)
+  await page.getByLabel('Nama Produk').fill(item.code)
   await page.getByRole('button', { name: new RegExp(item.code.replace(/[.]/g, '\\.')) }).first().click()
   await page.getByLabel('Jumlah').first().fill('2,5')
   await page.getByLabel('Harga', { exact: true }).first().fill('12500,5')
@@ -87,6 +87,29 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await shot('t-approval-history')
   expect((await api.post(`/sales-quotations/${sq}/respond`, { response: 'ACCEPTED', name: 'Budi' })).ok()).toBeTruthy()
 
+  // approved: no revision any more; preview and print are icons
+  await page.goto(`/sales-quotations/${sq}`)
+  await expect(page.getByRole('button', { name: 'Print', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Revise' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.locator('iframe[title="Printed document"]')).toBeVisible({ timeout: 20_000 })
+  await shot('t-sq-preview')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click()
+  // the next quotation to the same address starts with that price, quantity 1; another address does not
+  await page.goto('/sales-quotations/new')
+  await pick()
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  await expect(page.getByLabel('Jumlah').first()).toHaveValue('1')
+  await page.getByLabel('Nama Produk').fill(item.code)
+  await page.getByRole('button', { name: new RegExp(item.code.replace(/[.]/g, '\\.')) }).first().click()
+  await expect(page.getByLabel('Harga', { exact: true }).first()).toHaveValue('12.500,50')
+  await expect(page.getByText(/Harga terakhir · SQ/)).toBeVisible()
+  await shot('t-sq-last-price')
+  await page.locator('#sq-ship').selectOption({ label: 'Alamat lain (ketik)…' })
+  await page.locator('#sq-ship').fill('Jl. Lain 9')
+  await expect(page.getByLabel('Harga', { exact: true }).first()).toHaveValue('')
+  await page.getByRole('button', { name: 'Reset' }).click()
+
   await page.goto('/sales-orders/new')
   await pick()
   await expect(page.locator('#so-pic')).toHaveValue('Budi')
@@ -94,12 +117,12 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await page.getByPlaceholder(/Search the Product Master/).fill(item.code)
   await page.getByRole('button', { name: new RegExp(item.code.replace(/[.]/g, '\\.')) }).first().click()
   // picked up from the item's warehouse in the Product Master, filled in by itself
-  await expect(page.getByLabel('Warehouse 1').locator('option:checked')).toHaveText('E2E-GU')
+  await expect(page.getByLabel('Warehouse 1')).toHaveCount(0)
   await page.getByLabel('Quantity 1').fill('2,5')
   await expect(page.getByText('Rp 31.251,25').first()).toBeVisible()
   await page.locator('#delivery-method').selectOption('PICKUP')
   await shot('t-so')
-  if (process.env.SHOT_DIR) { await page.setViewportSize({ width: 390, height: 844 }); await page.getByLabel('Warehouse 1').scrollIntoViewIfNeeded(); await shot('t-so-phone'); await page.setViewportSize({ width: 1440, height: 900 }) }
+  if (process.env.SHOT_DIR) { await page.setViewportSize({ width: 390, height: 844 }); await page.getByLabel('Quantity 1').scrollIntoViewIfNeeded(); await shot('t-so-phone'); await page.setViewportSize({ width: 1440, height: 900 }) }
   await page.getByRole('button', { name: 'Save draft' }).click()
   await page.waitForURL(/sales-orders\/\d+$/)
   const so = await get(`/sales-orders/${page.url().split('/').pop()}`)
@@ -107,7 +130,8 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   expect(so.billing_address).toContain('Jl. Tagih 1')
   expect(so.delivery_address).toContain('Jl. Kirim 1')
   expect(so.lines[0].warehouse).toBe('E2E-GU')
-  await expect(page.getByRole('cell', { name: 'E2E-GU' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Remaining' }).or(page.getByRole('columnheader', { name: 'Subtotal' })).first()).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Warehouse' })).toHaveCount(0)
   await shot('t-so-detail')
   // sent to approval straight from the form
   await page.goto(`/sales-orders/${so.id}/edit`)
@@ -116,22 +140,25 @@ test('a customer from the master to a sales order', async ({ page, request }) =>
   await expect(page.getByRole('button', { name: 'Send to approval' })).toHaveCount(0)
   expect((await get(`/sales-orders/${so.id}`)).status).toBe('WAITING')
   // the Direktur, then the Item Request: admin verifies, Manager and Direktur approve, the warehouse
-  const step = async (name: string) => { await page.reload(); await expect(page.getByText(name).filter({ visible: true }).first()).toBeVisible() }
+  const step = async (name: string) => { await page.reload(); await expect(page.getByText(name, { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 }) }
   expect((await api.post(`/sales-orders/${so.id}/decide`, { action: 'APPROVE' })).ok()).toBeTruthy()
-  await step('waiting admin')
+  await step('waiting for admin')
   await shot('t-so-verify')
   const ir = (await get(`/sales-orders/${so.id}`)).requests[0].id
   const asked = (await get(`/item-requests/${ir}`)).lines as { id: number; item_id: number }[]
   expect((await api.post(`/item-requests/${ir}/process`, { lines: Object.fromEntries(asked.map((l) => [l.id, { item_id: l.item_id }])) })).ok()).toBeTruthy()
-  await step('waiting Manager')
+  await step('ready order check')
+  const goods = (await get(`/item-requests/${ir}`)).to_check as { line_id: number }[]
+  if (goods.length) expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE', checked: goods.map((g) => g.line_id) })).ok()).toBeTruthy()
+  await step('manager approval')
   await page.goto(`/approvals?focus=${ir}`)
   await expect(page.getByText(name).first()).toBeVisible()
   await shot('t-so-ir-approval')
   await page.goto(`/sales-orders/${so.id}`)
   expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' })).ok()).toBeTruthy()
-  await step('waiting Director')
+  await step('director approval')
   expect((await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' })).ok()).toBeTruthy()
-  await step('being prepared')
+  await step('ready order')
   await shot('t-so-warehouse')
   expect(errors).toEqual([])
 })

@@ -11,7 +11,7 @@ import type { Paginated } from '@/types/inventory'
  */
 export type ItemRequestStatus =
   | 'MENUNGGU' | 'DIPROSES' | 'PERLU_PERBAIKAN'
-  | 'APPROVAL_MANAGER' | 'APPROVAL_DIREKTUR' | 'DISIAPKAN' | 'SIAP_DISERAHKAN'
+  | 'CEK_LAPANGAN' | 'APPROVAL_MANAGER' | 'APPROVAL_DIREKTUR' | 'DISIAPKAN' | 'SIAP_DISERAHKAN'
   | 'DIPENUHI_SEBAGIAN' | 'MENUNGGU_PENGADAAN' | 'MENUNGGU_BARANG'
   | 'SELESAI' | 'DITOLAK' | 'DIBATALKAN'
 /** One item's own status (the request's status sums them up); DITUTUP = the rest was closed. */
@@ -230,7 +230,14 @@ export interface Fulfillment {
   }[]
 }
 
+/** Ready Order: what the system says is in the warehouse for a line of a Sales Order; short = to be bought */
+export interface GoodsToCheck { line_id: number; name: string; code: string | null; qty: number; unit: string | null; short: number }
+export interface ReadyCheck { by: string; at: string | null; photo: boolean }
+
 export interface ItemRequestDetail extends ItemRequest {
+  to_check?: GoodsToCheck[]
+  /** who found the goods of a Sales Order as the system says, before the approvals */
+  ready_check?: ReadyCheck | null
   /** the customer and kind of its Delivery Order, when known already (a Sales Order) */
   npbg_tipe?: 'Penjualan' | 'Non Penjualan' | null
   npbg_pelanggan?: string | null
@@ -243,7 +250,7 @@ export interface ItemRequestDetail extends ItemRequest {
   /** this user can approve / reject the current step */
   can_approve: boolean
   /** who this user approves as now; DIREKTUR at the Manager step = bypass (Manager approved automatically) */
-  approve_as?: 'MANAGER' | 'DIREKTUR' | 'GUDANG' | null
+  approve_as?: 'LAPANGAN' | 'MANAGER' | 'DIREKTUR' | 'GUDANG' | null
   /** Gudang: prepare & hand over the prepared NPBG now (its quantities fixed in the serah terima) */
   can_handover: boolean
   /** picked up by a representative (the code / QR only for the requester) */
@@ -321,6 +328,7 @@ export const REQUEST_STATUS: Record<ItemRequestStatus, { label: string; variant:
   MENUNGGU: { label: 'Waiting for admin', variant: 'warning' },
   DIPROSES: { label: 'Partly processed', variant: 'default' },
   PERLU_PERBAIKAN: { label: 'Needs correction', variant: 'warning' },
+  CEK_LAPANGAN: { label: 'Ready Order check', variant: 'warning' },
   APPROVAL_MANAGER: { label: 'Manager Approval', variant: 'default' },
   APPROVAL_DIREKTUR: { label: 'Director Approval', variant: 'default' },
   DISIAPKAN: { label: 'Prepare & hand over', variant: 'default' },
@@ -383,10 +391,11 @@ export function useApprovalHistory(enabled: boolean) {
 }
 
 /** The statuses of the approval flow, in order (the "Dalam approval" filter). */
-export const APPROVAL_STATUSES: ItemRequestStatus[] = ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN']
+export const APPROVAL_STATUSES: ItemRequestStatus[] = ['CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DISIAPKAN', 'SIAP_DISERAHKAN']
 
 /** Who acts at each approval status, and what their approve button says. */
 export const STAGE_INFO: Partial<Record<ItemRequestStatus, { who: string; approve: string; hint: string }>> = {
+  CEK_LAPANGAN: { who: 'Field warehouse', approve: 'Ready Order', hint: 'Look at the goods: the item and the quantity must be what the system says. Then the Manager and the Director approve.' },
   APPROVAL_MANAGER: { who: 'Manager', approve: 'Approve', hint: 'Check the warehouse picks (items & quantity), then approve: passed on to the Director.' },
   APPROVAL_DIREKTUR: { who: 'Director', approve: 'Approve', hint: 'Already approved by Manager. Once approved the system issues from stock (Delivery Order) and buys the rest (Purchase Request).' },
   DISIAPKAN: { who: 'Warehouse', approve: 'Prepare & hand over', hint: 'Prepare items according to the approved Delivery Order. If the quantity is reduced, fill in the reason. Then Handover: photo, signature, done.' },
@@ -545,7 +554,7 @@ export function useDecideRequest(id: number) {
   const qc = useQueryClient()
   return useMutation({
     /** quantities: line id → approved qty (less or more than asked) */
-    mutationFn: async (body: { action: 'APPROVE' | 'REJECT' | 'RETURN'; note?: string | null; quantities?: Record<number, number> }) =>
+    mutationFn: async (body: { action: 'APPROVE' | 'REJECT' | 'RETURN'; note?: string | null; quantities?: Record<number, number>; /** Ready Order: the lines found as the system says */ checked?: number[]; photo?: string | null }) =>
       (await api.post<{ data: ItemRequestDetail }>(`/api/item-requests/${id}/approval`, body)).data.data,
     meta: { successMessage: false },
     onSuccess: (d, b) => {
@@ -597,7 +606,7 @@ export function useReadyToShip(id: number, fulfillmentId: number) {
     mutationFn: async (photo: string | null) => (await api.post<{ data: ItemRequestDetail }>(`/api/item-requests/${id}/fulfillments/${fulfillmentId}/confirm`, { photo })).data.data,
     meta: { successMessage: false },
     onSuccess: (d) => {
-      toast.success(`${d.origin?.number ?? d.number}: ready to ship.`)
+      toast.success(`${d.origin?.number ?? d.number}: Ready Order.`)
       return Promise.all([qc.invalidateQueries({ queryKey: ['item-requests'] }), qc.invalidateQueries({ queryKey: ['sales-orders'] })])
     },
   })
@@ -640,7 +649,7 @@ export function useFulfillmentFile(id: number, fulfillmentId: number, slot: 'han
 }
 
 /** The handover photo / signature as an object URL (the API needs the bearer token). */
-export function useHandoverFile(id: number, slot: 'handover' | 'signature', enabled: boolean) {
+export function useHandoverFile(id: number, slot: 'handover' | 'signature' | 'ready', enabled: boolean) {
   return useQuery({
     queryKey: ['item-requests', id, 'handover-file', slot],
     enabled,

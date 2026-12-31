@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Models\ItemRequest;
 use App\Models\ItemRequestApproval;
 use App\Models\PpbDraft;
+use App\Models\TrackingPhoto;
 use App\Models\User;
 use App\Services\Notifications\NotificationDispatcher;
+use App\Services\Tracking\TrackingPhotoService;
 use App\Support\RequestOrigin;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -14,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * The approvals of a Request Barang whose lines admin gudang proposed to give from stock (NPBG):
  *
+ *   CEK_LAPANGAN      → Ready Order, a Sales Order's goods only: the field warehouse checks them against the system (item_request.handover)
  *   APPROVAL_MANAGER  → Manager approves (item_request.approve_manager)
  *   APPROVAL_DIREKTUR → Direktur approves (item_request.approve_director)
  *   then Gudang fulfils it from real stock — ItemRequestFulfillmentService
@@ -30,8 +33,12 @@ class ItemRequestApprovalService
     /** Legacy (one serah terima per request, before fulfilments): its photos. */
     public const PHOTO_ENTITY = 'item_request';
 
+    /** Ready Order: verified by the warehouse admin, the goods themselves are looked at before anybody approves (2026-12-31) */
+    public const FIELD_CHECK = 'CEK_LAPANGAN';
+
     /** status => [log stage, permission, who, next status] */
     public const STAGES = [
+        self::FIELD_CHECK => ['LAPANGAN', self::HANDOVER_PERMISSION, 'Lapangan Gudang', 'APPROVAL_MANAGER'],
         'APPROVAL_MANAGER' => ['MANAGER', 'item_request.approve_manager', 'Manager', 'APPROVAL_DIREKTUR'],
         'APPROVAL_DIREKTUR' => ['DIREKTUR', 'item_request.approve_director', 'Direktur', 'DISIAPKAN'],
     ];
@@ -45,6 +52,7 @@ class ItemRequestApprovalService
         'MENUNGGU' => 'Menunggu admin',
         'DIPROSES' => 'Diproses admin gudang',
         'PERLU_PERBAIKAN' => 'Perlu perbaikan',
+        'CEK_LAPANGAN' => 'Ready Order: cek lapangan',
         'APPROVAL_MANAGER' => 'Persetujuan Manajer',
         'APPROVAL_DIREKTUR' => 'Persetujuan Direktur',
         'DISIAPKAN' => 'Siapkan & serah terima gudang',
@@ -98,7 +106,59 @@ class ItemRequestApprovalService
 
     public static function canAct(User $user, ItemRequest $request): bool
     {
-        return in_array($request->status, self::actionableStatuses($user), true);
+        return in_array($request->status, self::actionableStatuses($user), true) && ! self::ownVerification($user, $request);
+    }
+
+    /** The goods are checked by somebody else than who verified the request. */
+    public static function ownVerification(User $user, ItemRequest $request): bool
+    {
+        return $request->status === self::FIELD_CHECK && (int) $request->processed_by === (int) $user->id && ! $user->hasRole('super_admin');
+    }
+
+    /** What waits for this user: their steps, without the goods they verified themselves. */
+    public static function waitingFor($query, User $user, array $statuses)
+    {
+        return $query->whereIn('status', $statuses)->when(! $user->hasRole('super_admin'), fn ($q) => $q->where(fn ($w) => $w->where('status', '!=', self::FIELD_CHECK)
+            ->orWhereNull('processed_by')->orWhere('processed_by', '!=', $user->id)));
+    }
+
+    /**
+     * The goods the field warehouse has to find: per line what the system says can be given from stock now.
+     *
+     * @return list<array{line_id:int, name:string, code:?string, qty:float, unit:?string, short:float}>
+     */
+    public static function toCheck(ItemRequest $request): array
+    {
+        return collect(app(ItemRequestFulfillmentService::class)->plan($request))->filter(fn ($p) => $p['suggested'] > 0)->map(fn ($p) => [
+            'line_id' => $p['line_id'], 'name' => $p['item_description'] ?? $p['deskripsi'], 'code' => $p['kode_barang'], 'qty' => $p['suggested'], 'unit' => $p['satuan'],
+            'short' => round($p['remaining'] - $p['suggested'], 2), // not in stock: bought after the approval
+        ])->values()->all();
+    }
+
+    /** What was found in the warehouse, as the log of the check says it. @param array<int, array{0:string, 1:float}> $goods line id => item, quantity */
+    public static function goodsNote(array $goods): string
+    {
+        ksort($goods);
+
+        $note = 'Barang sesuai: '.implode(', ', array_map(fn ($g) => $g[0].' '.rtrim(rtrim(number_format($g[1], 2, ',', '.'), '0'), ','), $goods));
+
+        // the log keeps 500 characters: a long list ends with its fingerprint, so it still tells two lists apart
+        return mb_strlen($note) > 500 ? mb_substr($note, 0, 480).'… #'.substr(md5($note), 0, 12) : $note;
+    }
+
+    /** Whether the goods now taken from stock are the ones that were checked: stock may have come or gone since. */
+    public static function wasChecked(ItemRequest $request, string $goods): bool
+    {
+        return ItemRequestApproval::where(['item_request_id' => $request->id, 'stage' => 'LAPANGAN', 'action' => 'APPROVE'])->orderByDesc('id')->value('note') === $goods;
+    }
+
+    /** Who checked the goods of a Sales Order after its last verification, or null. @return array{by:string, at:?string, photo:bool}|null */
+    public static function readyCheck(ItemRequest $request): ?array
+    {
+        $log = ItemRequestApproval::where('item_request_id', $request->id)->whereIn('stage', ['ADMIN', 'LAPANGAN'])->orderByDesc('id')->first();
+
+        return $log?->stage === 'LAPANGAN' && $log->action === 'APPROVE' ? ['by' => $log->user_name, 'at' => $log->created_at?->copy()->timezone(config('app.timezone'))->toIso8601String(),
+            'photo' => TrackingPhoto::where(['entity' => self::PHOTO_ENTITY, 'entity_id' => $request->id, 'slot' => 'ready'])->exists()] : null;
     }
 
     public function log(ItemRequest $request, string $stage, string $action, ?User $user, ?string $note = null): void
@@ -122,12 +182,13 @@ class ItemRequestApprovalService
      * back to admin gudang to fix (with a reason); REJECT (with a reason) ends it.
      *
      * @param  array<int, float>  $quantities  line id => approved quantity (any amount above 0)
+     * @param  list<int>  $checked  Ready Order: the lines whose goods were found as the system says
      */
-    public function decide(ItemRequest $request, User $user, string $action, ?string $note, array $quantities = []): ItemRequest
+    public function decide(ItemRequest $request, User $user, string $action, ?string $note, array $quantities = [], array $checked = [], ?string $photo = null): ItemRequest
     {
         $approvalNote = null;
         $bypassed = false;
-        DB::transaction(function () use (&$request, $user, $action, $note, $quantities, &$approvalNote, &$bypassed) {
+        DB::transaction(function () use (&$request, $user, $action, $note, $quantities, $checked, $photo, &$approvalNote, &$bypassed) {
             $request = ItemRequest::lockForUpdate()->findOrFail($request->id);
             $stage = self::STAGES[$request->status] ?? null;
             if (! $stage) {
@@ -144,6 +205,26 @@ class ItemRequestApprovalService
             }
             if (in_array($action, ['REJECT', 'RETURN'], true) && trim((string) $note) === '') {
                 throw ValidationException::withMessages(['note' => $action === 'REJECT' ? 'Tulis alasan penolakan.' : 'Tulis apa yang perlu diperbaiki.']);
+            }
+            if ($request->status === self::FIELD_CHECK) {
+                if (self::ownVerification($user, $request)) {
+                    throw ValidationException::withMessages(['status' => 'Barang dicek orang lapangan lain, bukan yang memverifikasi request ini.']);
+                }
+                if ($action === 'REJECT') {
+                    throw ValidationException::withMessages(['status' => 'Kalau barangnya tidak sesuai, kembalikan ke admin gudang.']);
+                }
+                if ($action === 'APPROVE') {
+                    $goods = self::toCheck($request);
+                    if ($left = array_filter($goods, fn ($g) => ! in_array($g['line_id'], $checked, true))) {
+                        throw ValidationException::withMessages(['checked' => 'Cek dulu: '.implode(', ', array_column($left, 'name')).'.']);
+                    }
+                    $quantities = [];
+                    $note = self::goodsNote(collect($goods)->mapWithKeys(fn ($g) => [$g['line_id'] => [$g['code'] ?: $g['name'], $g['qty']]])->all());
+                    $photos = app(TrackingPhotoService::class);
+                    // the photo of an earlier check does not count any more
+                    ($old = TrackingPhoto::where(['entity' => self::PHOTO_ENTITY, 'entity_id' => $request->id, 'slot' => 'ready'])->first()) && $photos->delete($old);
+                    $photo && $photos->putDataUrl(self::PHOTO_ENTITY, $request->id, 'ready', $photo, 'bukti-ready-order', $user->id);
+                }
             }
 
             if ($action === 'REJECT') {
@@ -178,7 +259,7 @@ class ItemRequestApprovalService
                     }
                 }
                 $logNote = trim(($changed ? 'Jumlah disetujui diubah: '.implode(', ', $changed).'. ' : '').(string) $note);
-                $approvalNote = $logNote !== '' ? $logNote : null;
+                $approvalNote = $logNote !== '' && $logStage !== 'LAPANGAN' ? $logNote : null;
                 if ($bypass) {
                     $this->log($request, 'MANAGER', 'APPROVE', $user, "Disetujui otomatis: Direktur {$user->name} langsung approve (bypass)");
                 }
@@ -187,6 +268,10 @@ class ItemRequestApprovalService
                 if ($next === 'DISIAPKAN') {
                     // approved: the system gives from the real stock (NPBG, maybe partial) and buys the rest (Draft PPB)
                     $request = app(ItemRequestFulfillmentService::class)->allocate($request)->refresh();
+                    // a Sales Order's goods were checked before the approvals: they may be picked up at once
+                    if (RequestOrigin::isSale($request) && self::readyCheck($request)) {
+                        $request = app(ItemRequestFulfillmentService::class)->readyAsChecked($request)->refresh();
+                    }
                 }
             }
         });
@@ -228,6 +313,7 @@ class ItemRequestApprovalService
         $sale = RequestOrigin::isSale($request) ? RequestOrigin::of($request) : null;
         $what = $sale ? "{$request->number} ({$sale['number']} · {$sale['customer']})" : "{$request->number} dari {$request->requester_name}";
         match ($request->status) {
+            self::FIELD_CHECK => NotificationDispatcher::toPermission(self::HANDOVER_PERMISSION, 'request', 'info', 'Ready Order: cek barang', "{$what} sudah diverifikasi. Pastikan barang dan jumlahnya sesuai sistem.", $link, $actorId),
             'APPROVAL_MANAGER' => [
                 NotificationDispatcher::toPermission('item_request.approve_manager', 'request', 'info', 'Persetujuan Manajer dibutuhkan', "{$what} menunggu persetujuan Anda.", $link, $actorId),
                 // the Direktur sees it at once too and may approve it straight away (bypass)
@@ -280,7 +366,13 @@ class ItemRequestApprovalService
         $steps = [['key' => 'DIKIRIM', 'label' => 'Request dikirim', 'at' => $iso($request->created_at), 'by' => $request->requester_name, 'note' => null]];
         $valid = $last('ADMIN');
         $steps[] = ['key' => 'VALIDASI', 'label' => 'Divalidasi admin gudang', 'at' => $iso($valid?->created_at ?? (in_array($request->status, ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'], true) ? null : $request->processed_at)),
-            'by' => $valid?->user_name ?? $request->processor?->name, 'note' => $request->status === 'PERLU_PERBAIKAN' ? $last('MANAGER', 'RETURN')?->note ?? $last('DIREKTUR', 'RETURN')?->note : null];
+            'by' => $valid?->user_name ?? $request->processor?->name, 'note' => $request->status === 'PERLU_PERBAIKAN' ? $logs->where('action', 'RETURN')->sortByDesc('id')->first()?->note : null];
+
+        // a Sales Order's goods are looked at before the approvals (requests from before 2026-12-31 have no such step)
+        if ($request->status === self::FIELD_CHECK || ($last('LAPANGAN') && ! $legacy)) {
+            $c = $last('LAPANGAN', 'APPROVE');
+            $steps[] = ['key' => 'LAPANGAN', 'label' => 'Ready Order', 'at' => $iso($c?->created_at), 'by' => $c?->user_name, 'note' => null];
+        }
 
         // Gudang prepares and hands over in one step
         $handLabel = RequestOrigin::worded($request, $request->status === 'SIAP_DISERAHKAN' ? 'Siap serah terima' : 'Siapkan & serah terima gudang').($given > 0 && $given + 0.0001 < $approved ? " (sebagian {$num($given)} dari {$num($approved)})" : '');
@@ -309,6 +401,7 @@ class ItemRequestApprovalService
         $keys = array_column($steps, 'key');
         $current = match ($request->status) {
             'MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN' => 'VALIDASI',
+            self::FIELD_CHECK => 'LAPANGAN',
             'APPROVAL_MANAGER' => 'MANAGER',
             'APPROVAL_DIREKTUR' => 'DIREKTUR',
             // Gudang prepares and hands over: one step

@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/lib/api'
 import type { Paginated } from '@/types/inventory'
 
-/** Stock Adjustment: DRAFT → SUBMITTED → APPROVED → POSTED (the stock changes only there); REJECTED / CANCELLED. */
+/** Stock Adjustment: DRAFT → SUBMITTED → approved = POSTED (the stock changes with the approval); REJECTED / CANCELLED. APPROVED: an old one, not posted yet. */
 export type AdjStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'POSTED' | 'REJECTED' | 'CANCELLED'
 
 export const ADJ_STATUS: Record<AdjStatus, { label: string; variant: 'neutral' | 'warning' | 'default' | 'success' | 'danger' }> = {
@@ -108,7 +108,7 @@ export function useSaveAdjustment() {
 export type AdjAction = 'submit' | 'approve' | 'reject' | 'reopen' | 'cancel' | 'post' | 'reverse' | 'accurate-recorded'
 
 const DONE: Record<AdjAction, string> = {
-  submit: 'Submitted for approval.', approve: 'Approved: waiting to be posted.', reject: 'Rejected.', reopen: 'Back to draft.', cancel: 'Cancelled.',
+  submit: 'Submitted for approval.', approve: 'Approved: the stock is adjusted.', reject: 'Rejected.', reopen: 'Back to draft.', cancel: 'Cancelled.',
   post: 'Posted: the stock is adjusted.', reverse: 'Reversal draft created.', 'accurate-recorded': 'Marked as entered in Accurate.',
 }
 

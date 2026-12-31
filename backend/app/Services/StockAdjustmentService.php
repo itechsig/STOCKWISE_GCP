@@ -26,15 +26,16 @@ use Throwable;
  * Stock Adjustment: the stock in the system made to match what was found in the warehouse. Approval is a rule, not a
  * setting — nothing here (nor any role, Super Admin included) changes stock without it:
  *
- *   DRAFT ──submit──► SUBMITTED ──approve──► APPROVED ──post──► POSTED
+ *   DRAFT ──submit──► SUBMITTED ──approve──► POSTED (approving changes the stock, at once)
  *   SUBMITTED ──reject (reason)──► REJECTED ──(its creator fixes it)──► DRAFT
- *   APPROVED ──reopen (the stock moved meanwhile)──► DRAFT;  anything not posted ──cancel──► CANCELLED
+ *   anything not posted ──cancel──► CANCELLED;  APPROVED exists only for those approved before approving posted
+ *   them: still ──post──► POSTED or ──reopen──► DRAFT
  *
- *  - three people: the creator, the approver and the poster are never the same user;
- *  - stock changes only in post(), through StockLedgerService (STOCK_ADJUSTMENT), all lines in one DB transaction:
+ *  - two people: nobody approves (or posts) what they made themselves;
+ *  - stock changes only in intoStock(), through StockLedgerService (STOCK_ADJUSTMENT), all lines in one DB transaction:
  *    one line that fails rolls back the whole posting;
- *  - before it posts, everything is checked again on locked rows: the document is APPROVED and not posted, the stock
- *    is still what the document was approved on, no running Stock Opname counts the item, no stock goes negative;
+ *  - before it posts, everything is checked again on locked rows: the document is not posted yet, the stock is still
+ *    what the document was made on, no running Stock Opname counts the item, no stock goes negative;
  *  - POSTED is final: it is corrected by a reversal (a new document through the same approval);
  *  - every step is a stock_adjustment_events row (who, when, from → to, why).
  */
@@ -115,10 +116,14 @@ class StockAdjustmentService
         return $doc;
     }
 
-    /** Approved: the stock does not change yet; it waits for the posting by somebody else. */
-    public function approve(StockAdjustmentDoc $doc, User $user, ?string $note): StockAdjustmentDoc
+    /**
+     * Approved: the stock changes at once, all of it; when it cannot, the document is not approved either.
+     *
+     * @param  array<int, list<string>>  $serials  line id => the serials no longer there (items with serial numbers)
+     */
+    public function approve(StockAdjustmentDoc $doc, User $user, ?string $note, array $serials = []): StockAdjustmentDoc
     {
-        $doc = DB::transaction(function () use ($doc, $user, $note) {
+        return $this->intoStock($doc, $user, $serials, 'Belum disetujui dan stok tidak berubah. Tolak dengan alasan supaya pembuatnya memakai stok terbaru.', function () use ($doc, $user, $note) {
             $doc = $this->lock($doc, [StockAdjustmentDoc::SUBMITTED]);
             $this->notTheCreator($doc, $user);
             $doc->update(['status' => StockAdjustmentDoc::APPROVED, 'approved_by' => $user->id, 'approved_at' => now(), 'approval_note' => $this->text($note)]);
@@ -126,13 +131,6 @@ class StockAdjustmentService
 
             return $doc;
         });
-        $this->notify(function () use ($doc, $user) {
-            NotificationDispatcher::toPermission(self::POST, 'stock_adjustment', 'info', "Stock Adjustment {$doc->number} siap diposting",
-                "Disetujui {$user->name}. Stok berubah setelah diposting.", "/stock-adjustments/{$doc->id}", $user->id);
-            NotificationDispatcher::toUser($doc->created_by, 'stock_adjustment', 'success', "Stock Adjustment {$doc->number} disetujui", "Oleh {$user->name}, menunggu posting.", "/stock-adjustments/{$doc->id}");
-        });
-
-        return $doc;
     }
 
     /** Rejected, with a reason: the stock does not change; its creator may fix it and submit it again. */
@@ -195,27 +193,44 @@ class StockAdjustmentService
     // ------------------------------------------------------------------ posting
 
     /**
-     * The only place a Stock Adjustment touches the stock. All of it, or none of it.
+     * One approved before approving posted it: into the stock now, by anyone who may but its creator.
      *
      * @param  array<int, list<string>>  $serials  line id => the serials no longer there (items with serial numbers)
      */
     public function post(StockAdjustmentDoc $doc, User $user, array $serials = []): StockAdjustmentDoc
     {
+        return $this->intoStock($doc, $user, $serials, 'Posting dibatalkan, stok tidak berubah. Kembalikan ke draft untuk memakai stok terbaru.', function () use ($doc, $user) {
+            $doc = StockAdjustmentDoc::whereKey($doc->id)->lockForUpdate()->firstOrFail();
+            if ($doc->status === StockAdjustmentDoc::POSTED || $doc->posting_batch !== null) {
+                throw ValidationException::withMessages(['status' => "{$doc->number} sudah diposting: tidak diposting dua kali."]);
+            }
+            $this->assertStatus($doc, [StockAdjustmentDoc::APPROVED]);
+            if (in_array((int) $user->id, array_map('intval', [$doc->created_by, $doc->submitted_by]), true)) {
+                throw ValidationException::withMessages(['status' => 'Pembuat tidak boleh memposting Stock Adjustment-nya sendiri.']);
+            }
+
+            return $doc;
+        });
+    }
+
+    /**
+     * The only place a Stock Adjustment touches the stock. All of it, or none of it.
+     *
+     * @param  array<int, list<string>>  $serials
+     * @param  string  $then  what to do when something is in the way
+     * @param  \Closure(): StockAdjustmentDoc  $allow  the document, locked and allowed to go into the stock
+     */
+    private function intoStock(StockAdjustmentDoc $doc, User $user, array $serials, string $then, \Closure $allow): StockAdjustmentDoc
+    {
+        $from = $doc->status;
         try {
-            $doc = DB::transaction(function () use ($doc, $user, $serials) {
-                $doc = StockAdjustmentDoc::whereKey($doc->id)->lockForUpdate()->firstOrFail();
-                if ($doc->status === StockAdjustmentDoc::POSTED || $doc->posting_batch !== null) {
-                    throw ValidationException::withMessages(['status' => "{$doc->number} sudah diposting: tidak diposting dua kali."]);
-                }
-                $this->assertStatus($doc, [StockAdjustmentDoc::APPROVED]);
-                if (in_array((int) $user->id, array_map('intval', [$doc->created_by, $doc->submitted_by, $doc->approved_by]), true)) {
-                    throw ValidationException::withMessages(['status' => 'Pembuat dan penyetuju tidak boleh memposting. Posting oleh orang ketiga yang berwenang.']);
-                }
+            $doc = DB::transaction(function () use ($user, $serials, $then, $allow) {
+                $doc = $allow();
                 $lines = $doc->lines()->with('item:id,code,is_active,manage_sn')->orderBy('item_id')->get();
                 SerialStock::lock($lines->filter(fn ($l) => $l->item?->manage_sn)->map(fn ($l) => $l->item->code)->values()->all());
                 // the stock rows of these items, locked until the end of the posting
                 Inventory::where('warehouse_id', $doc->warehouse_id)->whereIn('item_id', $lines->pluck('item_id'))->orderBy('item_id')->lockForUpdate()->get(['id']);
-                $this->refuse($this->conflicts($doc, $lines), 'Posting dibatalkan, stok tidak berubah. Kembalikan ke draft untuk memakai stok terbaru.', 'posting');
+                $this->refuse($this->conflicts($doc, $lines), $then, 'posting');
 
                 $batch = (string) Str::uuid();
                 foreach ($lines as $line) {
@@ -227,16 +242,16 @@ class StockAdjustmentService
                 return $doc;
             });
         } catch (ValidationException $e) {
-            // the refused posting itself is in the audit trail (its transaction was rolled back)
+            // the refusal itself is in the audit trail (its transaction was rolled back)
             $why = collect($e->errors())->flatten()->implode(' ');
-            rescue(fn () => $this->event($doc, $user, 'POST_REFUSED', $doc->status, null, $why), null, false);
+            rescue(fn () => $this->event($doc, $user, 'POST_REFUSED', $from, null, $why), null, false);
             throw $e;
         } catch (Throwable $e) {
             report($e);
-            rescue(fn () => $this->event($doc, $user, 'POST_REFUSED', $doc->status, null, $e->getMessage()), null, false);
+            rescue(fn () => $this->event($doc, $user, 'POST_REFUSED', $from, null, $e->getMessage()), null, false);
             throw ValidationException::withMessages(['posting' => 'Posting dibatalkan, stok tidak berubah: '.$e->getMessage()]);
         }
-        $this->notify(fn () => NotificationDispatcher::toUser($doc->created_by, 'stock_adjustment', 'success', "Stock Adjustment {$doc->number} diposting", "Oleh {$user->name}: stok sudah disesuaikan.", "/stock-adjustments/{$doc->id}"));
+        $this->notify(fn () => NotificationDispatcher::toUser($doc->created_by, 'stock_adjustment', 'success', "Stock Adjustment {$doc->number} disetujui", "Oleh {$user->name}: stok sudah disesuaikan.", "/stock-adjustments/{$doc->id}"));
         // goods found may serve the requests that wait for them, as with any goods that come in
         rescue(fn () => app(ItemRequestFulfillmentService::class)->refreshWaiting(), null, true);
 
@@ -357,13 +372,12 @@ class StockAdjustmentService
     {
         $mine = (int) $doc->created_by === (int) $user->id;
         $creator = $mine || (int) $doc->submitted_by === (int) $user->id;
-        $approver = (int) $doc->approved_by === (int) $user->id;
 
         return [
             'edit' => $mine && $user->hasPermission(self::CREATE) && in_array($doc->status, StockAdjustmentDoc::EDITABLE, true),
             'submit' => $mine && $user->hasPermission(self::CREATE) && $doc->status === StockAdjustmentDoc::DRAFT,
             'decide' => $doc->status === StockAdjustmentDoc::SUBMITTED && ! $creator && $user->hasPermission(self::APPROVE),
-            'post' => $doc->status === StockAdjustmentDoc::APPROVED && ! $creator && ! $approver && $user->hasPermission(self::POST),
+            'post' => $doc->status === StockAdjustmentDoc::APPROVED && ! $creator && $user->hasPermission(self::POST),
             'reopen' => $doc->status === StockAdjustmentDoc::APPROVED && ($mine || $user->hasPermission(self::POST) || $user->hasPermission(self::APPROVE)),
             'cancel' => $this->canCancel($doc, $user),
             'reverse' => $doc->status === StockAdjustmentDoc::POSTED && $user->hasPermission(self::CREATE),

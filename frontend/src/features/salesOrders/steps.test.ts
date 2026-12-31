@@ -9,9 +9,9 @@ const trip = (status: string, number = 'TRIP-1') => ({ number, status, at: '2026
 const ask = (status: string) => ({ requests: [{ id: 1, number: 'REQ/1', status }] })
 
 test('every step in one line, each with its owner', () => {
-  expect(soSteps(so({ prepared: true })).map((s) => `${s.owner} ${s.label}: ${s.state}`)).toEqual([
+  expect(soSteps(so({ prepared: true, request_log: { ready: { at: null, by: 'Andi' } }, ready: [{ id: 1, no: 'N', at: '', by: null, photo: false }] })).map((s) => `${s.owner} ${s.label}: ${s.state}`)).toEqual([
     'SO Order made: done', 'SO Director approval: done',
-    'INVENTORY Verification: done', 'INVENTORY Manager approval: done', 'INVENTORY Director approval: done', 'INVENTORY Goods prepared: done', 'INVENTORY Ready to ship: current', 'INVENTORY Picked up: todo',
+    'INVENTORY Verification: done', 'INVENTORY Ready Order: done', 'INVENTORY Manager approval: done', 'INVENTORY Director approval: done', 'INVENTORY Goods prepared: done', 'INVENTORY Picked up: current',
     'DMS In the DMS: todo', 'DMS Driver assigned: todo', 'DMS On the way: todo', 'DMS Delivered: todo'])
 })
 
@@ -19,11 +19,13 @@ test('the Director of the order, then admin, the Manager and the Director of the
   expect(now({ status: 'WAITING', requests: [] })).toEqual(['SO Director approval'])
   expect(now(ask('MENUNGGU'))).toEqual(['INVENTORY Verification'])
   expect(now(ask('PERLU_PERBAIKAN'))).toEqual(['INVENTORY Verification (sent back to admin)'])
+  expect(now(ask('CEK_LAPANGAN'))).toEqual(['INVENTORY Ready Order'])
   expect(now(ask('APPROVAL_MANAGER'))).toEqual(['INVENTORY Manager approval'])
   expect(now(ask('APPROVAL_DIREKTUR'))).toEqual(['INVENTORY Director approval'])
   expect(now(ask('DITOLAK'))).toEqual(['INVENTORY Verification (rejected)'])
   expect(now(ask('DISIAPKAN'))).toEqual(['INVENTORY Goods prepared'])
   expect(now({ requests: [] })).toEqual(['INVENTORY Goods prepared']) // services only: nothing to ask from the warehouse
+  expect(now({ prepared: true })).toEqual(['INVENTORY Goods prepared (waiting for Ready Order)']) // bought after the approvals
   expect(now({ prepared: true, ready: [{ id: 1, no: 'N', at: '', by: null, photo: false }] })).toEqual(['INVENTORY Picked up'])
 })
 
@@ -36,9 +38,9 @@ test('who and when belong to what is done, not to a step that has to be done aga
 
 test('not in stock: the PR, then the PO, then the goods', () => {
   const pr = { item: 'A', number: 'RST/1', step: 'PR' as const, stage: 'Draft PR' }
-  expect(read({ purchasing: [pr] }).slice(5, 8)).toEqual(['Purchase Request:current(RST/1 · Draft PR)', 'Purchase Order:todo', 'Goods prepared:todo'])
+  expect(read({ purchasing: [pr] }).slice(6, 9)).toEqual(['Purchase Request:current(RST/1 · Draft PR)', 'Purchase Order:todo', 'Goods prepared:todo'])
   const po = { item: 'A', number: 'PO/1', step: 'PO' as const, stage: 'Waiting for the goods' }
-  expect(read({ purchasing: [po, { ...po, item: 'B' }] }).slice(5, 8)).toEqual(['Purchase Request:done', 'Purchase Order:current(PO/1 · Waiting for the goods · +1 more)', 'Goods prepared:todo'])
+  expect(read({ purchasing: [po, { ...po, item: 'B' }] }).slice(6, 9)).toEqual(['Purchase Request:done', 'Purchase Order:current(PO/1 · Waiting for the goods · +1 more)', 'Goods prepared:todo'])
   expect(now({ purchasing: [{ ...po, step: 'DONE' }] })).toEqual(['INVENTORY Goods prepared'])
   expect(now({ purchasing: [{ ...pr, step: 'REJECTED', stage: 'PR rejected' }] })).toEqual(['PURCHASE Purchase Request (RST/1 · PR rejected)'])
 })

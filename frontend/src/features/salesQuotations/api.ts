@@ -129,6 +129,16 @@ export function useSqFormOptions(customerId: number | null) {
 
 const KEY = 'sales-quotations'
 
+/** What an item was last quoted at to one delivery address of the customer. */
+export interface SqLastPrice { item_id: number; delivery_address: string | null; price: number; discount_pct: number; unit: string | null; label: string; date: string | null }
+
+export function useSqLastPrices(customerId: number | null, except?: number) {
+  return useQuery({
+    queryKey: [KEY, 'last-prices', customerId, except ?? 0], enabled: !!customerId,
+    queryFn: async () => (await api.get<{ data: SqLastPrice[] }>('/api/sales-quotations/last-prices', { params: { customer_id: customerId, except } })).data.data,
+  })
+}
+
 export function useSqs(params: { search?: string; status?: string; page?: number }) {
   return useQuery({ queryKey: [KEY, 'list', params], queryFn: async () => (await api.get<Paginated<Sq>>('/api/sales-quotations', { params })).data, placeholderData: keepPreviousData })
 }

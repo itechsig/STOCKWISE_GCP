@@ -27,7 +27,7 @@ class TrackingPhotoService
         // Kartu Stock: per line of the card (entity_id = stock_card_entries.id) — a document (photo / PDF) and a photo
         'stock_card_entry' => ['item.view', 'item.update', ['doc', 'foto']],
         // Request Barang serah terima: photo of the handover + the receiver's signature (served by ItemRequestController::handoverFile)
-        'item_request' => ['item_request.view', 'item_request.handover', ['handover', 'signature']],
+        'item_request' => ['item_request.view', 'item_request.handover', ['handover', 'signature', 'ready']],
         // ... and per fulfilment (NPBG #1, #2 ...) since partial handovers (ItemRequestController::fulfillmentFile)
         'item_request_fulfillment' => ['item_request.view', 'item_request.handover', ['ready', 'handover', 'signature', 'delivered']],
         // ... and up to 3 images the requester attached to the request (served by ItemRequestController::image)

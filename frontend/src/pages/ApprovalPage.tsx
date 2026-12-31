@@ -682,24 +682,28 @@ function RiCorrectionApproval({ task, onBack, onDone }: { task: Task; onBack: ()
   )
 }
 
-/** A Stock Adjustment document: approved here, posted to the stock by somebody else. */
+/** A Stock Adjustment document: approving it changes the stock at once. */
 function StockAdjDetail({ task, onBack, onDone }: { task: Task; onBack: () => void; onDone: () => void }) {
   const { data: d, isLoading, isError, error } = useAdjustment(task.id)
   const act = useAdjAction()
+  const [gone, setGone] = useState<Record<number, string[]>>({})
   if (isError) return <Card className="py-24 text-center text-sm text-destructive">{apiErrorMessage(error)}</Card>
   if (isLoading || !d) return <Card className="flex justify-center py-24"><Loader2 className="size-6 animate-spin text-muted-foreground" /></Card>
-  const run = (action: AdjAction, data: { note?: string | null; reason?: string }) =>
+  const run = (action: AdjAction, data: { note?: string | null; reason?: string; serials?: Record<number, string[]> }) =>
     act.mutate({ id: task.id, action, data }, { onSuccess: () => { toast.success(adjDone(action)); onDone() }, onError: (e) => toast.fromError(e, apiErrorMessage(e)) })
+  // items with serial numbers going down: which units are gone
+  const snLines = lostLines(d.items, (l) => ({ id: l.id, code: l.code, label: l.description, diff: l.difference, sn: l.manage_sn }))
   return (
     <Card className="overflow-hidden">
       <DetailHeader task={task} onBack={onBack} link={`/stock-adjustments/${d.id}`}
         actions={d.can.decide && <DecisionBar approveLabel="Approve" rejectLabel="Reject" busy={act.isPending} withNote
-          onApprove={(note) => run('approve', { note: note ?? null })} onReject={(reason) => run('reject', { reason })} />} />
+          onApprove={(note) => run('approve', { note: note ?? null, ...(snLines.length ? { serials: gone } : {}) })} onReject={(reason) => run('reject', { reason })} />} />
       <Facts items={[['Warehouse', d.warehouse?.code], ['Reason', d.reason_label], ['Date', fmtDate(d.date)], ['Net difference', `${signed(d.net_qty)} (${d.differ} of ${d.lines_count} items)`]]} />
       {d.notes && <p className="whitespace-pre-wrap border-t px-4 py-3 text-sm"><span className="text-muted-foreground">Notes: </span>{d.notes}</p>}
       {d.conflicts.length > 0 && <ul className="list-disc border-t bg-amber-50 py-3 pl-9 pr-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{d.conflicts.slice(0, 8).map((c) => <li key={c}>{c}</li>)}</ul>}
       <div className="border-t"><AdjLines d={d} /></div>
-      <p className="border-t px-4 py-2 text-xs text-muted-foreground">Approving does not change the stock: somebody else posts it.</p>
+      {d.can.decide && snLines.length > 0 && <div className="border-t p-4"><LostSerials lines={snLines} value={gone} onChange={setGone} /></div>}
+      <p className="border-t px-4 py-2 text-xs text-muted-foreground">Approving changes the stock at once.</p>
     </Card>
   )
 }

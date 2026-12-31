@@ -430,13 +430,15 @@ class ItemRequestFulfillmentService
             return [];
         }
         $log = DB::table('item_request_approvals')->whereIn('item_request_id', $rows->pluck('item_request_id')->unique())->where(['stage' => 'GUDANG', 'action' => 'CONFIRM'])
-            ->orderBy('id')->get(['item_request_id', 'note', 'user_name', 'created_at']);
+            ->orderBy('id')->get(['item_request_id', 'note', 'user_id', 'user_name', 'created_at']);
+        $checked = DB::table('item_request_approvals')->whereIn('item_request_id', $rows->pluck('item_request_id')->unique())->where(['stage' => 'LAPANGAN', 'action' => 'APPROVE'])->orderBy('id')->pluck('user_name', 'item_request_id');
         $photos = DB::table('tracking_photos')->where(['entity' => self::PHOTO_ENTITY, 'slot' => 'ready'])->whereIn('entity_id', $rows->pluck('id'))->pluck('entity_id')->flip();
         $out = [];
         foreach ($rows as $f) {
             $l = $log->last(fn ($x) => $x->item_request_id === $f->item_request_id && str_starts_with((string) $x->note, self::READY_NOTE.$f->no_npbg.':'));
             if ($l) {
-                $out[$f->id] = ['at' => \Illuminate\Support\Carbon::parse($l->created_at)->toIso8601String(), 'by' => $l->user_name, 'photo' => isset($photos[$f->id])];
+                // by itself after the approval: ready as the field warehouse found it before
+                $out[$f->id] = ['at' => \Illuminate\Support\Carbon::parse($l->created_at)->toIso8601String(), 'by' => $l->user_id ? $l->user_name : ($checked[$f->item_request_id] ?? $l->user_name), 'photo' => isset($photos[$f->id])];
             }
         }
 
@@ -450,7 +452,7 @@ class ItemRequestFulfillmentService
      *
      * @param  array<int, float>  $quantities  fulfillment line id => qty (default: as prepared)
      */
-    public function confirm(ItemRequest $request, ItemRequestFulfillment $f, User $user, array $quantities = [], ?string $photo = null): ItemRequest
+    public function confirm(ItemRequest $request, ItemRequestFulfillment $f, ?User $user, array $quantities = [], ?string $photo = null): ItemRequest
     {
         DB::transaction(function () use (&$request, $f, $user, $quantities, $photo) {
             $request = ItemRequest::lockForUpdate()->findOrFail($request->id);
@@ -489,7 +491,7 @@ class ItemRequestFulfillmentService
                 // the proof of this time; one of an earlier time (goods were added since) does not count any more
                 $old = $photo ? null : \App\Models\TrackingPhoto::where(['entity' => self::PHOTO_ENTITY, 'entity_id' => $f->id, 'slot' => 'ready'])->first();
                 $old && $this->photos->delete($old);
-                $photo && $this->photos->putDataUrl(self::PHOTO_ENTITY, $f->id, 'ready', $photo, 'bukti-siap-kirim', $user->id);
+                $photo && $this->photos->putDataUrl(self::PHOTO_ENTITY, $f->id, 'ready', $photo, 'bukti-siap-kirim', $user?->id);
                 $f->update(['status' => 'SIAP']);
             }
             $this->approvals->log($request, 'GUDANG', 'CONFIRM', $user, self::READY_NOTE."{$f->no_npbg}: ".implode(', ', $parts));
@@ -500,6 +502,27 @@ class ItemRequestFulfillmentService
         } elseif ($request->status === 'SIAP_DISERAHKAN') {
             NotificationDispatcher::toUser($request->requester_id, 'request', 'success', "Request {$request->number}: barang siap diambil",
                 'Silakan ambil di gudang dan tanda tangan saat serah terima.', "/item-requests/{$request->id}");
+        }
+
+        return $request;
+    }
+
+    /**
+     * What the approval gave from stock was checked before it (Ready Order): ready to be picked up, with the photo of that
+     * check. Not when the quantities differ from what was checked: then the warehouse looks again.
+     */
+    public function readyAsChecked(ItemRequest $request): ItemRequest
+    {
+        $given = $request->fulfillments()->where('status', 'DISIAPKAN')->with('lines')->get()->flatMap->lines->groupBy('item_request_line_id');
+        $lines = ItemRequestLine::with('item:id,description')->findMany($given->keys())->keyBy('id');
+        $goods = $given->map(fn ($g, $id) => [$lines[$id]->kode_barang ?: ($lines[$id]->item?->description ?? $lines[$id]->requestedText()), round((float) $g->sum('qty'), 2)])->all();
+        if (! ItemRequestApprovalService::wasChecked($request, ItemRequestApprovalService::goodsNote($goods))) {
+            return $request;
+        }
+        $photo = \App\Models\TrackingPhoto::where(['entity' => ItemRequestApprovalService::PHOTO_ENTITY, 'entity_id' => $request->id, 'slot' => 'ready'])->first();
+        $bytes = $photo ? \Illuminate\Support\Facades\Storage::disk('local')->get($photo->path) : null;
+        foreach ($request->fulfillments()->where('status', 'DISIAPKAN')->get() as $f) {
+            $request = $this->confirm($request, $f, null, [], $bytes ? "data:{$photo->mime};base64,".base64_encode($bytes) : null);
         }
 
         return $request;
@@ -749,7 +772,7 @@ class ItemRequestFulfillmentService
         if ($l->decision === 'TOLAK' || $request->status === 'DITOLAK') {
             return 'DITOLAK';
         }
-        if (in_array($request->status, ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DIPROSES', 'DIBATALKAN'], true)) {
+        if (in_array($request->status, ['CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR', 'DIPROSES', 'DIBATALKAN'], true)) {
             return $request->status;
         }
         if (in_array($l->id, $preparedLineIds, true)) {

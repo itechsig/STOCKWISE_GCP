@@ -57,15 +57,17 @@ export function AdjLines({ d }: { d: AdjustmentDetail }) {
   )
 }
 
-/** Draft → Pending Approval → Approved → Posted, with who and when. */
+/** Draft → Pending Approval → Approved (the stock changes with it), with who and when. */
 function Steps({ d }: { d: AdjustmentDetail }) {
   const ended = d.status === 'REJECTED' || d.status === 'CANCELLED'
   const at = { DRAFT: 0, SUBMITTED: 1, APPROVED: 2, POSTED: 3, REJECTED: 1, CANCELLED: d.approved_at ? 2 : d.submitted_at ? 1 : 0 }[d.status]
   const steps: [string, string | null, string | null][] = [
-    ['Draft', d.created_by, d.created_at], ['Submitted', d.submitted_by, d.submitted_at], ['Approved', d.approved_by, d.approved_at], ['Posted', d.posted_by, d.posted_at],
+    ['Draft', d.created_by, d.created_at], ['Submitted', d.submitted_by, d.submitted_at], ['Approved', d.approved_by, d.approved_at],
+    // one approved before approving changed the stock
+    ...(d.status === 'APPROVED' || (d.posted_by && d.posted_by !== d.approved_by) ? [['Posted', d.posted_by, d.posted_at] as [string, string | null, string | null]] : []),
   ]
   return (
-    <ol className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-card p-4 text-sm sm:grid-cols-4">
+    <ol className={cn('grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-card p-4 text-sm', steps.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3')}>
       {steps.map(([label, by, when], i) => {
         const done = i < at || d.status === 'POSTED'
         const now = i === at && !done
@@ -101,7 +103,7 @@ function Trail({ events }: { events: AdjEvent[] }) {
 }
 
 const ASK: Partial<Record<AdjAction, { title: string; text: string; confirm: string; required: boolean; danger?: boolean }>> = {
-  approve: { title: 'Approve this adjustment?', text: 'The stock does not change yet: somebody else posts it.', confirm: 'Approve', required: false },
+  approve: { title: 'Approve this adjustment?', text: 'The stock changes at once and the document becomes final.', confirm: 'Approve', required: false },
   reject: { title: 'Reject this adjustment?', text: 'Its creator sees the reason and may fix it.', confirm: 'Reject', required: true, danger: true },
   reopen: { title: 'Back to draft?', text: 'Its creator saves it with the stock of today; it needs a new approval.', confirm: 'Back to draft', required: true },
   cancel: { title: 'Cancel this adjustment?', text: 'A cancelled adjustment cannot be used again.', confirm: 'Cancel adjustment', required: true, danger: true },
@@ -133,8 +135,9 @@ export function StockAdjustmentDetailPage() {
   const confirmAsk = () => {
     if (!ask) return
     const t = text.trim()
+    if (ask === 'approve') { run(ask, { note: t || null, ...(snLines.length ? { serials: gone } : {}) }); return }
     if (ASK[ask]!.required && !t) { invalidTo(null, 'Write the reason.', 'adj-why'); return }
-    run(ask, ask === 'approve' ? { note: t || null } : { reason: t })
+    run(ask, { reason: t })
   }
   const snLines = lostLines(d.items, (l) => ({ id: l.id, code: l.code, label: l.description, diff: l.difference, sn: l.manage_sn }))
   const post = async () => {
@@ -145,7 +148,7 @@ export function StockAdjustmentDetailPage() {
   const submit = async () => {
     if (await confirmDialog({ title: 'Submit for approval?', message: 'It is locked until it is decided; the stock does not change yet.', confirmLabel: 'Submit' })) run('submit')
   }
-  const btn = (a: AdjAction, label: string, icon: ReactNode, variant: 'default' | 'outline' = 'outline', cls?: string) => <Button size="sm" variant={variant} className={cls} disabled={act.isPending} onClick={() => { setText(''); setAsk(a) }}>{icon} {label}</Button>
+  const btn = (a: AdjAction, label: string, icon: ReactNode, variant: 'default' | 'outline' = 'outline', cls?: string) => <Button size="sm" variant={variant} className={cls} disabled={act.isPending} onClick={() => { setText(''); setGone({}); setAsk(a) }}>{icon} {label}</Button>
 
   return (
     <DocPage
@@ -178,7 +181,7 @@ export function StockAdjustmentDetailPage() {
       )}
       {d.status === 'REJECTED' && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"><b>Rejected by {d.rejected_by}:</b> {d.reject_reason}</p>}
       {d.status === 'CANCELLED' && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm"><b>Cancelled by {d.cancelled_by}:</b> {d.cancel_reason}</p>}
-      {d.status === 'APPROVED' && !d.can.post && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">Approved, the stock has not changed. Somebody else than its creator and approver posts it.</p>}
+      {d.status === 'APPROVED' && !d.can.post && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">Approved, the stock has not changed. Somebody else than its creator posts it.</p>}
 
       <DocSection title="Information">
         <FieldGrid cols={3} items={[
@@ -212,6 +215,7 @@ export function StockAdjustmentDetailPage() {
             <Button variant="outline" size="sm" onClick={() => setAsk(null)}>Close</Button>
             <Button size="sm" disabled={act.isPending} className={ASK[ask]!.danger ? 'bg-red-600 text-white hover:bg-red-700' : undefined} onClick={confirmAsk}>{act.isPending && <Loader2 className="size-4 animate-spin" />}{ASK[ask]!.confirm}</Button>
           </>}>
+          {ask === 'approve' && snLines.length > 0 && <div className="mb-4"><LostSerials lines={snLines} value={gone} onChange={setGone} /></div>}
           <div className="space-y-1.5"><Label htmlFor="adj-why">{ASK[ask]!.required ? 'Reason *' : 'Note (optional)'}</Label><Textarea id="adj-why" rows={3} maxLength={500} autoFocus value={text} onChange={(e) => setText(e.target.value)} /></div>
         </Modal>
       )}

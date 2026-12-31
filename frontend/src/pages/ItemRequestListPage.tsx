@@ -37,6 +37,7 @@ const STATUS_TONE: Record<ItemRequestStatus, [string, string]> = {
   MENUNGGU: ['bg-amber-50 text-amber-800 ring-amber-200', 'bg-amber-500'],
   DIPROSES: ['bg-amber-50 text-amber-800 ring-amber-200', 'bg-amber-500'],
   PERLU_PERBAIKAN: ['bg-orange-50 text-orange-800 ring-orange-200', 'bg-orange-500'],
+  CEK_LAPANGAN: ['bg-cyan-50 text-cyan-800 ring-cyan-200', 'bg-cyan-500'],
   APPROVAL_MANAGER: ['bg-blue-50 text-blue-800 ring-blue-200', 'bg-blue-500'],
   APPROVAL_DIREKTUR: ['bg-blue-50 text-blue-800 ring-blue-200', 'bg-blue-500'],
   DISIAPKAN: ['bg-violet-50 text-violet-800 ring-violet-200', 'bg-violet-500'],
@@ -67,6 +68,7 @@ const ORIGINS: { key: '' | OriginGroup; label: string }[] = [
 const FLOW: { key: string; label: string; statuses: ItemRequestStatus[] }[] = [
   { key: '', label: 'All', statuses: [] },
   { key: 'MENUNGGU,DIPROSES,PERLU_PERBAIKAN', label: 'Waiting for verification', statuses: ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'] },
+  { key: 'CEK_LAPANGAN', label: 'Ready Order check', statuses: ['CEK_LAPANGAN'] },
   { key: 'APPROVAL_MANAGER,APPROVAL_DIREKTUR', label: 'In approval', statuses: ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR'] },
   { key: 'DISIAPKAN', label: 'Prepared by warehouse', statuses: ['DISIAPKAN'] },
   { key: 'SIAP_DISERAHKAN', label: 'Ready to collect / ship', statuses: ['SIAP_DISERAHKAN'] },

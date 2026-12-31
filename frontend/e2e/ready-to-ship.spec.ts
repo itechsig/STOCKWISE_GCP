@@ -3,8 +3,8 @@ import { apiAs, expect, signIn, test } from './fixtures.ts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
 
-/** The warehouse: Ready to ship (photo optional), then Pickup; the Sales Order and the DMS see both. */
-test('goods of a sales order are made ready to ship and picked up', async ({ page, playwright, request }) => {
+/** The field warehouse: Ready Order (photo optional) before the approvals, then Pickup; the Sales Order and the DMS see both. */
+test('goods of a sales order are checked before the approvals and picked up after them', async ({ page, playwright, request }) => {
   test.setTimeout(150_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -20,22 +20,27 @@ test('goods of a sales order are made ready to ship and picked up', async ({ pag
   const ir = ((await ok(await api.get(`/sales-orders/${so.id}`))).data as { requests: { id: number }[] }).requests[0].id
   const lines = ((await ok(await api.get(`/item-requests/${ir}`))).data as { lines: { id: number; item_id: number }[] }).lines
   await ok(await api.post(`/item-requests/${ir}/process`, { lines: { [lines[0].id]: { item_id: item.id } } }))
-  for (let i = 0; i < 2; i++) await ok(await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' }))
   const key = (await ok(await api.post('/integrations/quick', { name: `DMS ${Date.now()}`, scopes: ['sales_orders.read'] }))).plain_key
   const dms = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${key}`, Accept: 'application/json' } })
-  const pickup = async () => (await (await dms.get(`${API_URL}/api/v1/sales-orders?number=${encodeURIComponent(so.number)}`)).json()).data[0].pickups[0]
-  expect((await pickup()).status).toBe('PREPARED')
+  const pickup = async () => (await (await dms.get(`${API_URL}/api/v1/sales-orders?number=${encodeURIComponent(so.number)}`)).json()).data[0].pickups?.[0]
 
   await signIn(page, 'superadmin')
   await page.goto(`/item-requests/${ir}`)
-  await page.getByRole('button', { name: 'Ready to ship' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.locator('input[type=file]').setInputFiles({ name: 'siap.png', mimeType: 'image/png', buffer: PNG })
-  await expect(dialog.getByRole('img', { name: 'Goods ready to ship' })).toBeVisible()
+  await page.getByRole('button', { name: 'Ready Order' }).click()
+  await expect(page.getByText(/^Check .* first\.$/)).toBeVisible() // nothing ticked yet
+  await page.getByRole('checkbox').first().check()
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'siap.png', mimeType: 'image/png', buffer: PNG })
+  await expect(page.getByRole('img', { name: 'Goods of the order' })).toBeVisible()
   await shot('rs-dialog')
-  await dialog.getByRole('button', { name: 'Ready to ship' }).click()
+  await page.getByRole('button', { name: 'Ready Order' }).click()
+  await expect(page.getByText(/Ready Order · /).first()).toBeVisible({ timeout: 20_000 })
+  await shot('rs-approval')
+  expect(await pickup()).toBeUndefined()
+  for (let i = 0; i < 2; i++) await ok(await api.post(`/item-requests/${ir}/approval`, { action: 'APPROVE' }))
+  await page.reload()
+  const dialog = page.getByRole('dialog')
   await expect(page.getByRole('button', { name: 'Pickup' })).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByRole('img', { name: 'Ready to ship #1' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('img', { name: 'Ready Order #1' })).toBeVisible({ timeout: 20_000 })
   await shot('rs-request')
   expect(await pickup()).toMatchObject({ status: 'READY', taken_by: null, ready_at: expect.any(String), pickup_photo_url: null })
   // the other system reads the status of the order and fetches the photo with its key; without a key it gets nothing
@@ -51,7 +56,7 @@ test('goods of a sales order are made ready to ship and picked up', async ({ pag
   await photo('ready_photo_url')
 
   await page.goto(`/sales-orders/${so.id}`)
-  await expect(page.getByText('Ready to ship (Inventory, done)').first()).toBeAttached({ timeout: 20_000 })
+  await expect(page.getByText('Ready Order (Inventory, done)').first()).toBeAttached({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Photo', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Connections:/ })).toContainText('onnected')
   await shot('rs-order')

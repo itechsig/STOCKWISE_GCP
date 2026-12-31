@@ -314,7 +314,7 @@ function OpenLine({ no, line, requestId, origin, choice, onChange, onPatch, onPi
 /** One color per line status: [text, background]. */
 const LINE_TONE: Partial<Record<LineStatus, string>> = {
   MENUNGGU: 'bg-amber-50 text-amber-800', PERLU_PERBAIKAN: 'bg-orange-50 text-orange-800',
-  APPROVAL_MANAGER: 'bg-blue-50 text-blue-800', APPROVAL_DIREKTUR: 'bg-blue-50 text-blue-800',
+  CEK_LAPANGAN: 'bg-cyan-50 text-cyan-800', APPROVAL_MANAGER: 'bg-blue-50 text-blue-800', APPROVAL_DIREKTUR: 'bg-blue-50 text-blue-800',
   DISIAPKAN: 'bg-violet-50 text-violet-800', SIAP_DISERAHKAN: 'bg-cyan-50 text-cyan-800',
   DIPENUHI_SEBAGIAN: 'bg-teal-50 text-teal-800', MENUNGGU_PENGADAAN: 'bg-indigo-50 text-indigo-800', MENUNGGU_BARANG: 'bg-indigo-50 text-indigo-800',
   SELESAI: 'bg-emerald-50 text-emerald-800', DITUTUP: 'bg-slate-100 text-slate-700', DITOLAK: 'bg-red-50 text-red-800', DIBATALKAN: 'bg-slate-100 text-slate-600',
@@ -334,7 +334,7 @@ function DecisionCell({ line }: { line: ItemRequestLine }) {
 }
 
 /** Before the system decides (until the approval): what the stock now would give — an estimate. */
-const BEFORE_ALLOCATION = ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR']
+const BEFORE_ALLOCATION = ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN', 'CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR']
 function estimate(l: ItemRequestLine, status: string): { npbg: number; ppb: number } | null {
   if (!BEFORE_ALLOCATION.includes(status) || l.decision === 'TOLAK') return null
   const need = Number(l.approved_qty ?? l.qty)
@@ -420,7 +420,7 @@ function ItemsTable({ req }: { req: ItemRequestDetail }) {
   const live = req.lines.filter((l) => l.decision !== 'TOLAK')
   const decided = req.lines.some((l) => l.approved_qty != null)
   // during the Manager / Direktur approval nothing is handed over yet
-  const handing = decided && !['PERLU_PERBAIKAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR'].includes(req.status)
+  const handing = decided && !['PERLU_PERBAIKAN', 'CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR'].includes(req.status)
   const ended = ['SELESAI', 'DITOLAK', 'DIBATALKAN'].includes(req.status)
   // a line still to verify holds what was asked (1 DUS); once verified, the item's own unit (5 RIM)
   const pending = (l: ItemRequestLine) => l.decision === null && !!l.asked_unit
@@ -693,7 +693,7 @@ function FulfillmentRow({ reqId, f, sale, several, items }: { reqId: number; f: 
           {several && <span className="font-semibold">#{f.seq}</span>}
           {npbgId ? <Link to={`/npbg/${npbgId}`} className=" text-primary hover:underline">{f.no_npbg}</Link> : <span className="">{f.no_npbg}</span>}
         </div>
-        <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', FULFIL_TONE[f.status][0])}>{sale ? (f.status === 'DISERAHKAN' ? 'Picked up' : f.status === 'SIAP' ? 'Ready to ship' : 'Prepared') : FULFIL_TONE[f.status][1]}</span>
+        <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', FULFIL_TONE[f.status][0])}>{sale ? (f.status === 'DISERAHKAN' ? 'Picked up' : f.status === 'SIAP' ? 'Ready Order' : 'Prepared') : FULFIL_TONE[f.status][1]}</span>
       </div>
       {items && <ul className="space-y-1">
         {f.lines.map((l) => (
@@ -707,13 +707,13 @@ function FulfillmentRow({ reqId, f, sale, several, items }: { reqId: number; f: 
       </ul>}
       <div className="text-xs text-muted-foreground">
         Prepared {fmtDateTime(f.prepared_at)}{f.prepared_by ? ` · ${f.prepared_by}` : ''}
-        {f.ready && <> · {sale ? 'ready to ship' : 'ready'} {fmtDateTime(f.ready.at)}{f.ready.by ? ` · ${f.ready.by}` : ''}</>}
+        {f.ready && <> · {sale ? 'Ready Order' : 'ready'} {fmtDateTime(f.ready.at)}{f.ready.by ? ` · ${f.ready.by}` : ''}</>}
         {f.handed_at && <> · {sale ? 'picked up' : 'handed over'} {fmtDateTime(f.handed_at)}{f.handed_by ? ` · ${f.handed_by}` : ''} · {sale ? 'taken by' : 'received'} {f.received_by ?? '-'}</>}
       </div>
       {f.note && <div className="text-xs">{f.note}</div>}
       {readyPhoto.data && (
-        <button type="button" onClick={() => openImage({ src: readyPhoto.data, alt: `Ready to ship #${f.seq}` })} className="block w-full cursor-zoom-in overflow-hidden rounded-md border bg-muted" title="View photo">
-          <img src={readyPhoto.data} alt={`Ready to ship #${f.seq}`} className="h-28 w-full object-cover" />
+        <button type="button" onClick={() => openImage({ src: readyPhoto.data, alt: `Ready Order #${f.seq}` })} className="block w-full cursor-zoom-in overflow-hidden rounded-md border bg-muted" title="View photo">
+          <img src={readyPhoto.data} alt={`Ready Order #${f.seq}`} className="h-28 w-full object-cover" />
         </button>
       )}
       {f.status === 'DISERAHKAN' && (f.photo || f.signature) && (
@@ -783,6 +783,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 const LOG_TEXT: Record<string, string> = {
   'ADMIN.VALIDASI': 'Verified by warehouse admin',
+  'LAPANGAN.APPROVE': 'Ready Order: goods as the system says', 'LAPANGAN.RETURN': 'Goods do not match, back to admin',
   'MANAGER.APPROVE': 'Approved by Manager', 'MANAGER.REJECT': 'Rejected by Manager', 'MANAGER.RETURN': 'Returned by Manager for correction',
   'DIREKTUR.APPROVE': 'Approved by Director', 'DIREKTUR.REJECT': 'Rejected by Director', 'DIREKTUR.RETURN': 'Returned by Director for correction',
   'GUDANG.APPROVE': 'Prepared by warehouse', 'GUDANG.REJECT': 'Rejected by warehouse',
@@ -915,6 +916,7 @@ export function ItemRequestDetailPage() {
     : !myTurn ? null
       : req.can_handover ? (isSale(req) ? 'Ship to the customer' : 'Hand over the items')
         : req.can_fulfill ? 'Prepare the items'
+          : req.status === 'CEK_LAPANGAN' ? 'Ready Order: check the goods'
           : req.approve_as === 'DIREKTUR' && req.status === 'APPROVAL_MANAGER' ? 'Your approval, ahead of the Manager' : 'Your approval'
   const links = !!req.track_token || canProcess || canCancel
   const proxied = !!(req.can_proxy || req.proxy?.code)
@@ -1077,7 +1079,7 @@ function Facts({ req, overdue }: { req: ItemRequestDetail; overdue: boolean }) {
   const shown = facts.filter(([, v]) => v)
   // what the approvers wrote; a revision has its own notice above, and an item's own reason stands at the item
   const said = [...req.approval_log].reverse()
-    .filter((a) => a.note && (a.action === 'REJECT' || (a.action === 'APPROVE' && a.stage !== 'GUDANG')) && !isAutoApproval(a.note) && a.note !== req.verify_note && !req.lines.some((l) => l.reject_reason === a.note))
+    .filter((a) => a.note && (a.action === 'REJECT' || (a.action === 'APPROVE' && !['GUDANG', 'LAPANGAN'].includes(a.stage))) && !isAutoApproval(a.note) && a.note !== req.verify_note && !req.lines.some((l) => l.reject_reason === a.note))
     .map((a): [string, string] => [`${a.action === 'REJECT' ? 'Rejection reason' : 'Notes'}${a.user_name ? ` · ${a.user_name}` : ''}`, clean(a.note) ?? ''])
   const notes = [['Requester notes', note] as const, ['Warehouse admin notes', req.verify_note] as const, ...said].filter(([, v]) => v)
   return (

@@ -105,8 +105,15 @@ class SalesOrderTest extends TestCase
     }
 
     /** The verified Item Request of an order: the Manager, then the Direktur approve it; only then the warehouse prepares it. */
-    private function approveRequest(int $ir): void
+    private function approveRequest(int $ir, bool $checked = true): void
     {
+        $this->assertSame('CEK_LAPANGAN', ItemRequest::find($ir)->status);
+        if ($checked) {
+            $this->readyOrder($ir)->assertOk();
+        } else {
+            // a request that was past the verification before Ready Order existed (2026-12-31); goods bought later go the same way
+            ItemRequest::whereKey($ir)->update(['status' => 'APPROVAL_MANAGER']);
+        }
         $this->assertSame('APPROVAL_MANAGER', ItemRequest::find($ir)->status);
         $this->assertSame(0, DB::table('npbg')->count());
         foreach (['manager' => 'APPROVAL_DIREKTUR', 'direktur' => 'DISIAPKAN'] as $role => $next) {
@@ -118,6 +125,93 @@ class SalesOrderTest extends TestCase
                 $this->assertSame($next, ItemRequest::find($ir)->status);
             }
         }
+    }
+
+    /** Ready Order: another one of the warehouse finds every item as the system says. */
+    private function readyOrder(int $ir, array $extra = [])
+    {
+        $this->actingAsRole('admin_gudang', ['name' => 'ANDI LAPANGAN']);
+        $goods = $this->getJson("/api/item-requests/{$ir}")->assertOk()->json('data.to_check');
+
+        return $this->postJson("/api/item-requests/{$ir}/approval", ['action' => 'APPROVE', 'checked' => array_column($goods, 'line_id')] + $extra);
+    }
+
+    public function test_the_field_warehouse_checks_the_goods_before_the_approvals_and_they_are_picked_up_after_them(): void
+    {
+        DB::table('inventory')->where('item_id', $this->pen->id)->update(['actual_qty' => 7]); // 10 ordered: 3 are to be bought
+        [, $url] = $this->approved();
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $at = "/api/item-requests/{$ir}";
+        $admin = $this->actingAsRole('admin_gudang', ['name' => 'ADMIN GUDANG']);
+        $verify = fn () => $this->postJson("{$at}/process", ['lines' => collect($this->getJson($at)->json('data.lines'))->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $verify();
+        $r = $this->getJson($at)->assertJsonPath('data.status', 'CEK_LAPANGAN')->assertJsonPath('data.can_approve', false)->json('data');
+        $this->assertEquals([['PEN.001', 7, 3], ['BUK.001', 2, 0]], array_map(fn ($g) => [$g['code'], $g['qty'], $g['short']], $r['to_check']));
+        $this->assertSame(['DIKIRIM', 'VALIDASI', 'LAPANGAN', 'MANAGER', 'DIREKTUR', 'SERAH_TERIMA'], array_column($r['timeline'], 'key'));
+        $lines = array_column($r['to_check'], 'line_id');
+        // not by who verified it, nor counted as waiting for them; the Direktur cannot go over it
+        $this->postJson("{$at}/approval", ['action' => 'APPROVE', 'checked' => $lines])->assertStatus(422);
+        $this->assertSame(0, $this->getJson('/api/approvals/count')->json('data.requests'));
+        $this->actingAsRole('direktur');
+        $this->postJson("{$at}/approval", ['action' => 'APPROVE', 'checked' => $lines])->assertStatus(422);
+
+        $this->actingAsRole('admin_gudang', ['name' => 'ANDI LAPANGAN']);
+        $this->assertSame(1, $this->getJson('/api/approvals/count')->json('data.requests'));
+        $this->postJson("{$at}/approval", ['action' => 'APPROVE', 'checked' => [$lines[0]]])->assertStatus(422)->assertSeeText('BUKU');
+        $this->postJson("{$at}/approval", ['action' => 'REJECT', 'note' => 'x'])->assertStatus(422);
+        // not as the system says: back to the admin, who verifies again
+        $this->postJson("{$at}/approval", ['action' => 'RETURN', 'note' => 'hanya 5 pulpen'])->assertOk()->assertJsonPath('data.status', 'PERLU_PERBAIKAN');
+        \Laravel\Sanctum\Sanctum::actingAs($admin);
+        $verify();
+        $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+        $this->readyOrder($ir, ['photo' => $png])->assertOk()->assertJsonPath('data.status', 'APPROVAL_MANAGER')->assertJsonPath('data.ready_check.by', 'ANDI LAPANGAN')->assertJsonPath('data.ready_check.photo', true);
+        $this->assertSame(0, DB::table('npbg')->count()); // no stock is taken before the approvals
+        $this->get("{$at}/handover/ready")->assertOk()->assertHeader('Content-Type', 'image/png');
+
+        $this->actingAsRole('manager');
+        $this->postJson("{$at}/approval", ['action' => 'APPROVE'])->assertOk();
+        $this->actingAsRole('direktur');
+        $this->postJson("{$at}/approval", ['action' => 'APPROVE'])->assertOk();
+        // approved: ready for the driver at once, with the photo and the name of the check
+        $this->actingAsRole('super_admin');
+        $f = $this->getJson($at)->json('data.fulfillments.0');
+        $this->assertSame(['SIAP', 'ANDI LAPANGAN', true], [$f['status'], $f['ready']['by'], $f['ready']['photo']]);
+        $this->assertSame('ANDI LAPANGAN', $this->getJson($url)->json('data.request_log.ready.by'));
+        $o = app(DataReader::class)->page('sales_orders', [], new \App\Services\Integration\Access(['sales_orders.read', 'only:sales_orders.prepared']))->first();
+        $this->assertSame(['READY_FOR_PICKUP', url("/api/v1/pickup-photos/{$f['id']}-ready")], [$o['progress'], $o['pickups'][0]['ready_photo_url']]);
+        $this->postJson("{$at}/fulfillments/{$f['id']}/handover", ['photo' => $png, 'signature' => $png, 'received_by' => 'Budi (driver)'])->assertOk();
+    }
+
+    public function test_goods_that_came_after_the_check_are_checked_too(): void
+    {
+        DB::table('inventory')->where('item_id', $this->pen->id)->update(['actual_qty' => 7]);
+        [, $url] = $this->approved();
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $this->actingAsRole('admin_gudang');
+        $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
+        $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        $this->readyOrder($ir)->assertOk(); // 7 were seen
+        DB::table('inventory')->where('item_id', $this->pen->id)->update(['actual_qty' => 50]);
+        foreach (['manager', 'direktur'] as $role) {
+            $this->actingAsRole($role);
+            $this->postJson("/api/item-requests/{$ir}/approval", ['action' => 'APPROVE'])->assertOk();
+        }
+        // 10 are given: nobody looked at 3 of them, so the driver does not come yet
+        $this->actingAsRole('admin_gudang');
+        $this->assertSame('DISIAPKAN', $this->getJson("/api/item-requests/{$ir}")->json('data.fulfillments.0.status'));
+        $long = array_fill(1, 80, ['KODE.PANJANG', 1.0]);
+        $this->assertLessThanOrEqual(500, mb_strlen($a = \App\Services\ItemRequestApprovalService::goodsNote($long)));
+        $this->assertNotSame($a, \App\Services\ItemRequestApprovalService::goodsNote([80 => ['KODE.PANJANG', 2.0]] + $long));
+    }
+
+    public function test_nothing_in_stock_goes_straight_to_the_approvals(): void
+    {
+        DB::table('inventory')->update(['actual_qty' => 0]);
+        [, $url] = $this->approved();
+        $ir = $this->getJson($url)->json('data.requests.0.id');
+        $this->actingAsRole('admin_gudang');
+        $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
+        $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk()->assertJsonPath('data.status', 'APPROVAL_MANAGER');
     }
 
     /** A Sales Order made by hand before quotations existed (the legacy path, still in the service). */
@@ -290,7 +384,7 @@ class SalesOrderTest extends TestCase
         $this->assertSame('Penjualan', $req['npbg_tipe']);
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
         $this->approveRequest($ir['id']);
-        $this->assertSame('DISIAPKAN', ItemRequest::find($ir['id'])->status);
+        $this->assertSame('SIAP_DISERAHKAN', ItemRequest::find($ir['id'])->status);
         $this->assertSame(['Penjualan'], DB::table('npbg')->distinct()->pluck('tipe_npbg')->all());
         $this->assertSame(['PT PELANGGAN'], DB::table('npbg')->distinct()->pluck('pelanggan')->all());
 
@@ -388,8 +482,8 @@ class SalesOrderTest extends TestCase
         $this->assertNull($read($since)['pickups'][0] ?? null); // not before the approvals
         $dms = fn (array $f = []) => app(DataReader::class)->page('sales_orders', $f, new \App\Services\Integration\Access(['sales_orders.read', 'only:sales_orders.prepared']))->first();
         $this->assertNull($dms()); // a delivery system does not get it yet
-        $this->assertSame('IN_REQUEST_APPROVAL', $read()['progress']);
-        $this->approveRequest($ir);
+        $this->assertSame('IN_VERIFICATION', $read()['progress']);
+        $this->approveRequest($ir, false);
         $this->actingAsRole('super_admin');
         $stops = fn () => collect($read($since)['pickups'])->mapWithKeys(fn ($p) => [$p['warehouse_code'] => [$p['status'], $p['warehouse_address'], $p['taken_by'], collect($p['items'])->pluck('qty', 'item_code')->all()]])->all();
         $a = DB::table('warehouses')->where('id', $first)->first();
@@ -433,7 +527,7 @@ class SalesOrderTest extends TestCase
         $this->actingAsRole('super_admin');
         $lines = $this->getJson("/api/item-requests/{$ir}")->json('data.lines');
         $this->postJson("/api/item-requests/{$ir}/process", ['lines' => collect($lines)->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
-        $this->approveRequest($ir);
+        $this->approveRequest($ir, false);
         $this->actingAsRole('super_admin');
         $f = \App\Models\ItemRequestFulfillment::where('item_request_id', $ir)->sole();
         foreach (['sales_orders', 'item_requests', 'item_request_fulfillments'] as $t) {
@@ -461,7 +555,7 @@ class SalesOrderTest extends TestCase
         app(StockLedgerService::class)->openingBalance($this->pen->id, $other, 20); // less than at home
         DB::table('inventory')->where(['item_id' => $this->pen->id, 'warehouse_id' => $home])->update(['actual_qty' => 50]);
         $sales = $this->actingAsRole('sales');
-        $this->getJson("/api/sales-orders/items/{$this->pen->id}/units")->assertOk()->assertJsonPath('warehouse_id', $home);
+        $this->getJson("/api/sales-orders/items/{$this->pen->id}/units")->assertOk()->assertJsonMissingPath('warehouses'); // the form does not ask it
         $at = fn ($o) => $o->lines()->where('item_id', $this->pen->id)->value('warehouse_id');
         $payload = $this->payload();
         $pen = collect($payload['lines'])->search(fn ($l) => ($l['item_id'] ?? null) === $this->pen->id);
@@ -521,7 +615,7 @@ class SalesOrderTest extends TestCase
 
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->json('data');
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
-        $this->approveRequest($ir['id']);
+        $this->approveRequest($ir['id'], false);
         $this->assertSame('DISIAPKAN', ItemRequest::find($ir['id'])->status);
         $this->assertSame(['Jl. Kirim 1'], DB::table('npbg')->distinct()->pluck('alamat_kirim')->all());
 
@@ -590,7 +684,7 @@ class SalesOrderTest extends TestCase
         $process(['items' => [['item_id' => $this->pen->id, 'qty' => 6]], 'reason' => 'sisa untuk cadangan'])->assertOk();
 
         // in approval, prepared, waiting: still not a second time
-        foreach (['APPROVAL_MANAGER', 'DISIAPKAN', 'MENUNGGU_PENGADAAN', 'DIPENUHI_SEBAGIAN'] as $status) {
+        foreach (['CEK_LAPANGAN', 'APPROVAL_MANAGER', 'DISIAPKAN', 'MENUNGGU_PENGADAAN', 'DIPENUHI_SEBAGIAN'] as $status) {
             DB::table('item_requests')->where('id', $ir['id'])->update(['status' => $status]);
             $this->actingAsRole('super_admin');
             $again();

@@ -347,11 +347,16 @@ class ItemRequestService
                 }
             }
             SalesOrderService::assertNotUnderReview($request);
-            $request->update(['status' => self::statusOf($request->lines()->get()), 'processed_by' => $admin->id, 'processed_at' => now()]);
+            $status = self::statusOf($request->lines()->get());
+            // a Sales Order's goods: the field warehouse checks what the system says is there, then the approvals
+            if ($status === 'APPROVAL_MANAGER' && RequestOrigin::isSale($request) && ItemRequestApprovalService::toCheck($request) !== []) {
+                $status = ItemRequestApprovalService::FIELD_CHECK;
+            }
+            $request->update(['status' => $status, 'processed_by' => $admin->id, 'processed_at' => now()]);
         });
 
         $request->refresh()->load('lines');
-        if ($request->status === 'APPROVAL_MANAGER') {
+        if (in_array($request->status, [ItemRequestApprovalService::FIELD_CHECK, 'APPROVAL_MANAGER'], true)) {
             app(ItemRequestApprovalService::class)->submitted($request, $admin);
         }
         NotificationDispatcher::toUser($request->requester_id, 'request', 'success',

@@ -114,6 +114,47 @@ class SalesQuotationTest extends TestCase
         return app(SalesQuotationService::class)->confirm(SalesQuotation::findOrFail($id), $this->sales, now()->addDays(3)->toDateString());
     }
 
+    /** A revision of an approved quotation, as they were made until 2026-12-31 (those run on). */
+    private function revision(string $at, string $reason): array
+    {
+        $new = app(SalesQuotationService::class)->revise(SalesQuotation::findOrFail((int) basename($at)), $this->sales, $reason);
+
+        return $this->getJson("/api/sales-quotations/{$new->id}")->assertOk()->json('data');
+    }
+
+    public function test_a_rejected_quotation_is_drafted_again(): void
+    {
+        $this->asSales();
+        $id = $this->postJson('/api/sales-quotations', $this->payload())->assertCreated()->json('data.id');
+        $at = "/api/sales-quotations/{$id}";
+        $this->postJson("{$at}/submit")->assertOk();
+        $this->actingAsRole('direktur');
+        $this->postJson("{$at}/decide", ['action' => 'REJECT', 'note' => 'terlalu murah'])->assertOk();
+        $this->asSales();
+        $this->assertTrue($this->getJson($at)->json('data.can.revise'));
+        $this->postJson("{$at}/revise")->assertStatus(422); // a reason is needed
+        $this->postJson("{$at}/revise", ['reason' => 'harga baru'])->assertCreated()->assertJsonPath('data.status', 'DRAFT');
+    }
+
+    public function test_the_last_price_is_the_one_quoted_to_the_same_delivery_address(): void
+    {
+        $line = fn (float $price) => ['lines' => [['item_id' => $this->pen->id, 'qty' => 1, 'price' => $price, 'discount_pct' => 5]]];
+        $this->approvedQuotation(['delivery_address' => 'Jl. Gresik 1'] + $line(5000));
+        [$second] = $this->approvedQuotation(['delivery_address' => ' jl.  gresik 1 '] + $line(5500));
+        $this->approvedQuotation(['delivery_address' => 'Jl. Malang 2'] + $line(7000));
+        $this->postJson('/api/sales-quotations', $this->payload(['delivery_address' => 'Jl. Gresik 1'] + $line(1)))->assertCreated(); // a draft is no price yet
+
+        $url = "/api/sales-quotations/last-prices?customer_id={$this->customer->id}";
+        $rows = collect($this->getJson($url)->assertOk()->json('data'));
+        $this->assertEqualsCanonicalizing([5500, 7000], $rows->pluck('price')->all());
+        $this->assertEquals(5, $rows[0]['discount_pct']);
+        $this->assertEqualsCanonicalizing([5000, 7000], array_column($this->getJson("{$url}&except={$second}")->json('data'), 'price'));
+        $other = Customer::create(['name' => 'PT LAIN', 'is_active' => true]);
+        $this->assertSame([], $this->getJson("/api/sales-quotations/last-prices?customer_id={$other->id}")->json('data'));
+        $this->actingAsRole('admin_gudang');
+        $this->getJson($url)->assertForbidden();
+    }
+
     // ------------------------------------------------------------------ SQ
 
     public function test_a_quotation_is_created_with_items_and_text_lines_and_checked(): void
@@ -230,7 +271,7 @@ class SalesQuotationTest extends TestCase
         $this->postJson("{$at}/confirm")->assertStatus(422)->assertSeeText('belum menyetujui');
         $q = $this->accept($at)->assertOk()->assertJsonPath('data.status', 'CLOSED')->json('data');
         $this->assertSame([false, false, false, false, true], [$q['can']['revise'], $q['can']['cancel'], $q['can']['respond'], $q['can']['confirm'], $q['can']['order']]);
-        $this->postJson("{$at}/revise", ['reason' => 'x'])->assertStatus(422)->assertSeeText('Closed');
+        $this->postJson("{$at}/revise", ['reason' => 'x'])->assertStatus(422)->assertSeeText('tidak bisa direvisi');
         $this->postJson("{$at}/cancel", ['reason' => 'x'])->assertStatus(422)->assertSeeText('Closed');
         $this->assertSame([1, 0], [$this->getJson('/api/sales-quotations?status=CLOSED')->json('meta.total'), $this->getJson('/api/sales-quotations?status=DRAFT,APPROVED,EXPIRED')->json('meta.total')]);
         // it stays closed after its validity
@@ -298,6 +339,7 @@ class SalesQuotationTest extends TestCase
         $this->actingAsRole('admin_gudang');
         $req = $this->getJson("/api/item-requests/{$ir['id']}")->json('data');
         $this->postJson("/api/item-requests/{$ir['id']}/process", ['lines' => collect($req['lines'])->mapWithKeys(fn ($l) => [$l['id'] => ['item_id' => $l['item_id']]])->all()])->assertOk();
+        DB::table('item_requests')->where('id', $ir['id'])->update(['status' => 'APPROVAL_MANAGER']); // verified before Ready Order existed: made ready after the approvals
         foreach (['manager', 'direktur'] as $role) {
             $this->actingAsRole($role);
             $this->postJson("/api/item-requests/{$ir['id']}/approval", ['action' => 'APPROVE'])->assertOk();
@@ -333,8 +375,9 @@ class SalesQuotationTest extends TestCase
     {
         [$id, $at] = $this->approvedQuotation();
         $this->putJson($at, $this->payload())->assertStatus(422); // an approved version is never edited
-        $this->postJson("{$at}/revise")->assertStatus(422); // a reason is needed
-        $rev = $this->postJson("{$at}/revise", ['reason' => 'pelanggan minta 12 pulpen'])->assertCreated()->json('data');
+        $this->postJson("{$at}/revise", ['reason' => 'pelanggan minta 12 pulpen'])->assertStatus(422)->assertSeeText('tidak bisa direvisi'); // nor revised (2026-12-31)
+        $this->assertFalse($this->getJson($at)->json('data.can.revise'));
+        $rev = $this->revision($at, 'pelanggan minta 12 pulpen');
         $this->assertSame([1, 'DRAFT', $id], [$rev['revision'], $rev['status'], $rev['previous_id']]);
         $this->assertStringEndsWith('Rev.1', $rev['label']);
         $this->postJson("{$at}/revise", ['reason' => 'lagi'])->assertStatus(422); // one revision at a time
@@ -367,7 +410,7 @@ class SalesQuotationTest extends TestCase
     {
         [$id, $at, $soId, $so] = $this->confirmed();
         $ir = $this->getJson($so)->json('data.requests.0');
-        $rev = $this->postJson("{$at}/revise", ['reason' => 'harga buku naik'])->assertCreated()->json('data');
+        $rev = $this->revision($at, 'harga buku naik');
         $new = "/api/sales-quotations/{$rev['id']}";
 
         // the order is held: not silently changed, the warehouse waits
@@ -391,7 +434,7 @@ class SalesQuotationTest extends TestCase
         $this->assertFalse($this->getJson($so)->json('data.review_required'));
 
         // a second revision, approved: applied on purpose, after the warehouse request is out of the way
-        $rev = $this->postJson("{$at}/revise", ['reason' => 'harga buku naik'])->assertCreated()->json('data');
+        $rev = $this->revision($at, 'harga buku naik');
         $new = "/api/sales-quotations/{$rev['id']}";
         $lines = $this->payload()['lines'];
         $lines[1]['price'] = 22000;

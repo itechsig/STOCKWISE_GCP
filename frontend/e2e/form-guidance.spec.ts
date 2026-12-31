@@ -17,7 +17,7 @@ test('red fields instead of popups', async ({ page }) => {
   await customer.fill('PT')
   await expect(customer).not.toHaveAttribute('aria-invalid', 'true')
   await page.getByRole('button', { name: 'Add to list' }).click()
-  await expect(page.getByLabel('Nama Barang')).toBeFocused()
+  await expect(page.getByLabel('Nama Produk')).toBeFocused()
 
   await page.goto('/sales-orders/new')
   await page.getByRole('button', { name: 'Save draft', exact: true }).click()
@@ -71,7 +71,7 @@ test('a form left halfway is a draft', async ({ page, request }) => {
   // the same for a quotation
   await page.goto('/sales-quotations/new')
   await pick()
-  await page.getByLabel('Nama Barang').fill(a.code)
+  await page.getByLabel('Nama Produk').fill(a.code)
   await item.click()
   await page.getByLabel('Jumlah').first().fill('3')
   await page.getByLabel('Harga', { exact: true }).first().fill('5000')

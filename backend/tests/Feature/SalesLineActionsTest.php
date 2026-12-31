@@ -149,7 +149,10 @@ class SalesLineActionsTest extends TestCase
     {
         $q = $this->sq($this->rows())->json('data');
         $this->approve($q['id']);
-        $r = $this->postJson("/api/sales-quotations/{$q['id']}/revise", ['reason' => 'nego'])->assertCreated()->json('data');
+        // an approved one is locked for the user since 2026-12-31; revisions from before still work
+        $this->postJson("/api/sales-quotations/{$q['id']}/revise", ['reason' => 'nego'])->assertStatus(422);
+        $new = app(SalesQuotationService::class)->revise(SalesQuotation::findOrFail($q['id']), $this->sales, 'nego');
+        $r = $this->getJson("/api/sales-quotations/{$new->id}")->assertOk()->json('data');
         $this->assertSame(array_column($q['lines'], 'line_type'), array_column($r['lines'], 'line_type'));
         $this->assertSame([], $r['changes']);
         $lines = $this->rows();

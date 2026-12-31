@@ -106,27 +106,23 @@ class SerialStockCountTest extends TestCase
         $this->receive($item, 3, ['A1', 'A2', 'A3'])->assertCreated();
         $doc = fn (float $actual) => $this->as('creator')->postJson('/api/stock-adjustments', ['adjustment_date' => now()->toDateString(), 'warehouse_id' => DB::table('inventory')->where('item_id', $item->id)->value('warehouse_id'),
             'reason' => 'LOST', 'notes' => 'hilang', 'lines' => [['item_id' => $item->id, 'actual_qty' => $actual]]])->assertCreated()->json('data');
-        $approve = function (int $id) {
-            $this->as('creator')->postJson("/api/stock-adjustments/{$id}/submit")->assertOk();
-            $this->as('manager')->postJson("/api/stock-adjustments/{$id}/approve")->assertOk();
-        };
         $d = $doc(1);
-        $approve($d['id']);
+        $this->as('creator')->postJson("/api/stock-adjustments/{$d['id']}/submit")->assertOk();
         $line = $d['items'][0]['id'];
         $this->assertTrue($d['items'][0]['manage_sn']);
         // every unit has its serial recorded: the two gone are named, from those in stock
-        $this->as('poster')->postJson("/api/stock-adjustments/{$d['id']}/post")->assertStatus(422)->assertJsonValidationErrors("serials.{$line}");
-        $this->postJson("/api/stock-adjustments/{$d['id']}/post", ['serials' => [$line => ['A1', 'X9']]])->assertStatus(422);
+        $this->as('manager')->postJson("/api/stock-adjustments/{$d['id']}/approve")->assertStatus(422)->assertJsonValidationErrors("serials.{$line}");
+        $this->postJson("/api/stock-adjustments/{$d['id']}/approve", ['serials' => [$line => ['A1', 'X9']]])->assertStatus(422);
         $this->assertSame(3.0, $this->stock($item));
-        $this->postJson("/api/stock-adjustments/{$d['id']}/post", ['serials' => [$line => ['A1', 'A2']]])->assertOk()
+        $this->postJson("/api/stock-adjustments/{$d['id']}/approve", ['serials' => [$line => ['A1', 'A2']]])->assertOk()
             ->assertJsonPath('data.status', 'POSTED')->assertJsonPath('data.items.0.serials', ['A1', 'A2']);
         $this->assertSame([1.0, ['A3']], [$this->stock($item), $this->inStock($item)]);
         $this->assertSame(0, app(SerialStock::class)->unrecorded('SN.1'));
 
         // the reversal: the same units back, with their serials
         $rev = $this->as('creator')->postJson("/api/stock-adjustments/{$d['id']}/reverse", ['reason' => 'ketemu'])->assertCreated()->json('data');
-        $approve($rev['id']);
-        $this->as('poster')->postJson("/api/stock-adjustments/{$rev['id']}/post")->assertOk();
+        $this->as('creator')->postJson("/api/stock-adjustments/{$rev['id']}/submit")->assertOk();
+        $this->as('manager')->postJson("/api/stock-adjustments/{$rev['id']}/approve")->assertOk();
         $this->assertSame([3.0, ['A1', 'A2', 'A3']], [$this->stock($item), $this->inStock($item)]);
     }
 
@@ -141,11 +137,10 @@ class SerialStockCountTest extends TestCase
         $d = $this->as('creator')->postJson('/api/stock-adjustments', ['adjustment_date' => now()->toDateString(), 'warehouse_id' => $whId, 'reason' => 'LOST', 'notes' => 'x',
             'lines' => [['item_id' => $item->id, 'actual_qty' => (float) DB::table('inventory')->where(['item_id' => $item->id, 'warehouse_id' => $whId])->value('actual_qty') - 3]]])->assertCreated()->json('data');
         $this->as('creator')->postJson("/api/stock-adjustments/{$d['id']}/submit")->assertOk();
-        $this->as('manager')->postJson("/api/stock-adjustments/{$d['id']}/approve")->assertOk();
         $line = $d['items'][0]['id'];
         // 3 gone, 2 of them may be the unrecorded ones: at least 1 serial
-        $this->as('poster')->postJson("/api/stock-adjustments/{$d['id']}/post", ['serials' => [$line => []]])->assertStatus(422);
-        $this->postJson("/api/stock-adjustments/{$d['id']}/post", ['serials' => [$line => ['B1']]])->assertOk();
+        $this->as('manager')->postJson("/api/stock-adjustments/{$d['id']}/approve", ['serials' => [$line => []]])->assertStatus(422);
+        $this->postJson("/api/stock-adjustments/{$d['id']}/approve", ['serials' => [$line => ['B1']]])->assertOk();
         $this->assertSame([1.0, ['B2'], 0], [$this->stock($item), $this->inStock($item), app(SerialStock::class)->unrecorded('SN.2')]);
         // B1 turns up again (found, stock +1): its label can be typed at a handover, B2 is still the recorded one
         app(\App\Services\Inventory\StockLedgerService::class)->record(['type' => 'STOCK_IN', 'item_id' => $item->id, 'warehouse_id' => $whId, 'qty' => 1]);

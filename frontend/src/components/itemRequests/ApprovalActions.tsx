@@ -3,7 +3,9 @@ import { QrScanner } from '@/components/itemRequests/QrScanner'
 import { Link } from 'react-router-dom'
 import { Camera, CheckCircle2, HandHelping, Loader2, PackageCheck, RefreshCw, Truck, Undo2, XCircle, ScanLine } from 'lucide-react'
 import { apiErrorMessage } from '@/lib/api'
-import { STAGE_INFO, isBypass, isSale, useDecideRequest, useHandover, useReadyToShip, type Fulfillment, type ItemRequestStatus, type RequestOrigin, type RequestProxy } from '@/features/itemRequests/api'
+import { STAGE_INFO, isBypass, isSale, useDecideRequest, useHandover, useHandoverFile, useReadyToShip, type Fulfillment, type GoodsToCheck, type ReadyCheck, type ItemRequestStatus, type RequestOrigin, type RequestProxy } from '@/features/itemRequests/api'
+import { fmtDateTime } from '@/features/mrp/api'
+import { openImage } from '@/components/ui/lightbox'
 import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
 import { SignaturePad } from '@/components/itemRequests/SignaturePad'
 import { Button } from '@/components/ui/button'
@@ -26,7 +28,9 @@ interface Target {
   can_handover: boolean
   proxy?: RequestProxy | null
   can_fulfill?: boolean
-  approve_as?: 'MANAGER' | 'DIREKTUR' | 'GUDANG' | null
+  approve_as?: 'LAPANGAN' | 'MANAGER' | 'DIREKTUR' | 'GUDANG' | null
+  to_check?: GoodsToCheck[]
+  ready_check?: ReadyCheck | null
   /** a Sales Order's goods are shipped to its customer */
   origin?: RequestOrigin | null
   /** the NPBG waiting for its serah terima (detail and Approval page): its quantities are fixed in the dialog */
@@ -156,8 +160,8 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
     return (
       <>
         <div className="flex flex-col gap-1 sm:items-end">
-          {/* a Sales Order goes in two steps: the goods are ready to ship, then whoever takes them signs for them */}
-          <Button className="w-full sm:w-auto" disabled={!!draftError} onClick={() => setHanding(true)}>{toReady ? <><PackageCheck className="size-4" /> Ready to ship</> : isSale(req) ? <><Truck className="size-4" /> Pickup</> : <><HandHelping className="size-4" /> Handover</>}</Button>
+          {/* checked before the approvals, a Sales Order's goods are picked up at once; what was bought since is made ready first */}
+          <Button className="w-full sm:w-auto" disabled={!!draftError} onClick={() => setHanding(true)}>{toReady ? <><PackageCheck className="size-4" /> Ready Order</> : isSale(req) ? <><Truck className="size-4" /> Pickup</> : <><HandHelping className="size-4" /> Handover</>}</Button>
           {draftError && <span className="text-xs text-destructive">{draftError}</span>}
         </div>
         {/* mounted only while open: every serah terima starts empty */}
@@ -185,23 +189,26 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
     const reject = mode === 'REJECT'
     return (
       <div className={reject ? 'w-full space-y-2 rounded-lg border border-red-200 bg-red-50/60 p-3' : 'w-full space-y-2 rounded-lg border border-orange-200 bg-orange-50/60 p-3'}>
-        <Label htmlFor={`rj-${req.id}`} className={reject ? 'text-red-800' : 'text-orange-800'}>{reject ? 'Rejection reason *' : 'Why revise? *'}</Label>
+        <Label htmlFor={`rj-${req.id}`} className={reject ? 'text-red-800' : 'text-orange-800'}>{reject ? 'Rejection reason *' : req.status === 'CEK_LAPANGAN' ? 'What does not match? *' : 'Why revise? *'}</Label>
         <Textarea id={`rj-${req.id}`} autoFocus rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
-          placeholder={reject ? 'e.g. Use old stock first' : 'e.g. Recheck the items / quantity'} />
+          placeholder={reject ? 'e.g. Use old stock first' : req.status === 'CEK_LAPANGAN' ? 'e.g. Only 8 on the shelf, the system says 10' : 'e.g. Recheck the items / quantity'} />
         {err && <p className="text-sm text-destructive">{err}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => { setMode(null); setErr(null) }} disabled={decide.isPending}>Cancel</Button>
           <Button size="sm" className={reject ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-orange-600 text-white hover:bg-orange-700'} onClick={() => send(mode)} disabled={decide.isPending}>
             {decide.isPending ? <Loader2 className="size-4 animate-spin" /> : reject ? <XCircle className="size-4" /> : <Undo2 className="size-4" />}
-            {reject ? 'Reject request' : 'Send revision to admin'}
+            {reject ? 'Reject request' : req.status === 'CEK_LAPANGAN' ? 'Send back to admin' : 'Send revision to admin'}
           </Button>
         </div>
       </div>
     )
   }
 
+  if (req.status === 'CEK_LAPANGAN') return <FieldCheck req={req} onMismatch={() => setMode('RETURN')} onDone={onDone} />
+
   return (
     <div className="w-full space-y-1.5 sm:w-auto">
+      {req.ready_check && <ReadyLine id={req.id} check={req.ready_check} />}
       <Textarea rows={2} maxLength={500} value={approveNote} onChange={(e) => setApproveNote(e.target.value)} className="min-h-0 text-sm"
         placeholder="Notes for the warehouse admin & requester (optional)" aria-label="Approval notes" />
       <div className="flex flex-wrap gap-2">
@@ -221,6 +228,55 @@ export function ApprovalActions({ req, onDone, onPrepare, handover }: {
   )
 }
 
+/** Ready Order as it was found: who looked at the goods, when, and the photo. */
+function ReadyLine({ id, check }: { id: number; check: ReadyCheck }) {
+  const photo = useHandoverFile(id, 'ready', check.photo)
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-emerald-700 dark:text-emerald-400">
+      <PackageCheck className="size-4" /> Ready Order · {check.by}{check.at ? ` · ${fmtDateTime(check.at)}` : ''}
+      {photo.data && <button type="button" className="underline" onClick={() => openImage({ src: photo.data, alt: 'Ready Order' })}>Photo</button>}
+    </p>
+  )
+}
+
+/** Ready Order: the field warehouse ticks each item once it is found with the quantity the system says; the photo may be left out. */
+function FieldCheck({ req, onMismatch, onDone }: { req: Target; onMismatch: () => void; onDone?: () => void }) {
+  const decide = useDecideRequest(req.id)
+  const goods = req.to_check ?? []
+  const [found, setFound] = useState<number[]>([])
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const ready = () => {
+    setErr(null)
+    const left = goods.find((g) => !found.includes(g.line_id))
+    if (left) return invalidTo(setErr, `Check ${left.name} first.`, `check-${left.line_id}`)
+    decide.mutate({ action: 'APPROVE', checked: found, photo }, { onSuccess: () => onDone?.(), onError: (e) => setErr(apiErrorMessage(e)) })
+  }
+  return (
+    <div className="w-full space-y-3">
+      <ul className="divide-y rounded-lg border bg-card">
+        {goods.map((g) => (
+          <li key={g.line_id}>
+            <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
+              <input type="checkbox" data-field={`check-${g.line_id}`} className="size-5 shrink-0 accent-emerald-600" checked={found.includes(g.line_id)}
+                onChange={(e) => setFound((f) => (e.target.checked ? [...f, g.line_id] : f.filter((x) => x !== g.line_id)))} />
+              <span className="min-w-0 flex-1 text-sm"><span className="block font-medium leading-snug">{g.name}</span>
+                <span className="text-xs text-muted-foreground">{g.code}{g.short > 0 && ` · ${fmtQty(g.short)} ${g.unit ?? ''} to be bought`}</span></span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{fmtQty(g.qty)} <span className="text-xs font-normal text-muted-foreground">{g.unit}</span></span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <PhotoBox photo={photo} onPhoto={setPhoto} onError={setErr} alt="Goods of the order" gallery compact />
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" disabled={decide.isPending} onClick={onMismatch}><Undo2 className="size-4" /> Does not match</Button>
+        <Button className="flex-1" disabled={decide.isPending} onClick={ready}>{decide.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />} Ready Order</Button>
+      </div>
+      {err && <p className="text-sm text-destructive">{err}</p>}
+    </div>
+  )
+}
+
 function ShipTo({ req }: { req: Target }) {
   return (
     <div className="rounded-lg border border-orange-200 bg-orange-50/60 px-3 py-2 text-sm dark:border-orange-900 dark:bg-orange-950/20">
@@ -230,7 +286,7 @@ function ShipTo({ req }: { req: Target }) {
   )
 }
 
-function PhotoBox({ photo, onPhoto, onError, alt, gallery }: { photo: string | null; onPhoto: (v: string) => void; onError: (v: string | null) => void; alt: string; /** a photo made before may be chosen too */ gallery?: boolean }) {
+function PhotoBox({ photo, onPhoto, onError, alt, gallery, compact }: { photo: string | null; onPhoto: (v: string) => void; onError: (v: string | null) => void; alt: string; /** a photo made before may be chosen too */ gallery?: boolean; /** one line: the photo may be left out */ compact?: boolean }) {
   const file = useRef<HTMLInputElement>(null)
   const [reading, setReading] = useState(false)
   const pick = async (f: File | undefined) => {
@@ -247,6 +303,8 @@ function PhotoBox({ photo, onPhoto, onError, alt, gallery }: { photo: string | n
           <img src={photo} alt={alt} className="max-h-64 w-full bg-muted object-contain" />
           <Button type="button" size="sm" variant="outline" className="absolute right-2 top-2 bg-card/90" onClick={() => file.current?.click()}><RefreshCw className="size-4" /> Change</Button>
         </div>
+      ) : compact ? (
+        <Button type="button" variant="outline" size="sm" disabled={reading} onClick={() => file.current?.click()}>{reading ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />} Photo (optional)</Button>
       ) : (
         <button type="button" data-field="handover-photo" onClick={() => file.current?.click()} disabled={reading}
           className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-8 text-sm text-muted-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary">
@@ -258,15 +316,15 @@ function PhotoBox({ photo, onPhoto, onError, alt, gallery }: { photo: string | n
   )
 }
 
-/** The goods of a Sales Order are ready to ship: the order and the DMS show it. The photo may be left out. */
+/** Goods of a Sales Order that came after its approvals (bought) are ready too: the order and the DMS show it. The photo may be left out. */
 function ReadyDialog({ req, fulfillment, onClose }: { req: Target; fulfillment: OpenFulfillment; onClose: () => void }) {
   const ready = useReadyToShip(req.id, fulfillment.id)
   const [photo, setPhoto] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   return (
-    <Modal open onClose={onClose} title="Ready to ship" description={`Delivery Order ${fulfillment.no_npbg ?? ''}`} className="max-w-lg" footer={
+    <Modal open onClose={onClose} title="Ready Order" description={`Delivery Order ${fulfillment.no_npbg ?? ''}`} className="max-w-lg" footer={
       <Button className="w-full" size="lg" disabled={ready.isPending} onClick={() => { setErr(null); ready.mutate(photo, { onSuccess: onClose, onError: (e) => setErr(apiErrorMessage(e)) }) }}>
-        {ready.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />} Ready to ship
+        {ready.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />} Ready Order
       </Button>}>
       <div className="space-y-5">
         <ShipTo req={req} />

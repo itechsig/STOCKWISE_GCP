@@ -25,8 +25,8 @@ use LogicException;
 use Tests\TestCase;
 
 /**
- * Stock Adjustment: approval is a rule. Nothing changes the stock but the posting of an approved document, by a third
- * person, once, all of it or none of it.
+ * Stock Adjustment: approval is a rule. Nothing changes the stock but the approval by somebody else than its creator,
+ * which posts it at once: once, all of it or none of it.
  */
 class StockAdjustmentTest extends TestCase
 {
@@ -93,11 +93,23 @@ class StockAdjustmentTest extends TestCase
     }
 
     /** @param  array<int, float>  $actual */
-    private function approved(array $actual): int
+    private function submitted(array $actual): int
     {
         $id = $this->draft($actual);
         $this->act($id, 'submit')->assertOk();
-        $this->as('manager')->act($id, 'approve')->assertOk();
+
+        return $id;
+    }
+
+    /**
+     * One approved when approving did not post it yet (before 2026-12-31).
+     *
+     * @param  array<int, float>  $actual
+     */
+    private function approved(array $actual): int
+    {
+        $id = $this->submitted($actual);
+        DB::table('stock_adjustment_docs')->where('id', $id)->update(['status' => 'APPROVED', 'approved_by' => $this->u['manager']->id, 'approved_at' => now()]);
 
         return $id;
     }
@@ -107,7 +119,7 @@ class StockAdjustmentTest extends TestCase
         return StockMovement::where('movement_type', 'STOCK_ADJUSTMENT')->count();
     }
 
-    public function test_nothing_changes_the_stock_until_the_approved_document_is_posted(): void
+    public function test_nothing_changes_the_stock_until_it_is_approved_and_then_at_once(): void
     {
         [$a, $b, $c] = [$this->stocked('A', 100), $this->stocked('B', 100), $this->stocked('C', 7)];
         $id = $this->draft([$a->id => 90, $b->id => 105, $c->id => 7]); // minus, plus and no difference in one document
@@ -130,32 +142,30 @@ class StockAdjustmentTest extends TestCase
         $this->getJson('/api/approvals/count')->assertJsonPath('data.total', 1);
         $this->assertDatabaseHas('notifications', ['notifiable_id' => $this->u['manager']->id]);
 
-        $this->act($id, 'approve', ['note' => 'sesuai foto'])->assertOk()->assertJsonPath('data.status', 'APPROVED')->assertJsonPath('data.can.post', false);
-        $unchanged('approved');
+        // approved: the stock changes, once
+        $done = $this->act($id, 'approve', ['note' => 'sesuai foto'])->assertOk()->assertJsonPath('data.status', 'POSTED')->assertJsonPath('data.approved_by', 'Manager')
+            ->assertJsonPath('data.posted_by', 'Manager')->assertJsonPath('data.approval_note', 'sesuai foto')->assertJsonPath('data.can.post', false)->json('data');
         $this->getJson('/api/approvals/count')->assertJsonPath('data.total', 0);
-
-        // posted by a third person: the stock changes, once
-        $this->as('poster')->getJson("/api/stock-adjustments/{$id}")->assertJsonPath('data.can.post', true);
-        $done = $this->act($id, 'post')->assertOk()->assertJsonPath('data.status', 'POSTED')->json('data');
         $this->assertSame([90.0, 105.0, 7.0, 2], [$this->stockOf($a), $this->stockOf($b), $this->stockOf($c), $this->adjustments()]);
         $this->assertEquals([[100, 90], [100, 105], [null, null]], array_map(fn ($l) => [$l['stock_before'], $l['stock_after']], $done['items']));
         // the ledger, the balance and the snapshot agree; one stock_adjustments row per changed line
         $m = StockMovement::where('item_id', $a->id)->where('movement_type', 'STOCK_ADJUSTMENT')->sole();
-        $this->assertEquals([-1, 10, 100, 90, $this->u['poster']->id], [$m->direction, $m->qty, $m->actual_before, $m->actual_after, $m->created_by]);
+        $this->assertEquals([-1, 10, 100, 90, $this->u['manager']->id], [$m->direction, $m->qty, $m->actual_before, $m->actual_after, $m->created_by]);
         $this->assertSame(90.0, (float) DB::table('inventory_snapshots')->where('item_id', $a->id)->whereNull('warehouse_id')->value('actual'));
         $this->assertEquals([[-10.0, $this->u['manager']->id], [5.0, $this->u['manager']->id]], StockAdjustment::orderBy('id')->get()->map(fn ($x) => [$x->difference, $x->approved_by])->all());
 
         // not twice
-        $this->act($id, 'post')->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->act($id, 'approve')->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->as('poster')->act($id, 'post')->assertUnprocessable()->assertJsonValidationErrors('status');
         $this->assertSame([90.0, 2], [$this->stockOf($a), $this->adjustments()]);
 
         // every step is in the audit trail: who, from → to
         $events = StockAdjustmentEvent::where('stock_adjustment_doc_id', $id)->orderBy('id')->get()->map(fn ($e) => [$e->event, $e->from_status, $e->to_status, $e->user_name])->all();
         $this->assertSame([['CREATED', null, 'DRAFT', 'Creator'], ['POST_REFUSED', 'DRAFT', null, 'Poster'], ['SUBMITTED', 'DRAFT', 'SUBMITTED', 'Creator'], ['POST_REFUSED', 'SUBMITTED', null, 'Poster'],
-            ['APPROVED', 'SUBMITTED', 'APPROVED', 'Manager'], ['POSTED', 'APPROVED', 'POSTED', 'Poster'], ['POST_REFUSED', 'POSTED', null, 'Poster']], $events);
+            ['APPROVED', 'SUBMITTED', 'APPROVED', 'Manager'], ['POSTED', 'APPROVED', 'POSTED', 'Manager'], ['POST_REFUSED', 'POSTED', null, 'Manager'], ['POST_REFUSED', 'POSTED', null, 'Poster']], $events);
     }
 
-    public function test_creator_approver_and_poster_are_three_people_super_admin_included(): void
+    public function test_nobody_approves_or_posts_their_own_super_admin_included(): void
     {
         $a = $this->stocked('A', 10);
         // a Super Admin has every permission, but not the right to approve or post their own
@@ -164,13 +174,18 @@ class StockAdjustmentTest extends TestCase
         $this->getJson('/api/approvals/purchasing')->assertJsonPath('data.adj', []);
         $this->act($id, 'approve')->assertUnprocessable()->assertJsonValidationErrors('status');
         $this->act($id, 'reject', ['reason' => 'x'])->assertUnprocessable();
-        $this->as('direktur')->act($id, 'approve')->assertOk();
-        // neither the approver nor the creator posts it
-        $this->act($id, 'post')->assertUnprocessable()->assertJsonValidationErrors('status');
-        $this->as('super')->act($id, 'post')->assertUnprocessable()->assertJsonValidationErrors('status');
         $this->assertSame(10.0, $this->stockOf($a));
-        $this->as('poster')->act($id, 'post')->assertOk();
+        $this->as('direktur')->act($id, 'approve')->assertOk();
         $this->assertSame(8.0, $this->stockOf($a));
+
+        // approved before approving posted it: its approver may post it, its creator may not
+        $old = $this->approved([$a->id => 9]);
+        $this->as('creator')->getJson("/api/stock-adjustments/{$old}")->assertJsonPath('data.can.post', false);
+        $this->act($old, 'post')->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->assertSame(8.0, $this->stockOf($a));
+        $this->as('manager')->getJson("/api/stock-adjustments/{$old}")->assertJsonPath('data.can.post', true);
+        $this->act($old, 'post')->assertOk()->assertJsonPath('data.status', 'POSTED');
+        $this->assertSame(9.0, $this->stockOf($a));
     }
 
     public function test_permissions_per_role(): void
@@ -178,7 +193,7 @@ class StockAdjustmentTest extends TestCase
         $a = $this->stocked('A', 10);
         $id = $this->draft([$a->id => 9]);
         $this->act($id, 'submit')->assertOk();
-        // Gudang makes and posts, but does not approve
+        // Gudang makes, but does not approve
         $this->as('poster')->act($id, 'approve')->assertForbidden();
         $this->act($id, 'reject', ['reason' => 'x'])->assertForbidden();
         // Purchasing and staff have nothing here
@@ -190,13 +205,12 @@ class StockAdjustmentTest extends TestCase
                 $this->act($id, $action, ['reason' => 'x'])->assertForbidden();
             }
         }
-        // the Manager / Direktur approve and post (never the same document), but do not make one
+        // the Manager / Direktur approve, but do not make one
         foreach (['manager', 'direktur'] as $who) {
             $this->as($who)->getJson('/api/stock-adjustments')->assertOk();
             $this->postJson('/api/stock-adjustments', $this->body([$a->id => 9]))->assertForbidden();
         }
         $this->as('manager')->act($id, 'approve')->assertOk();
-        $this->as('direktur')->act($id, 'post')->assertOk();
         // only its creator edits or submits a draft
         $other = $this->draft([$a->id => 8]);
         $this->as('poster')->putJson("/api/stock-adjustments/{$other}", $this->body([$a->id => 7]))->assertUnprocessable();
@@ -222,7 +236,6 @@ class StockAdjustmentTest extends TestCase
         $this->assertSame(['A' => ['10 → 4', '10 → 9']], $changes);
         $this->act($id, 'submit')->assertOk();
         $this->as('direktur')->act($id, 'approve')->assertOk();
-        $this->as('poster')->act($id, 'post')->assertOk();
         $this->assertSame(9.0, $this->stockOf($a));
     }
 
@@ -244,7 +257,22 @@ class StockAdjustmentTest extends TestCase
         $this->act($id, 'submit')->assertOk();
         $this->as('poster')->act($id, 'post')->assertUnprocessable();
         $this->as('manager')->act($id, 'approve')->assertOk();
-        $this->as('poster')->act($id, 'post')->assertOk();
+        $this->assertSame([90.0, 60.0], [$this->stockOf($a), $this->stockOf($b)]);
+    }
+
+    public function test_when_the_stock_moved_it_is_not_approved_either_and_can_be_rejected_and_fixed(): void
+    {
+        [$a, $b] = [$this->stocked('A', 100), $this->stocked('B', 50)];
+        $id = $this->submitted([$a->id => 90, $b->id => 60]);
+        app(StockLedgerService::class)->record(['type' => 'STOCK_OUT', 'item_id' => $b->id, 'warehouse_id' => $this->wh->id, 'qty' => 5]);
+        $r = $this->as('manager')->act($id, 'approve')->assertUnprocessable()->assertJsonValidationErrors('posting');
+        $this->assertStringContainsString('Belum disetujui', $r->json('errors.posting.0'));
+        $this->getJson("/api/stock-adjustments/{$id}")->assertJsonPath('data.status', 'SUBMITTED')->assertJsonPath('data.approved_by', null);
+        $this->assertSame([100.0, 45.0, 0], [$this->stockOf($a), $this->stockOf($b), $this->adjustments()]);
+        $this->act($id, 'reject', ['reason' => 'stok bergerak'])->assertOk();
+        $this->as('creator')->putJson("/api/stock-adjustments/{$id}", $this->body([$a->id => 90, $b->id => 60]))->assertOk();
+        $this->act($id, 'submit')->assertOk();
+        $this->as('manager')->act($id, 'approve')->assertOk();
         $this->assertSame([90.0, 60.0], [$this->stockOf($a), $this->stockOf($b)]);
     }
 
@@ -279,10 +307,9 @@ class StockAdjustmentTest extends TestCase
         $this->assertStringContainsString('sedang dipesan', $this->act($id, 'submit')->assertUnprocessable()->json('errors.lines.0'));
         $this->putJson("/api/stock-adjustments/{$id}", $this->body([$a->id => 6]))->assertOk();
         $this->act($id, 'submit')->assertOk();
-        // reserved between the approval and the posting
-        $this->as('manager')->act($id, 'approve')->assertOk();
+        // reserved between the sending and the approval
         app(StockLedgerService::class)->record(['type' => 'RESERVATION', 'item_id' => $a->id, 'warehouse_id' => $this->wh->id, 'qty' => 2, 'reserve_delta' => 2]);
-        $this->as('poster')->act($id, 'post')->assertUnprocessable();
+        $this->as('manager')->act($id, 'approve')->assertUnprocessable();
         $this->assertSame(10.0, $this->stockOf($a));
     }
 
@@ -295,14 +322,13 @@ class StockAdjustmentTest extends TestCase
         $this->assertStringContainsString('belum diposting', $this->act($second, 'submit')->assertUnprocessable()->json('errors.lines.0'));
         $this->act($first, 'cancel', ['reason' => 'salah'])->assertOk()->assertJsonPath('data.status', 'CANCELLED');
         $this->act($second, 'submit')->assertOk();
-        $this->as('manager')->act($second, 'approve')->assertOk();
 
-        // an opname starts counting the item before it is posted
+        // an opname starts counting the item before it is approved
         $so = DB::table('stock_opnames')->insertGetId(['number' => 'SO/QC/1', 'warehouse_id' => $this->wh->id, 'site_id' => $this->wh->site_id, 'scheduled_date' => now()->toDateString(), 'status' => 'COUNTING', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('stock_opname_items')->insert(['stock_opname_id' => $so, 'item_id' => $a->id, 'warehouse_id' => $this->wh->id, 'system_qty' => 10, 'created_at' => now(), 'updated_at' => now()]);
-        $this->assertStringContainsString('Stock Opname SO/QC/1', $this->as('poster')->act($second, 'post')->assertUnprocessable()->json('errors.posting.0'));
+        $this->assertStringContainsString('Stock Opname SO/QC/1', $this->as('manager')->act($second, 'approve')->assertUnprocessable()->json('errors.posting.0'));
         DB::table('stock_opnames')->where('id', $so)->update(['status' => 'CANCELLED']);
-        $this->act($second, 'post')->assertOk();
+        $this->act($second, 'approve')->assertOk();
         $this->assertSame(8.0, $this->stockOf($a));
     }
 
@@ -331,8 +357,8 @@ class StockAdjustmentTest extends TestCase
         // an item the warehouse never had starts from 0
         $new = Item::factory()->create(['code' => 'NEW', 'is_active' => true]);
         $this->getJson("/api/stock-adjustments/items?warehouse_id={$this->wh->id}&search=NEW")->assertOk()->assertJsonPath('data.0.system_qty', 0);
-        $id = $this->approved([$new->id => 3]);
-        $this->as('poster')->act($id, 'post')->assertOk();
+        $id = $this->submitted([$new->id => 3]);
+        $this->as('manager')->act($id, 'approve')->assertOk();
         $this->assertSame(3.0, $this->stockOf($new));
     }
 
@@ -366,7 +392,6 @@ class StockAdjustmentTest extends TestCase
         $this->assertSame(70.0, $this->stockOf($a));
         $this->act($rev['id'], 'submit')->assertOk();
         $this->as('manager')->act($rev['id'], 'approve')->assertOk();
-        $this->as('poster')->act($rev['id'], 'post')->assertOk();
         $this->assertSame(80.0, $this->stockOf($a));
         $this->getJson("/api/stock-adjustments/{$id}")->assertJsonPath('data.reversals.0.status', 'POSTED');
     }

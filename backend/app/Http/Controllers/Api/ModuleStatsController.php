@@ -67,7 +67,7 @@ class ModuleStatsController extends Controller
         $q = fn () => DB::table('item_requests');
         $groups = [
             ['verify', 'Verifikasi', ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'], 'amber'],
-            ['approval', 'Approval', ['APPROVAL_MANAGER', 'APPROVAL_DIREKTUR'], 'blue'],
+            ['approval', 'Approval', ['CEK_LAPANGAN', 'APPROVAL_MANAGER', 'APPROVAL_DIREKTUR'], 'blue'],
             ['ready', 'Disiapkan gudang', ['DISIAPKAN', 'SIAP_DISERAHKAN'], 'violet'],
             ['waiting', 'Menunggu barang', ['DIPENUHI_SEBAGIAN', 'MENUNGGU_PENGADAAN', 'MENUNGGU_BARANG'], 'indigo'],
             ['done', 'Selesai', ['SELESAI'], 'emerald'],

@@ -40,6 +40,7 @@ final class DocumentActivities
                     $r = DB::table('item_requests')->where('id', $doc->id)->first(['status', 'requester_id', 'updated_at']);
                     match ($r?->status) {
                         'MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN' => $add('Verify the request (items & quantities)', 'Admin Gudang', $can('item_request.process'), $r->updated_at),
+                        'CEK_LAPANGAN' => $add('Ready Order: check the goods against the system', 'Lapangan Gudang', $can('item_request.handover'), $r->updated_at),
                         'APPROVAL_MANAGER' => $add('Approve the request', 'Manager', $can('item_request.approve_manager'), $r->updated_at),
                         'APPROVAL_DIREKTUR' => $add('Approve the request', 'Director', $can('item_request.approve_director'), $r->updated_at),
                         'DISIAPKAN', 'DIPENUHI_SEBAGIAN' => $add('Prepare the Delivery Order and hand the items over', 'Lapangan Gudang', $can('item_request.handover'), $r->updated_at),

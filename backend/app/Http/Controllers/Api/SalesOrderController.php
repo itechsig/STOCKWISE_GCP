@@ -320,11 +320,7 @@ class SalesOrderController extends Controller
 
     public function units(\App\Models\Item $item, \App\Services\UomConverter $uom): JsonResponse
     {
-        // and where it is picked up from: its warehouse in the master, or another one
-        $kept = SalesOrderService::warehouseReady() && $item->product_kind !== 'JASA';
-
-        return response()->json(['data' => $uom->orderUnits($item), 'warehouse_id' => $kept ? $item->default_warehouse_id : null,
-            'warehouses' => $kept ? \App\Models\Warehouse::where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']) : []]);
+        return response()->json(['data' => $uom->orderUnits($item)]);
     }
 
     private function input(Request $request): array
@@ -350,7 +346,7 @@ class SalesOrderController extends Controller
             'lines.*.description' => ['nullable', 'string', 'max:400'],
             ...SalesRows::rules(),
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
-            // picked up from; empty = the item's warehouse in the Product Master
+            // picked up from; the form does not ask it (2026-12-31): the item's warehouse in the Product Master
             'lines.*.warehouse_id' => ['nullable', 'integer'],
             'lines.*.price' => ['nullable'],
             'lines.*.discount_pct' => ['nullable'],
@@ -377,10 +373,11 @@ class SalesOrderController extends Controller
     private function requestLog(array $requests): object
     {
         $r = collect($requests)->last(fn ($r) => ! in_array($r['status'], ['SELESAI', 'DITOLAK', 'DIBATALKAN'], true)) ?? collect($requests)->last();
-        $steps = ['ADMIN VALIDASI' => 'verified', 'MANAGER APPROVE' => 'manager', 'DIREKTUR APPROVE' => 'director', 'GUDANG FULFILL' => 'prepared', 'GUDANG CONFIRM' => 'ready', 'SERAH_TERIMA HANDOVER' => 'picked_up'];
+        $steps = ['ADMIN VALIDASI' => 'verified', 'MANAGER APPROVE' => 'manager', 'DIREKTUR APPROVE' => 'director', 'LAPANGAN APPROVE' => 'ready', 'GUDANG FULFILL' => 'prepared', 'GUDANG CONFIRM' => 'ready', 'SERAH_TERIMA HANDOVER' => 'picked_up'];
         $out = [];
         foreach ($r ? DB::table('item_request_approvals')->where('item_request_id', $r['id'])->orderBy('id')->get(['stage', 'action', 'user_name', 'created_at']) : [] as $l) {
-            if ($step = $steps["{$l->stage} {$l->action}"] ?? null) {
+            // ready is when the field warehouse checked the goods, before the approvals; goods that came later are made ready after them
+            if (($step = $steps["{$l->stage} {$l->action}"] ?? null) && ! ("{$l->stage} {$l->action}" === 'GUDANG CONFIRM' && isset($out['ready']))) {
                 $out[$step] = ['at' => $l->created_at ? $this->iso(Carbon::parse($l->created_at)) : null, 'by' => $l->user_name];
             }
         }

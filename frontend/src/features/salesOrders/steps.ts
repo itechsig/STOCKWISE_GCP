@@ -16,7 +16,8 @@ export function deliveryOf(so: SoDetail): SoDelivery | undefined {
 
 /**
  * Where the order is, from the order to the customer: made → approved by the Director → its Item Request verified and
- * approved by the Manager and the Director → (bought, when it was not in stock: PR → PO) → prepared, ready, picked up →
+ * checked by the field warehouse (Ready Order), approved by the Manager and the Director → (bought, when it was not in
+ * stock: PR → PO) → prepared, picked up →
  * the DMS (delivered by us) → delivered.
  */
 export function soSteps(so: SoDetail): SoStep[] {
@@ -36,11 +37,12 @@ export function soSteps(so: SoDetail): SoStep[] {
   const over = shipped || closed
   const refused = !over && !!ir && ['DITOLAK', 'DIBATALKAN'].includes(ir.status)
   const verifying = !over && !!ir && ['MENUNGGU', 'DIPROSES', 'PERLU_PERBAIKAN'].includes(ir.status)
+  const checking = !over && ir?.status === 'CEK_LAPANGAN'
   const atManager = !over && ir?.status === 'APPROVAL_MANAGER'
   const atDirector = !over && ir?.status === 'APPROVAL_DIREKTUR'
   // not asked yet, or (services only) nothing to ask
   const unasked = approved && !over && !ir && so.can_request
-  const cleared = approved && !refused && !verifying && !atManager && !atDirector && !unasked
+  const cleared = approved && !refused && !verifying && !checking && !atManager && !atDirector && !unasked
 
   const trip = deliveryOf(so)
   const road = trip ? ['ACCEPTED', 'ASSIGNED', 'PICKED_UP', 'ON_THE_WAY', 'ARRIVED', 'DELIVERED'].indexOf(trip.status) : -1
@@ -70,8 +72,10 @@ export function soSteps(so: SoDetail): SoStep[] {
       () => step('order', 'Order made', so.status === 'DRAFT' ? 'current' : 'done', { at: so.created_at, by: so.created_by_name }),
       () => step('approval', 'Director approval', approved ? 'done' : so.status === 'WAITING' ? 'current' : 'todo', so.approval?.director)),
     ...own('INVENTORY',
-      () => step('verify', 'Verification', refused ? 'rejected' : cleared || atManager || atDirector ? 'done' : verifying || unasked ? 'current' : 'todo', log.verified,
+      () => step('verify', 'Verification', refused ? 'rejected' : cleared || checking || atManager || atDirector ? 'done' : verifying || unasked ? 'current' : 'todo', log.verified,
         refused ? (ir!.status === 'DITOLAK' ? 'rejected' : 'cancelled') : verifying && ir!.status === 'PERLU_PERBAIKAN' ? 'sent back to admin' : unasked ? 'not asked yet' : null),
+      // the field warehouse looks at the goods; orders from before 2026-12-31, or with nothing in stock, went on without
+      () => step('ready', 'Ready Order', checking ? 'current' : cleared || atManager || atDirector ? (log.ready || ready ? 'done' : 'skipped') : 'todo', log.ready),
       () => step('manager', 'Manager approval', cleared || atDirector ? 'done' : atManager ? 'current' : 'todo', log.manager),
       () => step('director', 'Director approval', cleared ? 'done' : atDirector ? 'current' : 'todo', log.director)),
     // only when something had to be bought
@@ -79,8 +83,7 @@ export function soSteps(so: SoDetail): SoStep[] {
       () => step('pr', 'Purchase Request', !waiting ? 'done' : inPr.length ? 'current' : rejected.length ? 'rejected' : 'done', null, waiting ? says(inPr.length ? inPr : rejected) : null),
       () => step('po', 'Purchase Order', !waiting ? 'done' : inPo.length ? 'current' : 'todo', null, waiting ? says(inPo) : null)) : []),
     ...own('INVENTORY',
-      () => step('prepared', 'Goods prepared', goods(!!so.prepared, cleared && !waiting), log.prepared, partly && !closed && !so.prepared ? 'partly shipped' : null),
-      () => step('ready', 'Ready to ship', goods(ready, !!so.prepared), log.ready),
+      () => step('prepared', 'Goods prepared', goods(ready, cleared && (!waiting || !!so.prepared)), log.prepared, !ready && so.prepared && !over ? 'waiting for Ready Order' : partly && !closed && !so.prepared ? 'partly shipped' : null),
       () => step('pickup', 'Picked up', goods(false, ready || moving), log.picked_up, !over && moving ? 'handover not recorded' : null)),
     ...(so.delivery_method === 'DELIVERY' ? own('DMS',
       () => step('dms', 'In the DMS', trip || received ? 'done' : closed ? 'skipped' : shipped ? 'current' : 'todo', { at: told('ACCEPTED'), by: trip?.number }),

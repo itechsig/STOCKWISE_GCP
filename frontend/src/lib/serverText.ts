@@ -23,7 +23,7 @@ const EN: Record<string, string> = {
   'hasil tugas menunggu Anda tinjau': 'task results waiting for your review', 'item PPB disetujui, masukkan ke Penawaran Harga': 'approved Purchase Request items, move them to Price Quotation', 'penawaran harga menunggu Anda pilih vendornya': 'price quotations waiting for your vendor pick', 'request barang menunggu approval / serah terima Anda': 'item requests waiting for your approval / handover',
   'request barang perlu diverifikasi': 'item requests need verification', 'tugas belum diserahkan': 'tasks not submitted yet', 'tugas dikembalikan, perlu direvisi': 'tasks returned, need revision', 'vendor dipilih Direktur, buat Draft PO': 'vendors picked by the Director, create PO from Price Quotation',
   'Disetujui lewat Sales Order': 'Approved with the Sales Order', 'Siap dikirim ke pelanggan': 'Ready to ship to customer', 'Siapkan pengiriman ke pelanggan': 'Prepare shipment to customer',
-  'NPBG partial': 'Delivery Order partial',
+  'NPBG partial': 'Delivery Order partial', 'Ready Order: cek lapangan': 'Ready Order check',
   'menunggu barang (PO)': 'waiting for items (PO)', 'menunggu pengadaan': 'waiting for procurement',
   '0–7 hari': '0–7 days', '8–30 hari': '8–30 days', '31–60 hari': '31–60 days', '61–90 hari': '61–90 days', '> 90 hari': '> 90 days',
 }

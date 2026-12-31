@@ -14,7 +14,8 @@ type Section = { id: string; title: string; intro?: string; items: Item[] }
 const REQUEST_HINT: Record<string, string> = {
   MENUNGGU: 'New request, waiting for the warehouse admin to match its items with the Product Master.',
   DIPROSES: 'Some items are already matched by the warehouse admin.',
-  PERLU_PERBAIKAN: 'Returned by Manager / Director: the warehouse admin verifies again and resends.',
+  PERLU_PERBAIKAN: 'Returned by the field warehouse, Manager or Director: the warehouse admin verifies again and resends.',
+  CEK_LAPANGAN: 'Ready Order (Sales Orders): the field warehouse checks that the goods and quantities are as the system says.',
   APPROVAL_MANAGER: 'Waiting for Manager approval.',
   APPROVAL_DIREKTUR: 'Waiting for Director approval.',
   DISIAPKAN: 'Approved: the warehouse prepares items from stock (Delivery Order), then handover.',

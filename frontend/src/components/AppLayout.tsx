@@ -17,6 +17,7 @@ import { APPS_HOME, crumbsFor, visibleNav, type NavChild, type NavItem } from '@
 import { useNavCounts } from '@/lib/navCounts'
 import { usePageViewLog } from '@/lib/pageViewLog'
 import { cn } from '@/lib/utils'
+import { openDocumentTab } from '@/lib/docTabs'
 import { previousLocation } from '@/lib/navHistory'
 
 /** The account: who is signed in, photo and password in its menu, and Logout beside it. */
@@ -329,7 +330,7 @@ export function AppLayout() {
         </div>
       )}
 
-      <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-5">
+      <main onClickCapture={openDocumentTab} className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-5">
         <div className="w-full space-y-4">
           {!home && !isMenuPage && <Breadcrumb pathname={location.pathname} />}
           <Outlet />
