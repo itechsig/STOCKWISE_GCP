@@ -154,7 +154,7 @@ class PriceListDraftController extends Controller
         $draft = $this->draft($id);
         $f = $request->validate([
             'price_type' => ['required', 'string', 'in:EXCL,NETT'],
-            'ppn_rate' => ['nullable', 'numeric', 'in:11,12'],
+            'ppn_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vendor_ref' => ['nullable', 'string', 'max:100'],
         ]);
         $this->service->setVendorTerms($draft, $vendor, $f['price_type'], $f['ppn_rate'] ?? null, $f['vendor_ref'] ?? null);

@@ -13,6 +13,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\Mrp\MrpQty;
 use App\Services\Notifications\NotificationDispatcher;
+use App\Support\PpnRates;
 use App\Support\SalesRows;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -63,7 +64,7 @@ class SalesQuotationService
 
     public function update(SalesQuotation $q, User $user, array $data): SalesQuotation
     {
-        [$head, $lines] = $this->values($data);
+        [$head, $lines] = $this->values($data, $q->ppn_rate);
         $aliases = ItemAlias::fromLines($data['lines'] ?? []);
 
         return DB::transaction(function () use ($q, $user, $head, $lines, $aliases) {
@@ -499,7 +500,7 @@ class SalesQuotationService
     }
 
     /** @return array{0: array<string, mixed>, 1: list<array<string, mixed>>} */
-    private function values(array $data): array
+    private function values(array $data, mixed $keptPpn = null): array
     {
         $customer = Customer::find((int) ($data['customer_id'] ?? 0));
         if (! $customer || ! $customer->is_active) {
@@ -513,10 +514,7 @@ class SalesQuotationService
         if ($valid < $date) {
             throw ValidationException::withMessages(['valid_until' => 'Masa berlaku tidak boleh sebelum tanggal quotation.']);
         }
-        $ppn = (float) ($data['ppn_rate'] ?? 0);
-        if (! in_array($ppn, array_map('floatval', SalesOrder::PPN_RATES), true)) {
-            throw ValidationException::withMessages(['ppn_rate' => 'PPN harus 0%, 11% atau 12%.']);
-        }
+        $ppn = PpnRates::check($data['ppn_rate'] ?? 0, $keptPpn);
         $method = $data['delivery_method'] ?? null;
         if ($method !== null && ! isset(SalesOrderService::DELIVERY_METHODS[$method])) {
             throw ValidationException::withMessages(['delivery_method' => 'Cara pengiriman tidak dikenal.']);

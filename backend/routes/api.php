@@ -1004,6 +1004,11 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/payment-terms', [\App\Http\Controllers\Api\PaymentTermController::class, 'store'])->middleware(['permission:master.customer.manage', 'throttle:60,1'])->name('api.payment-terms.store');
     Route::put('/payment-terms/{term}', [\App\Http\Controllers\Api\PaymentTermController::class, 'update'])->whereNumber('term')->middleware('permission:master.customer.manage')->name('api.payment-terms.update');
 
+    // Master PPN: the rates of SQ, SO and Purchase Information; everybody reads them, Finance keeps them
+    Route::get('/ppn-rates', [\App\Http\Controllers\Api\PpnRateController::class, 'index'])->name('api.ppn-rates');
+    Route::post('/ppn-rates', [\App\Http\Controllers\Api\PpnRateController::class, 'store'])->middleware(['permission:accounting.setup', 'throttle:60,1'])->name('api.ppn-rates.store');
+    Route::put('/ppn-rates/{rate}', [\App\Http\Controllers\Api\PpnRateController::class, 'update'])->whereNumber('rate')->middleware('permission:accounting.setup')->name('api.ppn-rates.update');
+
     // Sales Quotation — SalesQuotationService: the Direktur approves prices and terms; the customer's PO is checked;
     // confirmed it becomes the one Sales Order.
     Route::prefix('sales-quotations')->group(function (): void {

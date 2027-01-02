@@ -17,6 +17,7 @@ export const termOf = (all: PaymentTerm[], c: Customer | null | undefined): stri
 export function useSavePaymentTerm() {
   const qc = useQueryClient()
   return useMutation({
+    meta: { successMessage: 'Payment term saved.' },
     mutationFn: async ({ id, ...data }: Partial<PaymentTerm>) => (id ? await api.put(`/api/payment-terms/${id}`, data) : await api.post('/api/payment-terms', data)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-terms'] }),
   })

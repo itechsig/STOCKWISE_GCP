@@ -130,7 +130,7 @@ function pagesOf(app: LauncherApp): Page[] {
 
 /** Masters and reports: no card on the Overview, which shows the documents that are worked on. */
 const NOT_OPERATIONS = new Set(['/items', '/item-categories', '/uom', '/warehouses', '/stock-card', '/inventory/analysis',
-  '/master-data/quality', '/customers', '/payment-terms', '/vendors', '/price-list', '/mrp/boms', '/mrp/history', '/disassembly/history'])
+  '/master-data/quality', '/customers', '/payment-terms', '/ppn', '/vendors', '/price-list', '/mrp/boms', '/mrp/history', '/disassembly/history'])
 
 /** Documents of other apps the warehouse follows too: on the Inventory Overview beside its own (when the user may open them). */
 const EXTRA: Partial<Record<string, string[]>> = { inventory: ['/purchase-orders/siap-po', '/purchase-orders', '/purchase-returns', '/sales-orders', '/mrp/orders'] }

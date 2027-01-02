@@ -21,7 +21,8 @@ import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
 import { cellUnit, lowestVendor, paidPrice, useAvailableItems, useDraft, useDraftActions, useDrafts, type Draft, type DraftItem, type DraftSummary } from '@/features/priceList/drafts'
-import { TAX_OPTIONS, taxKey, taxShort } from '@/features/priceList/api'
+import { taxOptions, taxKey, taxShort } from '@/features/priceList/api'
+import { usePpnRates } from '@/features/ppn/api'
 import { Chatter } from '@/components/documents/Chatter'
 import { Select } from '@/components/ui/select'
 import { useVendors } from '@/features/purchasing/api'
@@ -282,6 +283,7 @@ export function PriceListDraftPage() {
   const { hasPermission } = useAuth()
   const { data: d, isLoading, isError, error } = useDraft(id)
   const act = useDraftActions(id)
+  const rates = usePpnRates().all
   const [typed, setTyped] = useState<Record<string, string>>({})
   // a unit picked on a crossing not priced yet: saved with its price
   const [pickedUnit, setPickedUnit] = useState<Record<string, number>>({})
@@ -355,7 +357,8 @@ export function PriceListDraftPage() {
   const paid = paidPrice
   const lowest = (itemId: number) => lowestVendor(d, itemId)
   const terms = (v: Draft['vendors'][number], patch: Partial<{ tax: string; vendor_ref: string }>) => {
-    const o = TAX_OPTIONS.find((t) => t.key === (patch.tax ?? taxKey(v.price_type, v.ppn_rate))) ?? TAX_OPTIONS[0]
+    const taxes = taxOptions(rates, v.ppn_rate)
+    const o = taxes.find((t) => t.key === (patch.tax ?? taxKey(v.price_type, v.ppn_rate))) ?? taxes[0]
     act.setVendorTerms.mutate({ vendorId: v.id, price_type: o.price_type, ppn_rate: o.price_type === 'NETT' ? null : o.ppn_rate, vendor_ref: patch.vendor_ref ?? v.vendor_ref }, { onError: fail })
   }
 
@@ -415,7 +418,7 @@ export function PriceListDraftPage() {
                     {editable ? (
                       <div className="mt-1.5 flex flex-col items-end gap-1 font-normal">
                         <Select aria-label={`PPN ${v.name}`} className="h-7 w-36 text-xs" value={taxKey(v.price_type, v.ppn_rate)} onChange={(e) => terms(v, { tax: e.target.value })}>
-                          {TAX_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                          {taxOptions(rates, v.ppn_rate).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
                         </Select>
                       </div>
                     ) : (

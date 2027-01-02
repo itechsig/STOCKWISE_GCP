@@ -11,9 +11,10 @@ import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { usePpnRates } from '@/features/ppn/api'
 import { useVendors } from '@/features/purchasing/api'
 import {
-  MISSING_LABEL, rupiah, STATUS_LABEL, STATUS_TONE, TAX_OPTIONS, taxKey, usePrice, usePriceActions, usePriceHistory, usePriceReference, usePurchaseUnits, type PriceHistory, type PriceStatus,
+  MISSING_LABEL, rupiah, STATUS_LABEL, STATUS_TONE, taxOptions, taxKey, usePrice, usePriceActions, usePriceHistory, usePriceReference, usePurchaseUnits, type PriceHistory, type PriceStatus,
 } from '@/features/priceList/api'
 import { LastUpdate } from '@/components/purchasing/LastUpdate'
 import { apiErrorMessage } from '@/lib/api'
@@ -111,7 +112,8 @@ export function PriceDialog({ target, onClose, onAddTier }: { target: PriceTarge
   }, [units.data, form.unit_id])
   const unit = units.data?.units.find((u) => String(u.unit_id) === form.unit_id)
   const perBase = useMemo(() => (unit && unit.ratio != null && unit.ratio !== 1 && Number(form.price) > 0 ? Number(form.price) / unit.ratio : null), [unit, form.price])
-  const tax = TAX_OPTIONS.find((o) => o.key === form.tax)
+  const taxes = taxOptions(usePpnRates().all, form.tax.startsWith('EXCL:') ? Number(form.tax.slice(5)) : null)
+  const tax = taxes.find((o) => o.key === form.tax)
   // what is paid per purchase unit, shown as it is typed (the server computes the same)
   const finalPrice = tax && Number(form.price) > 0 ? Math.round(Number(form.price) * (1 + tax.ppn_rate / 100) * 100) / 100 : null
 
@@ -217,7 +219,7 @@ export function PriceDialog({ target, onClose, onAddTier }: { target: PriceTarge
               <Label htmlFor="pl-tax">PPN</Label>
               <Select id="pl-tax" value={form.tax} onChange={set('tax')}>
                 {!form.tax && <option value="">— not set —</option>}
-                {TAX_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                {taxes.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
               </Select>
               {!form.tax && <p className="text-xs text-amber-700">Is this price before PPN or nett? Pick one to complete it.</p>}
             </div>

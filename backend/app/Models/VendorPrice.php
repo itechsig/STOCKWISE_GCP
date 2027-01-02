@@ -33,8 +33,6 @@ class VendorPrice extends Model
 
     public const PRICE_TYPES = [self::EXCL, self::NETT];
 
-    /** the PPN rates a price before PPN may carry (a choice, not typed: the Excel had 1.11 / 2.11 typos) */
-    public const PPN_RATES = [11, 12];
 
     protected $fillable = [
         'item_id', 'vendor_id', 'unit_id', 'unit_ratio', 'base_unit_id', 'price', 'price_type', 'ppn_rate', 'vendor_ref', 'price_list_draft_id',

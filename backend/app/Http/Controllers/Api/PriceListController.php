@@ -113,7 +113,7 @@ class PriceListController extends Controller
             'unit_id' => ['required', 'integer', 'exists:units,id'],
             'price' => ['required', 'numeric'],
             'price_type' => ['nullable', 'string', 'in:EXCL,NETT'],
-            'ppn_rate' => ['nullable', 'numeric', 'in:11,12'],
+            'ppn_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vendor_ref' => ['nullable', 'string', 'max:100'],
             'min_qty' => ['nullable', 'numeric'],
             'lead_time_days' => ['nullable', 'integer', 'min:0', 'max:3650'],

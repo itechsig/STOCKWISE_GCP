@@ -1,6 +1,7 @@
 import { rupiah as fmtRupiah } from '@/lib/money'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { offeredRates, type PpnRate } from '@/features/ppn/api'
 
 /** DRAFT / ACTIVE / ARCHIVED are stored; EXPIRED is an ACTIVE price past its Valid Until. */
 export type PriceStatus = 'DRAFT' | 'ACTIVE' | 'EXPIRED' | 'ARCHIVED'
@@ -8,14 +9,13 @@ export type PriceStatus = 'DRAFT' | 'ACTIVE' | 'EXPIRED' | 'ARCHIVED'
 /** EXCL = before PPN (DPP, PPN on top), NETT = no PPN on top; null = not recorded */
 export type PriceType = 'EXCL' | 'NETT'
 
-/** The tax choices of a price (PPN is a choice, never typed). */
-export const TAX_OPTIONS: { key: string; label: string; short: string; price_type: PriceType; ppn_rate: number }[] = [
-  { key: 'EXCL:11', label: 'Excl. PPN 11% (DPP)', short: '+PPN 11%', price_type: 'EXCL', ppn_rate: 11 },
-  { key: 'EXCL:12', label: 'Excl. PPN 12% (DPP)', short: '+PPN 12%', price_type: 'EXCL', ppn_rate: 12 },
-  { key: 'NETT:0', label: 'Nett (no PPN)', short: 'Nett', price_type: 'NETT', ppn_rate: 0 },
+/** The tax choices of a price (PPN is a choice, never typed): the rates of Master PPN and the price's own one, or nett. */
+export const taxOptions = (rates: PpnRate[], own?: number | null): { key: string; label: string; price_type: PriceType; ppn_rate: number }[] => [
+  ...offeredRates(rates, own).filter((r) => r.rate > 0).map((r) => ({ key: `EXCL:${r.rate}`, label: `Excl. PPN ${r.rate}% (DPP)`, price_type: 'EXCL' as const, ppn_rate: r.rate })),
+  { key: 'NETT:0', label: 'Nett (no PPN)', price_type: 'NETT', ppn_rate: 0 },
 ]
-export const taxKey = (t: PriceType | null | undefined, rate: number | null | undefined) => (t === 'NETT' ? 'NETT:0' : t === 'EXCL' ? `EXCL:${Math.round(rate ?? 11)}` : '')
-export const taxShort = (t: PriceType | null | undefined, rate: number | null | undefined) => TAX_OPTIONS.find((o) => o.key === taxKey(t, rate))?.short ?? null
+export const taxKey = (t: PriceType | null | undefined, rate: number | null | undefined) => (t === 'NETT' ? 'NETT:0' : t === 'EXCL' ? `EXCL:${Number(rate ?? 11)}` : '')
+export const taxShort = (t: PriceType | null | undefined, rate: number | null | undefined) => (t === 'NETT' ? 'Nett' : t === 'EXCL' ? `+PPN ${Number(rate ?? 11)}%` : null)
 /** what a price lacks, in words */
 export const MISSING_LABEL: Record<string, string> = { tax: 'PPN not set', source: 'no PI / quotation no.' }
 

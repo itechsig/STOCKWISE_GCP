@@ -18,6 +18,7 @@ use App\Services\Mrp\ApprovesOrders;
 use App\Services\Mrp\MrpQty;
 use App\Services\Notifications\NotificationDispatcher;
 use App\Services\Tracking\TrackingPhotoService;
+use App\Support\PpnRates;
 use App\Support\SalesRows;
 use App\Support\SchemaCache;
 use Illuminate\Database\Eloquent\Model;
@@ -177,7 +178,7 @@ class SalesOrderService
 
     public function update(SalesOrder $order, User $user, array $data): SalesOrder
     {
-        [$head, $lines] = $this->values($data, (bool) $order->price_from_si);
+        [$head, $lines] = $this->values($data, (bool) $order->price_from_si, $order->ppn_rate);
         $aliases = ItemAlias::fromLines($data['lines'] ?? []);
 
         return DB::transaction(function () use ($order, $user, $head, $lines, $aliases) {
@@ -557,7 +558,7 @@ class SalesOrderService
     // ------------------------------------------------------------------ internals
 
     /** @return array{0: array<string, mixed>, 1: list<array<string, mixed>>} the header and the lines, checked and calculated */
-    private function values(array $data, bool $fromSi = false): array
+    private function values(array $data, bool $fromSi = false, mixed $keptPpn = null): array
     {
         $customer = Customer::find((int) ($data['customer_id'] ?? 0));
         if (! $customer || ! $customer->is_active) {
@@ -572,10 +573,7 @@ class SalesOrderService
             throw ValidationException::withMessages(['delivery_address' => 'Pilih alamat kirim customer.']);
         }
         $prices = $fromSi ? $this->prices->forCustomer($customer->id) : null;
-        $ppn = (float) ($data['ppn_rate'] ?? 0);
-        if (! in_array($ppn, array_map('floatval', SalesOrder::PPN_RATES), true)) {
-            throw ValidationException::withMessages(['ppn_rate' => 'PPN harus 0%, 11% atau 12%.']);
-        }
+        $ppn = PpnRates::check($data['ppn_rate'] ?? 0, $keptPpn);
         $items = Item::whereIn('id', collect($data['lines'] ?? [])->pluck('item_id')->filter())->get()->keyBy('id');
         $units = Unit::all()->keyBy('code');
         $warehouses = self::warehouseReady() ? Warehouse::where('is_active', true)->pluck('id')->flip() : collect();

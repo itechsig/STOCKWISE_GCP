@@ -12,6 +12,7 @@ import { matchesWords } from '@/lib/search'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/auth/AuthContext'
 import { AddressField, customerAddresses, defaultDelivery, defaultInvoicing, useMasterCustomer } from '@/components/sales/CustomerLocations'
+import { usePpnRates } from '@/features/ppn/api'
 import { useNextNumber } from '@/features/nextNumber'
 import { deleteSoFile, downloadSoFile, uploadSoFiles, quotationFor, useCustomers, useSaveSo, useSiPrices, useSo, type Customer, type SalesPrefill, type SiPrice, type SoDetail } from '@/features/salesOrders/api'
 import { SoFiles } from '@/components/sales/SoFiles'
@@ -153,6 +154,7 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
   const nextNumber = useNextNumber('sales-orders', !so)
   const priceList = useSiPrices(si ? customer?.id ?? null : null)
   const prices = priceList.data?.prices ?? []
+  const { usual: usualPpn } = usePpnRates()
   const [h, setH] = useState(() => ({ customer_po: so?.customer_po ?? from?.customer_po ?? '', order_date: so?.order_date ?? today(), delivery_date: so?.delivery_date ?? '', delivery_address: so?.delivery_address ?? from?.delivery_address ?? '', billing_address: so?.billing_address ?? from?.billing_address ?? (so ? '' : from?.customer.address ?? ''), contact_person: so?.contact_person ?? from?.contact_person ?? (so ? '' : from?.customer.contact_person ?? ''), notes: so?.notes ?? '', ...kept?.h }))
   const master = useMasterCustomer(customer)
   const payment = usePaymentTerms()
@@ -244,7 +246,7 @@ function SoForm({ so, from, onRestart }: { so?: SoDetail; from?: SalesPrefill | 
       id: so?.id,
       data: {
         customer_id: customer!.id, customer_po: h.customer_po.trim() || null, order_date: h.order_date, delivery_date: h.delivery_date || null, delivery_address: h.delivery_address.trim() || null, billing_address: h.billing_address.trim() || null, contact_person: h.contact_person.trim() || null, terms_conditions: terms.trim() || null,
-        payment_terms: paymentTerms.trim() || null, ppn_rate: so?.ppn_rate ?? 11, notes: h.notes.trim() || null,
+        payment_terms: paymentTerms.trim() || null, ppn_rate: so?.ppn_rate ?? usualPpn, notes: h.notes.trim() || null,
         delivery_method: method as DeliveryMethod, delivery_note: method === 'DELIVERY' ? null : methodNote.trim() || null,
         lines: lines.filter((l) => l.row !== 'ITEM' || filled.includes(l)).map((l) => ({ ...flagsOf(l), line_type: l.row, item_id: l.item_id, description: l.description.trim(), qty: String(num(l.qty)), unit: l.unit.trim() || null, price: String(num(l.price)), discount_pct: String(num(l.discount)), note: l.note.trim() || null })),
       },

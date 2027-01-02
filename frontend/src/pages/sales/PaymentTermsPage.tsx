@@ -3,7 +3,7 @@ import { CalendarClock, Pencil, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { usePaymentTerms, useSavePaymentTerm, type PaymentTerm } from '@/features/salesOrders/paymentTerms'
 import { apiErrorMessage } from '@/lib/api'
-import { invalidTo, toast } from '@/lib/notify'
+import { invalidTo } from '@/lib/notify'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
 import { Badge } from '@/components/ui/badge'
@@ -20,7 +20,7 @@ function TermForm({ term, onClose }: { term?: PaymentTerm; onClose: () => void }
   const [err, setErr] = useState<string | null>(null)
   const submit = () => {
     if (!name.trim()) return invalidTo(setErr, 'The name is required.', 'pt-name')
-    save.mutate({ id: term?.id, name: name.trim(), is_active: active }, { onSuccess: () => { toast.success('Payment term saved.'); onClose() }, onError: (e) => setErr(apiErrorMessage(e)) })
+    save.mutate({ id: term?.id, name: name.trim(), is_active: active }, { onSuccess: onClose, onError: (e) => setErr(apiErrorMessage(e)) })
   }
   return (
     <Modal open form onClose={onClose} title={term ? 'Edit Payment Term' : 'New Payment Term'}

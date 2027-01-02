@@ -98,6 +98,7 @@ import { SalesOrderDetailPage } from '@/pages/sales/SalesOrderDetailPage'
 import { SalesOrderFormPage } from '@/pages/sales/SalesOrderFormPage'
 import { CustomersPage } from '@/pages/sales/CustomersPage'
 import { PaymentTermsPage } from '@/pages/sales/PaymentTermsPage'
+import { PpnRatesPage } from '@/pages/PpnRatesPage'
 import { WarehousesPage } from '@/pages/warehouses/WarehousesPage'
 import { WarehouseDetailPage } from '@/pages/warehouses/WarehouseDetailPage'
 
@@ -413,6 +414,10 @@ export const router = createBrowserRouter([
           {
             element: <RequirePermission permission={['master.customer.view', 'master.customer.manage']} />,
             children: [{ path: '/payment-terms', element: <PaymentTermsPage /> }],
+          },
+          {
+            element: <RequirePermission permission={['master.customer.manage', 'rfq.view', 'accounting.setup']} />,
+            children: [{ path: '/ppn', element: <PpnRatesPage /> }],
           },
           {
             element: <RequirePermission permission="master.warehouse.view" />,

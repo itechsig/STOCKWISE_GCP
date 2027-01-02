@@ -9,6 +9,7 @@ import { api, apiErrorMessage } from '@/lib/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { invalidTo, toast } from '@/lib/notify'
 import { useAuth } from '@/auth/AuthContext'
+import { offeredRates, usePpnRates } from '@/features/ppn/api'
 import { useNextNumber } from '@/features/nextNumber'
 import type { Customer, SalesPrefill } from '@/features/salesOrders/api'
 import { uploadSqFiles, useSaveSq, useSiReference, useSq, useSqFormOptions, useSqLastPrices, type SiRow, type SqDetail, type SqLastPrice } from '@/features/salesQuotations/api'
@@ -135,11 +136,12 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const [customer, setCustomer] = useState<Customer | null>(old ? old.customer : sq?.customer ?? from?.customer ?? null)
   const opts = useSqFormOptions(customer?.id ?? null)
   const nextNumber = useNextNumber('sales-quotations', !sq)
+  const ppnRates = usePpnRates()
   const [h, setH] = useState(() => ({
     quotation_date: sq?.quotation_date ?? ymd(new Date()), valid_until: sq?.valid_until ?? inDays(14),
     contact_person: sq?.contact_person ?? from?.contact_person ?? from?.customer.contact_person ?? '', billing_address: sq?.billing_address ?? from?.billing_address ?? from?.customer.address ?? '', delivery_address: sq?.delivery_address ?? from?.delivery_address ?? '',
     terms_conditions: sq?.terms_conditions ?? '', rfq_reference: sq?.rfq_reference ?? '',
-    notes: sq?.notes ?? '', ppn_rate: String(sq?.ppn_rate ?? 11), ...old?.h,
+    notes: sq?.notes ?? '', ppn_rate: sq ? String(sq.ppn_rate) : '', ...old?.h,
   }))
   const master = useMasterCustomer(customer)
   const payment = usePaymentTerms()
@@ -198,7 +200,8 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
   const numbers = rowNumbers(lines)
   const items = lines.filter((l) => l.row === 'ITEM' && !untouched(l))
   const lineActions = (opts.data?.line_actions ?? sq?.line_actions) === true
-  const ppn = Math.round(subtotal * Number(h.ppn_rate)) / 100
+  const rate = h.ppn_rate === '' ? ppnRates.usual : Number(h.ppn_rate) // not chosen: the default of Master PPN
+  const ppn = Math.round(subtotal * rate) / 100
   const siTerms = (si.data ?? []).filter((r) => r.kind !== 'PRICE')
   const formReady = opts.data?.form_ready ?? sq?.form_ready ?? true
 
@@ -273,7 +276,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         // older quotations keep the delivery terms they had; new ones write them in Terms & Condition
         payment_terms: paymentTerms.trim() || null, delivery_terms: sq?.delivery_terms ?? null,
         // how it is shipped, and who sends it, belong to the Sales Order: older quotations keep what they had
-        delivery_address: h.delivery_address.trim() || null, delivery_method: sq?.delivery_method ?? null, delivery_note: sq?.delivery_note ?? null, ppn_rate: Number(h.ppn_rate), notes: h.notes.trim() || null,
+        delivery_address: h.delivery_address.trim() || null, delivery_method: sq?.delivery_method ?? null, delivery_note: sq?.delivery_note ?? null, ppn_rate: rate, notes: h.notes.trim() || null,
         contact_person: h.contact_person.trim() || null, billing_address: h.billing_address.trim() || null,
         sender_name: sq?.sender_name ?? null, terms_conditions: terms.trim() || null, rfq_reference: h.rfq_reference.trim() || null,
         customer_email: email.trim() || null, customer_whatsapp: whatsapp.trim() || null,
@@ -476,7 +479,7 @@ function SqForm({ sq, from, onReset }: { sq?: SqDetail; /** the items of a Sales
         </div>
         <dl className="space-y-1.5 text-sm tabular-nums">
           <div className="flex justify-between"><dt className="text-muted-foreground">Subtotal</dt><dd>{rupiah(subtotal)}</dd></div>
-          <div className="flex items-center justify-between gap-2"><dt><Select aria-label="PPN" className="h-8 w-32" value={h.ppn_rate} onChange={set('ppn_rate')}><option value="0">Tanpa PPN</option><option value="11">PPN 11%</option><option value="12">PPN 12%</option></Select></dt><dd>{rupiah(ppn)}</dd></div>
+          <div className="flex items-center justify-between gap-2"><dt><Select aria-label="PPN" className="h-8 w-32" value={rate} onChange={set('ppn_rate')}>{offeredRates(ppnRates.all, rate).map((r) => <option key={r.rate} value={r.rate}>{r.name}</option>)}</Select></dt><dd>{rupiah(ppn)}</dd></div>
           <div className="flex justify-between border-t pt-2 text-base font-semibold"><dt>Grand Total</dt><dd>{rupiah(subtotal + ppn)}</dd></div>
         </dl>
         </div>

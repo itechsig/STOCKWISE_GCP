@@ -13,8 +13,6 @@ class SalesOrder extends Model
 {
     public const STATUSES = ['DRAFT', 'WAITING', 'CONFIRMED', 'DONE', 'CANCELLED'];
 
-    /** how the total is taxed: no PPN, or PPN on top */
-    public const PPN_RATES = [0, 11, 12];
 
     protected $guarded = ['id'];
 

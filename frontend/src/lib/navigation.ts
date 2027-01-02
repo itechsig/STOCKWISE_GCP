@@ -1,4 +1,4 @@
-import { CalendarClock, Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, Truck, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2 } from 'lucide-react'
+import { CalendarClock, Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, Truck, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2, Percent } from 'lucide-react'
 
 /** One menu entry: the sidebar, the breadcrumb and the menu search all read this. */
 export interface NavItem {
@@ -165,6 +165,7 @@ export const NAV: NavGroup[] = [
       { to: '/warehouses', label: 'Warehouses', icon: WarehouseIcon, keywords: 'master gudang rak lokasi zona baris kolom bin warehouse rack location', permissions: ['master.warehouse.view'] },
       { to: '/customers', label: 'Customers', icon: Contact, keywords: 'master pelanggan customer', permissions: ['master.customer.view', 'master.customer.manage', 'po.view'] },
       { to: '/payment-terms', label: 'Payment Terms', icon: CalendarClock, keywords: 'master termin syarat pembayaran tempo payment terms net', permissions: ['master.customer.view', 'master.customer.manage'] },
+      { to: '/ppn', label: 'PPN', icon: Percent, keywords: 'master pajak ppn tarif tax vat rate', permissions: ['master.customer.manage', 'rfq.view', 'accounting.setup'] },
       { to: '/vendors', label: 'Vendor', icon: Store, keywords: 'master vendor supplier pemasok', permissions: ['master.vendor.view'] },
       { to: '/employees', label: 'Pekerja', icon: Users, keywords: 'employees master pekerja karyawan pegawai roster', permissions: ['master.employee.view'] },
       { to: '/item-categories', label: 'Kategori Barang', icon: FolderTree, keywords: 'item categories master kategori induk anak prefix barang produk', permissions: ['master.category.view', 'sq.view'] },

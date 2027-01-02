@@ -128,7 +128,8 @@ class PriceListDraftService
         $have = DB::table('price_list_draft_vendors')->where('price_list_draft_id', $draft->id)->pluck('vendor_id')->all();
         $now = now();
         $new = array_values(array_diff($ids, $have));
-        DB::table('price_list_draft_vendors')->insert(array_map(fn ($id) => ['price_list_draft_id' => $draft->id, 'vendor_id' => $id, 'created_at' => $now], $new));
+        [$type, $ppn] = PriceListService::tax(VendorPrice::EXCL, null); // the default of Master PPN
+        DB::table('price_list_draft_vendors')->insert(array_map(fn ($id) => ['price_list_draft_id' => $draft->id, 'vendor_id' => $id, 'price_type' => $type, 'ppn_rate' => $ppn, 'created_at' => $now], $new));
         $draft->touch();
         if ($new) {
             $this->audit($draft, 'VENDORS_ADDED', ['vendors' => [null, Vendor::whereIn('id', $new)->orderBy('name')->pluck('name')->all()]]);
@@ -202,7 +203,7 @@ class PriceListDraftService
     }
 
     /**
-     * A vendor column's quotation terms: its prices are before PPN (at 11% / 12%) or nett, and the vendor's
+     * A vendor column's quotation terms: its prices are before PPN (at a rate of Master PPN) or nett, and the vendor's
      * quotation number. Set Harga copies them to every price of that column.
      */
     public function setVendorTerms(PriceListDraft $draft, int $vendorId, ?string $priceType, mixed $ppnRate, ?string $vendorRef): void
@@ -212,8 +213,8 @@ class PriceListDraftService
         if (! DB::table('price_list_draft_vendors')->where($key)->exists()) {
             throw ValidationException::withMessages(['vendor_id' => 'Vendor ini tidak ada di draft.']);
         }
-        [$type, $ppn] = PriceListService::tax($priceType ?: VendorPrice::EXCL, $ppnRate);
         $before = DB::table('price_list_draft_vendors')->where($key)->first(['price_type', 'ppn_rate', 'vendor_ref']);
+        [$type, $ppn] = PriceListService::tax($priceType ?: VendorPrice::EXCL, $ppnRate, $before->ppn_rate);
         DB::table('price_list_draft_vendors')->where($key)->update([
             'price_type' => $type, 'ppn_rate' => $ppn, 'vendor_ref' => $vendorRef === null ? null : (mb_substr(trim($vendorRef), 0, 100) ?: null),
         ]);
@@ -392,6 +393,7 @@ class PriceListDraftService
                     // the vendor's stated content where the item has no fixed conversion: the PO saves it to the item
                     'stated_ratio' => ($c->ratio ?? null) !== null ? (string) $c->ratio : null,
                     'price_type' => $t->price_type ?? VendorPrice::EXCL, 'ppn_rate' => $t->ppn_rate ?? 11, 'vendor_ref' => $t->vendor_ref ?? null,
+                    'kept_ppn' => $t->ppn_rate ?? 11, // what the Direktur approves stays, also when the rate was switched off meanwhile
                     'price_list_draft_id' => $draft->id,
                     // the price's history says where it came from, with the Direktur's note
                     'status' => VendorPrice::ACTIVE, 'change_note' => self::PRICE_NOTE." {$draft->number}".($note ? " — {$note}" : '')];

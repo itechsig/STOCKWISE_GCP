@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorPrice;
 use App\Models\VendorPriceHistory;
+use App\Support\PpnRates;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -68,7 +69,7 @@ class PriceListService
             // the column takes no empty ratio until the migration has run
             throw ValidationException::withMessages(['unit_id' => 'Harga per satuan yang isinya berubah-ubah belum bisa disimpan: migrasi variable UOM belum dijalankan.']);
         }
-        [$type, $ppn] = self::tax($data['price_type'] ?? null, $data['ppn_rate'] ?? null);
+        [$type, $ppn] = self::tax($data['price_type'] ?? null, $data['ppn_rate'] ?? null, $data['kept_ppn'] ?? $price?->ppn_rate);
 
         $values = [
             'item_id' => $item->id, 'vendor_id' => $vendor->id, 'unit_id' => (int) $data['unit_id'], 'unit_ratio' => $ratio, 'base_unit_id' => $item->unit_id,
@@ -128,11 +129,11 @@ class PriceListService
     }
 
     /**
-     * The tax of a price: before PPN (DPP) at 11% or 12%, or nett (no PPN on top); neither given = not recorded.
+     * The tax of a price: before PPN (DPP) at a rate of Master PPN (or the one it had), or nett (no PPN on top); neither given = not recorded.
      *
      * @return array{0:?string, 1:?string}
      */
-    public static function tax(?string $type, mixed $rate): array
+    public static function tax(?string $type, mixed $rate, mixed $kept = null): array
     {
         if ($type === null || $type === '') {
             return [null, null];
@@ -143,12 +144,10 @@ class PriceListService
         if ($type === VendorPrice::NETT) {
             return [VendorPrice::NETT, '0.00'];
         }
-        $rate = $rate === null || $rate === '' ? 11 : (float) $rate;
-        if (! in_array((int) round($rate), VendorPrice::PPN_RATES, true) || abs($rate - round($rate)) > 0.001) {
-            throw ValidationException::withMessages(['ppn_rate' => 'PPN harus 11% atau 12%.']);
-        }
+        $rate = PpnRates::check($rate === null || $rate === '' ? PpnRates::default() : $rate, $kept);
 
-        return [VendorPrice::EXCL, number_format(round($rate), 2, '.', '')];
+        // no PPN on top is a nett price
+        return $rate > 0 ? [VendorPrice::EXCL, number_format($rate, 2, '.', '')] : [VendorPrice::NETT, '0.00'];
     }
 
     /** How many current prices are complete (the header of Purchase Information). */

@@ -62,23 +62,23 @@ const LAUNCHER: LauncherDef[] = [
   {
     key: 'purchase', category: 'ops', label: 'Purchase', icon: ShoppingCart, color: 'from-fuchsia-500 to-pink-600', description: 'Purchase Order, Purchase Information, Return, Vendor',
     targets: ['Purchase Order', 'Purchase Information', 'Return', 'Vendor'],
-    shared: ['Master Produk', 'Kategori Barang', 'Warehouses', 'Customers'],
+    shared: ['Master Produk', 'Kategori Barang', 'Warehouses', 'Customers', 'PPN'],
     menus: [
       { label: 'Orders', pages: ['Orders', 'Price Quotation', { page: 'List PO', as: 'Purchase Order' }, 'Return'] },
       { label: 'Purchase Information', pages: ['Draft Purchase Information', 'Purchase Information'] },
       // the masters of Inventory too (2026-12-21), without UOM
       { label: 'Products', pages: ['Master Produk', 'Kategori Barang'] },
-      { label: 'Master Data', pages: ['Vendor', 'Warehouses', 'Customers'] },
+      { label: 'Master Data', pages: ['Vendor', 'PPN', 'Warehouses', 'Customers'] },
     ],
   },
   {
     key: 'sales', category: 'ops', label: 'Sales', icon: TrendingUp, color: 'from-orange-500 to-amber-600', description: 'Quotation, Sales Order, Sales Information dan pelanggan',
-    targets: ['Quotations', 'Sales Orders', 'Sales Deliveries', 'Sales Information', 'Customers', 'Payment Terms'],
+    targets: ['Quotations', 'Sales Orders', 'Sales Deliveries', 'Sales Information', 'Customers', 'Payment Terms', 'PPN'],
     shared: ['Master Produk', 'Kategori Barang', 'Warehouses'],
     menus: [
       { label: 'Orders', pages: ['Quotations', 'Sales Orders', 'Sales Deliveries'] },
       // no Products menu here (2026-12-28): the masters of Inventory are in Master Data, without UOM
-      { label: 'Master Data', pages: ['Sales Information', 'Master Produk', 'Kategori Barang', 'Customers', 'Payment Terms', 'Warehouses'] },
+      { label: 'Master Data', pages: ['Sales Information', 'Master Produk', 'Kategori Barang', 'Customers', 'Payment Terms', 'PPN', 'Warehouses'] },
     ],
   },
   {
