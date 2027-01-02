@@ -179,7 +179,34 @@ class SalesOrderTest extends TestCase
         $this->assertSame('ANDI LAPANGAN', $this->getJson($url)->json('data.request_log.ready.by'));
         $o = app(DataReader::class)->page('sales_orders', [], new \App\Services\Integration\Access(['sales_orders.read', 'only:sales_orders.prepared']))->first();
         $this->assertSame(['READY_FOR_PICKUP', url("/api/v1/pickup-photos/{$f['id']}-ready")], [$o['progress'], $o['pickups'][0]['ready_photo_url']]);
+
+        // the goods have their delivery note (SD) by themselves: one per shipment, without prices, under the same number in the DMS
+        $sd = $this->getJson("/api/sales-deliveries/{$f['id']}")->assertOk()->json('data');
+        $this->assertMatchesRegularExpression('#^SD/[IVX]+/\d{2}/001$#', $sd['number']);
+        $this->assertSame($sd['number'], $o['pickups'][0]['delivery_note_number']);
+        $this->assertSame([['id' => $f['id'], 'number' => $sd['number']]], $this->getJson($url)->json('data.sales_deliveries'));
+        $this->assertSame(['READY', 'ANDI LAPANGAN', ['ready']], [$sd['status'], $sd['ready']['by'], $sd['photos']]);
+        $this->assertEquals([['PEN.001', 7], ['BUK.001', 2]], array_map(fn ($l) => [$l['item_code'], $l['qty']], $sd['lines']));
+        $this->assertStringNotContainsString('price', json_encode($sd));
+        $this->get("/api/sales-deliveries/{$f['id']}/photo/ready")->assertOk();
+        $this->get("/api/sales-deliveries/{$f['id']}/photo/delivered")->assertNotFound();
+        $this->assertSame(['SURAT JALAN', $sd['number'], 'Penerima'], array_filter(['SURAT JALAN', $sd['number'], 'Penerima'], fn ($t) => str_contains($this->get("/api/print/SD/{$f['id']}")->assertOk()->getContent(), $t)));
+        // the customer's name is on the paper, of the SO too
+        foreach (['SD' => $f['id'], 'SO' => basename($url)] as $type => $id) {
+            $this->assertMatchesRegularExpression('/: '.preg_quote(e($sd['customer_name']), '/').'/', $this->get("/api/print/{$type}/{$id}")->assertOk()->getContent());
+        }
+        $find = fn (string $q) => $this->getJson("/api/sales-deliveries?{$q}")->assertOk()->json('meta.total');
+        $this->assertSame([1, 1, 0, 0], [$find('status=OPEN'), $find('search='.urlencode($sd['number'])), $find('status=SHIPPED'), $find('search=zzz')]);
         $this->postJson("{$at}/fulfillments/{$f['id']}/handover", ['photo' => $png, 'signature' => $png, 'received_by' => 'Budi (driver)'])->assertOk();
+        $this->assertSame(['SHIPPED', 'Budi (driver)', 1], [($sd = $this->getJson("/api/sales-deliveries/{$f['id']}")->json('data'))['status'], $sd['taken_by'], $find('status=SHIPPED')]);
+
+        // a shipment from before there were SDs gets its number with the migration
+        DB::table('item_request_fulfillments')->update(['sd_number' => null]);
+        $this->assertSame(1, \App\Services\SalesDeliveryService::numberExisting());
+        $this->assertSame(0, \App\Services\SalesDeliveryService::numberExisting());
+        $this->assertNotNull(DB::table('item_request_fulfillments')->value('sd_number'));
+        $this->actingAsRole('karyawan');
+        $this->getJson("/api/sales-deliveries/{$f['id']}")->assertForbidden();
     }
 
     public function test_goods_that_came_after_the_check_are_checked_too(): void

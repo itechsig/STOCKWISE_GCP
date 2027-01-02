@@ -89,6 +89,37 @@ class RiSourceTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors('purchase_order_item_id');
     }
 
+    public function test_goods_for_another_warehouse_than_the_items_own_need_an_answer(): void
+    {
+        [$home, $other] = [Warehouse::factory()->create(['code' => 'GUD-A']), Warehouse::factory()->create(['code' => 'GUD-B'])];
+        $this->item->update(['default_warehouse_id' => $home->id]);
+        $free = Item::factory()->create(['code' => 'SPR.0002', 'default_warehouse_id' => null, 'is_active' => true]);
+        $at = fn (Item $i, Warehouse $w): float => (float) DB::table('inventory')->where('item_id', $i->id)->where('warehouse_id', $w->id)->sum('actual_qty');
+        $this->actingAsRole('super_admin');
+        $this->getJson('/api/ri/item-warehouse?code=SPR.0001')->assertOk()->assertJsonPath('data.warehouse_id', $home->id);
+        $this->getJson('/api/ri/item-warehouse?code=SPR.0002')->assertOk()->assertJsonPath('data.warehouse_id', null);
+        $this->getJson('/api/ri/item-warehouse?code=NOPE')->assertOk()->assertJsonPath('data', null);
+
+        // by hand: refused until the user chose
+        $body = ['sumber' => 'MANUAL', 'divisi' => 'NV', 'kode_barang' => 'SPR.0001', 'deskripsi_barang' => 'BAN LUAR 7.50-16', 'kuantitas' => 3, 'photos' => [self::PHOTO], 'warehouse_id' => $other->id];
+        $this->postJson('/api/ri', $body)->assertStatus(422)->assertJsonValidationErrors('warehouse_id');
+        $this->assertSame(0.0, $at($this->item, $other));
+        $this->postJson('/api/ri', $body + ['warehouse_checked' => true])->assertCreated();
+        $this->assertSame([0.0, 3.0], [$at($this->item, $home), $at($this->item, $other)]);
+
+        // from a PO: answered per item; an item without a warehouse goes where the receipt says
+        $po = \App\Models\PurchaseOrder::factory()->create(['status' => 'APPROVED', 'number' => 'PO/MANUAL/26/X/009']);
+        [$a, $b] = array_map(fn (Item $i) => \App\Models\PurchaseOrderItem::create(['purchase_order_id' => $po->id, 'item_id' => $i->id, 'description_raw' => $i->description, 'qty' => 4, 'unit_price' => 1, 'line_total' => 4]), [$this->item, $free]);
+        $this->assertSame([$home->id, null], array_column($this->getJson('/api/ri/po-orders?search=009')->json('data.0.lines'), 'warehouse_id'));
+        $lines = [['purchase_order_item_id' => $a->id, 'qty' => 4, 'photos' => [self::PHOTO]], ['purchase_order_item_id' => $b->id, 'qty' => 4, 'photos' => [self::PHOTO]]];
+        $receipt = ['purchase_order_id' => $po->id, 'divisi' => 'NA', 'warehouse_id' => $other->id];
+        $this->postJson('/api/ri/from-po', $receipt + ['lines' => $lines])->assertStatus(422)->assertJsonValidationErrors('warehouse_id');
+        $this->assertSame(0.0, $at($free, $other), 'nothing is half saved');
+        $lines[0]['warehouse_id'] = $home->id;
+        $this->postJson('/api/ri/from-po', $receipt + ['lines' => $lines])->assertCreated();
+        $this->assertSame([4.0, 3.0, 4.0], [$at($this->item, $home), $at($this->item, $other), $at($free, $other)]);
+    }
+
     public function test_ri_from_a_po_takes_its_item_list_and_may_receive_part_of_it(): void
     {
         $po = \App\Models\PurchaseOrder::factory()->create(['status' => 'APPROVED', 'number' => 'PO/MANUAL/26/X/001']);

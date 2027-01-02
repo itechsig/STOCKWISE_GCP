@@ -299,6 +299,12 @@ final class PrintLayout
 
         // header fields (no money, no number/title) in two columns
         $fields = collect($t['header'])->reject(fn ($f, $k) => $f[1] === 'money' || in_array($k, ['number', 'total_qty', 'ppn_rate', 'revision'], true))->all();
+        // one field in full over the whole width: [field, height in mm]
+        [$wideKey, $wideH] = ['SD' => ['ship_address', 9], 'IR' => ['description', 60]][$type] ?? [null, 0];
+        $wide = $wideKey ? $fields[$wideKey] : null;
+        if ($wide) {
+            unset($fields[$wideKey]);
+        }
         $y0 = $m + 20;
         $col = $inner / 2;
         $i = 0;
@@ -310,6 +316,11 @@ final class PrintLayout
             $i++;
         }
         $tableY = $y0 + (int) ceil($i / 2) * 5 + 3;
+        if ($wide) {
+            $el[] = $text($m, $tableY - 3, 30, 5, $wide[0], ['bold' => true, 'size' => 8]);
+            $el[] = $text($m + 30, $tableY - 3, $inner - 32, $wideH, ': {{'.$wideKey.'}}', ['size' => 8]);
+            $tableY += $wideH;
+        }
 
         // the item table: No. and the description get their own widths, the rest shares
         $money = collect($t['header'])->filter(fn ($f) => $f[1] === 'money')->keys()->all();
@@ -317,7 +328,7 @@ final class PrintLayout
         $signH = 28;
         $totalsH = $money ? count($money) * 5 + 2 : 0;
         $tableH = max(30, $H - $m - $footer - $signH - $totalsH - $tableY);
-        $widths = ['no' => 8, 'item_code' => 22, 'description' => 60, 'serials' => 28, 'note' => 30, 'qty' => 14, 'unit' => 14];
+        $widths = ['no' => 8, 'item_code' => 22, 'description' => 60, 'serials' => 28, 'note' => 30, 'qty' => 16, 'unit' => 14, 'vendor' => 40, 'chosen' => 14, 'position' => 40, 'submitted_at' => 30];
         $sums = ['qty' => '{{sum(lines.qty)}}', 'amount' => '{{sum(lines.amount)}}', 'total_qty' => '', 'difference' => '{{sum(lines.difference)}}'];
         $cols = collect($t['lines'])->map(fn ($f, $k) => ['field' => $k, 'expr' => '', 'header' => $f[0], 'w' => $widths[$k] ?? 20,
             'align' => $k === 'no' ? 'center' : (in_array($f[1], ['number', 'money'], true) ? 'right' : 'left'),
@@ -342,6 +353,9 @@ final class PrintLayout
         // who made / approved it: their name and, when they set one, their signature
         $rel = PrintCatalog::RELATIONS[$type] ?? [];
         $roles = [['Dibuat oleh', isset($rel['creator']) ? 'creator' : null], ['Diperiksa oleh', null], ['Disetujui oleh', isset($rel['approver']) ? 'approver' : null]];
+        if ($type === 'SD') {
+            $roles = [['Gudang', null], ['Pengirim / driver', null], ['Penerima (nama, tanda tangan, tanggal)', null]];
+        }
         $sw = $inner / count($roles);
         foreach ($roles as $j => [$r, $who]) {
             $x = $m + $j * $sw;

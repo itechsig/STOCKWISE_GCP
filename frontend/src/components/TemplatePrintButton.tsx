@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eye, FileDown, LayoutTemplate, Loader2, Printer } from 'lucide-react'
+import { Eye, FileDown, Loader2, Printer } from 'lucide-react'
 import { api, apiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -11,9 +11,9 @@ import { usePrintChoices, type DocType } from '@/features/printTemplates/api'
  * Print a document with a print design (Desain Cetakan, set up by the Super Admin): pick one of the designs the
  * user may use, see it in the same page (an iframe, never a new tab: new windows crashed Chrome on this printer)
  * and print it or download its PDF. Plain paper: everything on the design is printed.
- * `icons`: two icons instead, preview (that same view) and print (at once, with the design used last).
+ * Two icons, the same on every document: preview (that view) and print (at once, with the design used last).
  */
-export function TemplatePrintButton({ docType, id, label = 'Print', icons = false }: { docType: DocType; id: number; label?: string; icons?: boolean }) {
+export function TemplatePrintButton({ docType, id }: { docType: DocType; id: number }) {
   const [open, setOpen] = useState(false)
   const choices = usePrintChoices(docType, id, open)
   const [template, setTemplate] = useState<number | null>(null)
@@ -91,21 +91,17 @@ export function TemplatePrintButton({ docType, id, label = 'Print', icons = fals
 
   return (
     <>
-      {icons ? <>
-        <Button size="icon" variant="outline" aria-label="Preview" title="Preview" onClick={() => setOpen(true)}><Eye className="size-4" /></Button>
-        <Button size="icon" variant="outline" aria-label="Print" title="Print" disabled={printing} onClick={() => void printNow()}>
+      <Button size="icon" variant="outline" aria-label="Preview" title="Preview" onClick={() => setOpen(true)}><Eye className="size-4" /></Button>
+      <Button size="icon" variant="outline" aria-label="Print" title="Print" disabled={printing} onClick={() => void printNow()}>
           {printing ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
         </Button>
         {direct && <iframe srcDoc={direct} title="Print" aria-hidden tabIndex={-1} className="pointer-events-none fixed -left-[9999px] top-0 h-[297mm] w-[210mm]"
           onLoad={(e) => { setPrinting(false); e.currentTarget.contentWindow?.print() }} />}
-      </> : <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        <LayoutTemplate className="size-4" /> {label}
-      </Button>}
       {open && (
         <Modal
           open
           onClose={close}
-          title={icons ? 'Preview' : 'Print with design'}
+          title="Preview"
           className="max-w-5xl"
           footer={
             <>

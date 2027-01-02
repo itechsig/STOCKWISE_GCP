@@ -24,7 +24,7 @@ export const DELIVERY: Record<Delivery, { label: string; variant: Variant }> = {
 export const SO_ACTIVITY: Record<string, string> = {
   CREATED: 'Created', UPDATED: 'Updated', SUBMITTED: 'Sent to approval', APPROVED_MANAGER: 'Approved by the Manager', APPROVED_DIRECTOR: 'Approved by the Direktur',
   RETURNED: 'Returned to draft', REQUESTED: 'Goods asked from the warehouse', CREATED_FROM_SQ: 'Made from the approved quotation', REVISION_APPLIED: 'Quotation revision applied', REVIEW_REQUIRED: 'On hold: quotation revised', REVIEW_CLEARED: 'Hold lifted', DELIVERED: 'Received by the customer', CLOSED: 'Closed', CANCELLED: 'Cancelled',
-  FILES_ADDED: 'Documents uploaded', FILE_REMOVED: 'Document removed', REQUEST_SKIPPED: 'Not asked from the warehouse',
+  FILES_ADDED: 'Documents uploaded', FILE_REMOVED: 'Document removed', REQUEST_SKIPPED: 'Not asked from the warehouse', SD_CREATED: 'Sales Delivery made', SD_CANCELLED: 'Sales Delivery cancelled: the goods went back',
 }
 
 /** Another location of the same customer (one PT, several places), beside its main address. */
@@ -138,6 +138,8 @@ export interface SoDetail extends So {
   /** when and by whom each step of the Item Request that counts was done */
   request_log?: Partial<Record<'verified' | 'manager' | 'director' | 'prepared' | 'ready' | 'picked_up', { at: string | null; by: string | null }>>
   delivery_orders: { no: string; id: number; status: string }[]
+  /** SD: the delivery note of each shipment, by the shipment's id */
+  sales_deliveries?: { id: number; number: string }[]
   /** what left the warehouse, and what the customer received */
   shipments: SoShipment[]
   deliveries?: SoDelivery[]

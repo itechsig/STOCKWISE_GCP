@@ -38,7 +38,7 @@ export function PpbDetailPage() {
       number={ppb.no_ppb ?? '—'}
       status={<PpbStatusBadges ppb={ppb} />}
       subtitle={[fmtDate(ppb.tgl_ppb), ppbDivisi(ppb.divisi), ppb.peminta].filter((x) => x && x !== '—').join(' · ')}
-      actions={<><PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" /><TemplatePrintButton docType="PR" label="Design" id={ppb.id} /></>}
+      actions={<><PrintDocButton url={`/api/ppb/${ppb.id}/print`} docType="ppb" /><TemplatePrintButton docType="PR" id={ppb.id} /></>}
     >
       <SmartButtons type="purchase_request" id={ppbId} />
       <PpbApprovalCard ppb={ppb} />

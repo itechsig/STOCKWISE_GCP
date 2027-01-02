@@ -132,7 +132,7 @@ class StockTransferTest extends TestCase
         $this->assertSame(3.0, $this->at($x, $this->b));
         $this->assertSame([$this->b->id, 'GB'], [(int) Ri::latest('id')->value('warehouse_id'), Ri::latest('id')->value('lokasi_gudang')]);
 
-        $this->postJson('/api/ri', $base + ['kuantitas' => 2, 'warehouse_id' => $this->a->id])->assertCreated();
+        $this->postJson('/api/ri', $base + ['kuantitas' => 2, 'warehouse_id' => $this->a->id, 'warehouse_checked' => true])->assertCreated();
         $this->assertSame([2.0, 3.0], [$this->at($x, $this->a), $this->at($x, $this->b)]);
 
         $this->b->update(['is_active' => false]);

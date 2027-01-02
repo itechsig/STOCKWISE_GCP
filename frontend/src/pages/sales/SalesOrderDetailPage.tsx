@@ -166,6 +166,8 @@ export function SalesOrderDetailPage() {
 
   // everything shipped, and what was shipped was received
   const openReady = (r: { id: number; no: string | null }) => void shipmentProof(so.id, r.id, 'ready').then((b) => showBlob(b, { alt: `Ready Order ${r.no ?? ''}` })).catch(onError)
+  /** the delivery note of a shipment (one from before there were any: its Delivery Order) */
+  const sdOf = (s: { id: number; no: string | null }) => { const sd = so.sales_deliveries?.find((x) => x.id === s.id); return sd ? <Link className="text-primary hover:underline" to={`/sales-deliveries/${sd.id}`}>{sd.number}</Link> : s.no }
   const readyPhoto = (r: { id: number; no: string | null }) => <Button size="sm" variant="outline" className="h-8" onClick={() => openReady(r)}>Photo</Button>
   const finished = so.delivery === 'DELIVERED' || (so.delivery === 'FULL' && so.shipments.every((s) => s.delivered))
   const actions = <>
@@ -178,7 +180,7 @@ export function SalesOrderDetailPage() {
     }}>{step.requestGoods.isPending ? <Loader2 className="size-4 animate-spin" /> : <PackagePlus className="size-4" />} {backorder ? 'Create backorder' : 'Request from warehouse'}</Button>}
     {so.status === 'CONFIRMED' && can('so.process') && <Button size="sm" variant={finished ? 'default' : 'outline'} onClick={() => (finished ? step.close.mutate(null, done('Sales Order done.')) : setAsk('close'))}><CheckCircle2 className="size-4" /> {finished ? 'Done' : 'Close'}</Button>}
     {['DRAFT', 'WAITING', 'CONFIRMED'].includes(so.status) && can('so.cancel') && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('cancel')}><Ban className="size-4" /> Cancel</Button>}
-    <TemplatePrintButton icons docType="SO" id={so.id} />
+    <TemplatePrintButton docType="SO" id={so.id} />
   </>
 
   return (
@@ -241,7 +243,7 @@ export function SalesOrderDetailPage() {
             {so.ready?.map((r) => (
               <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0">
-                  <div className="font-medium">{r.no}</div>
+                  <div className="font-medium">{sdOf(r)}</div>
                   <div className="text-xs text-muted-foreground">Ready {fmtDateTime(r.at)}{r.by ? ` · ${r.by}` : ''}</div>
                 </div>
                 <div className="flex items-center gap-2"><Badge variant="success">Ready Order</Badge>{r.photo && readyPhoto(r)}</div>
@@ -250,7 +252,7 @@ export function SalesOrderDetailPage() {
             {so.shipments.map((s) => (
               <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0">
-                  <div className="font-medium">{s.no}</div>
+                  <div className="font-medium">{sdOf(s)}</div>
                   {s.ready && <div className="text-xs text-muted-foreground">Ready {fmtDateTime(s.ready.at)}{s.ready.by ? ` · ${s.ready.by}` : ''}{s.ready.photo && <> · <button type="button" className="text-primary hover:underline" onClick={() => openReady(s)}>photo</button></>}</div>}
                   <div className="text-xs text-muted-foreground">Picked up {fmtDateTime(s.shipped_at)} · taken by {s.taken_by ?? '-'}{s.note ? ` · ${s.note}` : ''}</div>
                   {s.delivered && <div className="text-xs text-emerald-700 dark:text-emerald-300">Received by {s.delivered.to} on {fmtDate(s.delivered.on)}{s.delivered.note ? ` · ${s.delivered.note}` : ''} <span className="text-muted-foreground">(recorded by {s.delivered.by ?? '-'})</span></div>}
@@ -266,10 +268,11 @@ export function SalesOrderDetailPage() {
       {(approvedOnce || so.requests.length > 0) && (
         <DocSection title="Warehouse documents">
           {so.requests.length === 0 ? <p className="text-sm text-muted-foreground">No Item Request yet.{so.can_request ? ' Use Request from warehouse.' : ''}</p> : (
-            <div className="grid gap-4 text-sm sm:grid-cols-2">
+            <div className={cn('grid gap-4 text-sm sm:grid-cols-2', !!so.sales_deliveries?.length && 'lg:grid-cols-3')}>
               <div className="space-y-1"><div className="font-medium">Item Request</div>{so.requests.map((r) => <div key={r.id} className="flex justify-between gap-2"><Link className="text-primary hover:underline" to={`/item-requests/${r.id}`}>{r.number}</Link><span className="text-xs text-muted-foreground">{(r.status === 'SIAP_DISERAHKAN' ? 'Ready Order' : r.status === 'DISIAPKAN' ? 'Prepared by warehouse' : REQUEST_STATUS[r.status as ItemRequestStatus]?.label ?? r.status).toLowerCase()}</span></div>)}</div>
               <div className="space-y-1"><div className="font-medium">Delivery Order (Penjualan)</div>{so.delivery_orders.length === 0 ? <p className="text-muted-foreground">Not yet.</p> : so.delivery_orders.map((d) => <div key={d.no} className="flex justify-between gap-2">{d.id && can('npbg.view') ? <Link className="text-primary hover:underline" to={`/npbg/${d.id}`}>{d.no}</Link> : <span>{d.no}</span>}<span className="text-xs text-muted-foreground">{d.status === 'DISERAHKAN' ? 'picked up' : d.status === 'SIAP' ? 'ready order' : 'prepared'}</span></div>)}</div>
-              {!!so.purchasing?.length && <div className="space-y-1 sm:col-span-2"><div className="font-medium">Purchasing</div>{so.purchasing.map((b, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3"><span>{b.item}</span><span className="text-xs text-muted-foreground">{b.number} · {b.stage}</span></div>)}</div>}
+              {!!so.sales_deliveries?.length && <div className="space-y-1"><div className="font-medium">Sales Delivery</div>{so.sales_deliveries.map((d) => <div key={d.id}><Link className="text-primary hover:underline" to={`/sales-deliveries/${d.id}`}>{d.number}</Link></div>)}</div>}
+              {!!so.purchasing?.length && <div className="col-span-full space-y-1"><div className="font-medium">Purchasing</div>{so.purchasing.map((b, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3"><span>{b.item}</span><span className="text-xs text-muted-foreground">{b.number} · {b.stage}</span></div>)}</div>}
             </div>
           )}
         </DocSection>

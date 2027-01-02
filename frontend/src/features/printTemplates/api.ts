@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 
 /** Desain Cetakan: print designs per document type, drawn in mm on a sheet (see backend App\Support\Printing). */
-export type DocType = 'DO' | 'PR' | 'PO' | 'RI' | 'SQ' | 'SO' | 'OPNAME' | 'ADJUSTMENT' | 'TRANSFER' | 'RETURN'
+export type DocType = 'DO' | 'PR' | 'PO' | 'RI' | 'SQ' | 'SO' | 'SD' | 'OPNAME' | 'ADJUSTMENT' | 'TRANSFER' | 'RETURN'
+  | 'REQ' | 'PRDRAFT' | 'PI' | 'MO' | 'BOM' | 'DSA' | 'IR'
 export type Paper = 'A3' | 'A4' | 'A5' | 'CUSTOM'
 export type Orientation = 'portrait' | 'landscape'
 export type Show = 'all' | 'first' | 'last' | 'notlast'

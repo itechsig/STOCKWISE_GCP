@@ -5,7 +5,9 @@ import { apiErrorMessage } from '@/lib/api'
 import { DRAFT_STATUS, useDraftActions, useDraftLineActions, useDraftLines, usePpbDraft, useSavedDraftActions, useSavedDrafts, type DraftLineRow, type PpbDraftLine, type SavedDraft } from '@/features/ppbDrafts/api'
 import type { ItemLookupResult } from '@/features/inventory/api'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DetailFallback } from '@/components/DetailFallback'
+import { ForecastValue } from '@/components/ForecastValue'
 import { ItemPicker } from '@/components/ItemPicker'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -93,16 +95,27 @@ export function DraftLinesList() {
   const rows = all.filter((l) => matchesWords([l.kode_barang, l.deskripsi_barang, l.basis, l.catatan, l.source.draft_number, l.source.item_request_number, l.source.mo?.number, l.source.requester].filter(Boolean).join(' '), search))
   const allOn = rows.length > 0 && rows.every((r) => picked.has(r.id))
   const toggle = (id: number) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  // filled in to cover the forecast, until the user types another quantity
+  const shown = (l: DraftLineRow) => qty[l.id] ?? String(l.fill_qty ?? l.qty)
+  const asNumber = (l: DraftLineRow) => Number(shown(l).replace(',', '.'))
   const saveQty = (l: DraftLineRow) => {
-    const v = Number((qty[l.id] ?? '').replace(',', '.'))
+    const v = asNumber(l)
     if (qty[l.id] === undefined || v === l.qty) return
     if (!(v > 0)) { setQty((q) => { const n = { ...q }; delete n[l.id]; return n }); invalidTo(setErr, 'Qty must be more than 0.', `Qty ${l.deskripsi_barang}`); return }
     act.update.mutate({ id: l.id, qty: v }, { onError: (e) => setErr(apiErrorMessage(e)) })
   }
+  // the Purchase Request should cover the forecast: what is picked, item by item, that leaves it short
+  const short = [...new Map(all.filter((l) => picked.has(l.id) && l.item_id != null && l.forecast != null && l.forecast < 0).map((l) => [l.item_id!, l])).values()].flatMap((l) => {
+    const same = all.filter((x) => x.item_id === l.item_id)
+    // drafts kept for later count too; of the lines here what stands in them now
+    const elsewhere = (l.in_drafts ?? 0) - same.reduce((s, x) => s + x.qty, 0)
+    const left = Math.round((-l.forecast! - elsewhere - same.reduce((s, x) => s + (asNumber(x) || 0), 0)) * 100) / 100
+    return left > 0 ? [`${l.deskripsi_barang} ${fmtQty(left)} ${l.satuan ?? ''}`.trim()] : []
+  })
   const submit = () => {
     setErr(null)
     if (!noPpb.trim()) return invalidTo(setErr, 'Fill in the Purchase Request No.')
-    act.submit.mutate({ line_ids: [...picked], no_ppb: noPpb.trim(), tgl_ppb: tglPpb, divisi: divisi.trim() || null, keterangan: keterangan.trim() || null }, {
+    act.submit.mutate({ line_ids: [...picked], quantities: Object.fromEntries(all.filter((l) => picked.has(l.id) && asNumber(l) > 0).map((l) => [l.id, asNumber(l)])), no_ppb: noPpb.trim(), tgl_ppb: tglPpb, divisi: divisi.trim() || null, keterangan: keterangan.trim() || null }, {
       onSuccess: () => { setOpen(false); setPicked(new Set()); setNoPpb('') },
       onError: (e) => setErr(apiErrorMessage(e)),
     })
@@ -128,14 +141,14 @@ export function DraftLinesList() {
                 <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={picked.has(l.id)} onChange={() => toggle(l.id)} aria-label={`Select ${l.deskripsi_barang}`} />
                 <span className="min-w-0">
                   <span className="block break-words font-medium">{l.deskripsi_barang}</span>
-                  <span className="block text-xs text-muted-foreground">{l.kode_barang ?? 'New item'}{l.kode_barang && ` · stock ${fmtQty(l.available)}`}{l.same_item_lines > 1 ? ` · has ${l.same_item_lines}× in the list` : ''}</span>
+                  <span className="block text-xs text-muted-foreground">{l.kode_barang ?? 'New item'}{l.kode_barang && <> · forecast <ForecastValue itemId={l.item_id} value={l.forecast} /></>}{l.same_item_lines > 1 ? ` · has ${l.same_item_lines}× in the list` : ''}</span>
                 </span>
               </label>
               <div className="flex items-end justify-between gap-3 pl-7">
                 <SourceCell l={l} />
                 <div className="flex shrink-0 items-center gap-1">
                   <Input className="h-8 w-16 text-right tabular-nums" inputMode="decimal" aria-label={`Qty ${l.deskripsi_barang}`}
-                    value={qty[l.id] ?? String(l.qty)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l)} />
+                    value={shown(l)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l)} />
                   <span className="text-xs text-muted-foreground">{l.satuan ?? ''}</span>
                   <button type="button" className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label={`Delete ${l.deskripsi_barang}`}
                     onClick={async () => { if (await confirmDialog({ message: `Delete "${l.deskripsi_barang}" from this list? This item will not be bought.`, danger: true })) act.remove.mutate(l.id) }}>
@@ -157,8 +170,8 @@ export function DraftLinesList() {
                   onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
                 <th className="w-1/2 min-w-[14rem] px-3 py-2.5 font-medium">Item</th>
                 <th className="min-w-[14rem] px-3 py-2.5 font-medium">Source</th>
-                <th className="px-3 py-2.5 text-right font-medium">Stock</th>
                 <th className="w-36 px-3 py-2.5 pr-14 text-right font-medium">Qty</th>
+                <th className="px-3 py-2.5 text-right font-medium">Forecast</th>
                 <th className="w-10 px-3 py-2.5"><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
@@ -176,14 +189,15 @@ export function DraftLinesList() {
                     </div>
                   </td>
                   <td className="px-3 py-3"><SourceCell l={l} /></td>
-                  <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-muted-foreground">{fmtQty(l.available)}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center justify-end gap-1">
                       <Input className="h-8 w-20 text-right tabular-nums" inputMode="decimal" aria-label={`Qty ${l.deskripsi_barang}`}
-                        value={qty[l.id] ?? String(l.qty)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l)} />
+                        value={shown(l)} onChange={(e) => setQty((q) => ({ ...q, [l.id]: e.target.value }))} onBlur={() => saveQty(l)} />
                       <span className="w-10 text-xs text-muted-foreground">{l.satuan ?? ''}</span>
                     </div>
+                    {l.fill_qty != null && qty[l.id] === undefined && <div className="mt-0.5 pr-11 text-right text-[11px] text-muted-foreground">asked {fmtQty(l.qty)}</div>}
                   </td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right"><ForecastValue itemId={l.item_id} value={l.forecast} /></td>
                   <td className="px-2 py-2">
                     <button type="button" className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-destructive" aria-label={`Delete ${l.deskripsi_barang}`}
                       onClick={async () => { if (await confirmDialog({ message: `Delete "${l.deskripsi_barang}" from this list? This item will not be bought.`, danger: true })) act.remove.mutate(l.id) }}>
@@ -209,6 +223,7 @@ export function DraftLinesList() {
           <div className="space-y-1"><Label htmlFor="sl-div">Division</Label><Input id="sl-div" value={divisi} maxLength={30} onChange={(e) => setDivisi(e.target.value)} placeholder="empty = follows its source" /></div>
           <div className="space-y-1"><Label htmlFor="sl-ket">Remarks</Label><Input id="sl-ket" value={keterangan} maxLength={2000} onChange={(e) => setKeterangan(e.target.value)} /></div>
         </div>
+        {short.length > 0 && <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">Still short of the forecast: {short.join(', ')}.</p>}
         {err && <p className="mt-3 text-sm text-destructive">{err}</p>}
       </Modal>
     </section>
@@ -378,6 +393,7 @@ export function PpbDraftPage() {
               <Ban className="size-4" /> Cancel draft
             </Button>
           )}
+          <TemplatePrintButton docType="PRDRAFT" id={d.id} />
         </>} />
       <SmartButtons type="ppb_draft" id={Number(id)} />
 

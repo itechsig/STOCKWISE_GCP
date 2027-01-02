@@ -12,6 +12,7 @@ import { DsaItemPicker, DsaStatusBadge } from '@/components/disassembly/DsaParts
 import { DsaFormModal } from '@/pages/disassembly/DisassemblyListPage'
 import { WarehouseGatePanel } from '@/components/WarehouseGatePanel'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DetailFallback } from '@/components/DetailFallback'
 import { Activity, DocPage, DocSection, FieldGrid, MetaList } from '@/components/doc/DocLayout'
 import { Chatter } from '@/components/documents/Chatter'
@@ -267,6 +268,7 @@ export function DisassemblyDetailPage() {
       {o.status === 'DONE' && o.posts_stock && !o.accurate_recorded && can('disassembly.validate') && <Button size="sm" variant="outline" onClick={() => setAsk('accurate')}><FileCheck2 className="size-4" /> Mark as entered in Accurate</Button>}
       {o.status === 'DONE' && o.posts_stock && !o.accurate_recorded && can('disassembly.cancel') && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('reverse')}><Undo2 className="size-4" /> Reverse</Button>}
       {open && can('disassembly.cancel') && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('cancel')}><Ban className="size-4" /> Cancel</Button>}
+      <TemplatePrintButton docType="DSA" id={o.id} />
     </>
   )
 

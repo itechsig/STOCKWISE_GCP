@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { ACTIVITY_LABEL, fmtDate, fmtQty, useBom, useBomStep, useSaveBom, type BomDetail, type MrpItem } from '@/features/mrp/api'
 import { BomStatusBadge, MrpItemPicker, Warn } from '@/components/mrp/MrpParts'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DetailFallback } from '@/components/DetailFallback'
 import { Activity, DocPage, DocSection, MetaList } from '@/components/doc/DocLayout'
 import { Button } from '@/components/ui/button'
@@ -179,8 +180,9 @@ function BomDetailView({ id }: { id: string }) {
   }
   if (isLoading || !b) return <div className="space-y-4"><BackLink to="/mrp/boms" label="Bills of Materials" /><DetailFallback loading={isLoading} /></div>
 
-  const actions = manage ? (
+  const actions = (
     <>
+      {manage && <>
       {b.status === 'DRAFT' && !editing && <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="size-4" /> Edit</Button>}
       {b.status === 'DRAFT' && !editing && (
         <Button size="sm" disabled={step.activate.isPending} onClick={async () => {
@@ -204,8 +206,10 @@ function BomDetailView({ id }: { id: string }) {
             step.remove.mutate(undefined, { onSuccess: () => { toast.success('Draft deleted.'); navigate('/mrp/boms') }, onError })
         }}><Trash2 className="size-4" /> Delete</Button>
       )}
+      </>}
+      <TemplatePrintButton docType="BOM" id={b.id} />
     </>
-  ) : undefined
+  )
 
   return (
     <DocPage back={{ to: '/mrp/boms', label: 'Bills of Materials' }} number={b.code}

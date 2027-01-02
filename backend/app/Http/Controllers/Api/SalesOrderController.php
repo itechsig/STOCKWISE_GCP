@@ -65,7 +65,7 @@ class SalesOrderController extends Controller
         $gate = app(WarehouseGate::class);
         $requests = $gate->requests(SalesOrderService::OWNER, $o->id);
         // the Delivery Orders made from those Item Requests
-        $dos = DB::table('item_request_fulfillments')->whereIn('item_request_id', array_column($requests, 'id'))->whereNotNull('no_npbg')->orderBy('id')->get(['no_npbg', 'status']);
+        $dos = DB::table('item_request_fulfillments')->whereIn('item_request_id', array_column($requests, 'id'))->whereNotNull('no_npbg')->orderBy('id')->get(['id', 'no_npbg', 'status', ...(\App\Services\SalesDeliveryService::ready() ? ['sd_number'] : [])]);
         $doIds = DB::table('npbg')->whereIn('no_npbg', $dos->pluck('no_npbg'))->groupBy('no_npbg')->selectRaw('no_npbg, MIN(id) id')->pluck('id', 'no_npbg');
         $lines = $o->rows()->with('item:id,product_kind')->get();
         // asked and shipped are known per item: an item on several lines fills them one after the other
@@ -141,6 +141,8 @@ class SalesOrderController extends Controller
             'dms' => $o->delivery_method === 'DELIVERY' && in_array($o->status, ['CONFIRMED', 'DONE'], true) ? DeliveryPull::state() : null,
             'shipments' => $this->service->shipments($o), 'can_deliver' => $o->status === 'CONFIRMED' && SalesOrderService::deliveredReady() && request()->user()->hasAnyPermission('so.process', 'item_request.handover'),
             'delivery_orders' => $dos->map(fn ($d) => ['no' => $d->no_npbg, 'id' => (int) ($doIds[$d->no_npbg] ?? 0), 'status' => $d->status])->values(),
+            // the delivery notes that go to the customer with the goods, by the id of the shipment
+            'sales_deliveries' => $dos->filter(fn ($d) => ($d->sd_number ?? null) !== null)->map(fn ($d) => ['id' => $d->id, 'number' => $d->sd_number])->values(),
             'activity' => DB::table('sales_order_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.sales_order_id', $o->id)->orderByDesc('e.id')
                 ->get(['e.id', 'e.action', 'e.note', 'e.created_at', 'u.name as user_name'])->map(fn ($e) => ['id' => $e->id, 'action' => $e->action, 'note' => $money || $e->action !== 'UPDATED' ? $e->note : null, 'user_name' => $e->user_name, 'at' => $this->iso($e->created_at)]),
         ]]);

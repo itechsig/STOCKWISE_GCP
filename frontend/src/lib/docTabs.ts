@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react'
 
 /** a document's own page: its number, clicked anywhere else, opens it in a new tab */
-const DOCUMENT = /^\/(item-requests|ppb|ppb\/drafts|npbg|ri|purchase-orders|purchase-returns|price-list\/drafts|sales-orders|sales-quotations|mrp\/orders|mrp\/boms|disassembly\/orders|stock-transfers|stock-adjustments|stock-opnames|important-requests)\/\d+$/
+const DOCUMENT = /^\/(item-requests|ppb|ppb\/drafts|npbg|ri|purchase-orders|purchase-returns|price-list\/drafts|sales-orders|sales-deliveries|sales-quotations|mrp\/orders|mrp\/boms|disassembly\/orders|stock-transfers|stock-adjustments|stock-opnames|important-requests)\/\d+$/
 
 /**
  * Whether a link from page `at` to `to` opens a document next to what the user is looking at. Not for a document opened

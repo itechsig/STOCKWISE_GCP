@@ -14,8 +14,31 @@ use Illuminate\Support\Facades\DB;
  */
 class OnOrder
 {
-    /** @return array<int, array{draft:float, ppb:float, po:float, total:float, docs:list<string>}> item id => quantities */
-    public static function byItem(?array $itemIds = null): array
+    /**
+     * The documents behind byItem of one item, each with its quantity.
+     *
+     * @return array{draft:list<array>, ppb:list<array>, po:list<array>}
+     */
+    public static function documents(int $itemId): array
+    {
+        $docs = ['draft' => [], 'ppb' => [], 'po' => []];
+        self::byItem([$itemId], function (string $kind, float $q, string $number, int $id, ?string $status = null) use (&$docs) {
+            $docs[$kind][$number] ??= ['id' => $id, 'number' => $number, 'status' => $status, 'qty' => 0.0];
+            $docs[$kind][$number]['qty'] = round($docs[$kind][$number]['qty'] + $q, 2);
+        });
+        $approval = PpbApprovalService::statusFor(collect(array_keys($docs['ppb'])));
+        foreach ($docs['ppb'] as $no => &$d) {
+            $d['status'] = ($approval[$no]['status'] ?? null) === 'DISETUJUI' ? 'APPROVED' : 'WAITING';
+        }
+
+        return array_map(array_values(...), $docs);
+    }
+
+    /**
+     * @param  ?\Closure(string, float, string, int, ?string=): void  $each  told every document line: kind, quantity, number, id, status
+     * @return array<int, array{draft:float, ppb:float, po:float, total:float, docs:list<string>}> item id => quantities
+     */
+    public static function byItem(?array $itemIds = null, ?\Closure $each = null): array
     {
         $out = [];
         $add = function (int $id, string $kind, float $q, ?string $doc) use (&$out) {
@@ -29,7 +52,8 @@ class OnOrder
         $only = fn ($q, string $col) => $itemIds === null ? $q : $q->whereIn($col, $itemIds);
 
         foreach ($only(DB::table('ppb_draft_lines as l')->join('ppb_drafts as d', 'd.id', '=', 'l.ppb_draft_id')
-            ->where('d.status', 'DRAFT')->whereNull('l.ppb_id')->whereNotNull('l.item_id'), 'l.item_id')->get(['l.item_id', 'l.qty', 'd.number']) as $r) {
+            ->where('d.status', 'DRAFT')->whereNull('l.ppb_id')->whereNotNull('l.item_id'), 'l.item_id')->get(['l.item_id', 'l.qty', 'd.number', 'd.id']) as $r) {
+            $each && $each('draft', (float) $r->qty, $r->number, (int) $r->id);
             $add((int) $r->item_id, 'draft', (float) $r->qty, "Draft {$r->number}");
         }
 
@@ -40,10 +64,11 @@ class OnOrder
             ->whereNotIn('p.no_ppb', $rejected)
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('purchase_order_items as x')->whereColumn('x.accurate_ppb_id', 'p.id'))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('purchase_order_items as y')->whereColumn('y.approved_ppb_id', 'p.id'));
-        foreach ($only($ppb, 'i.id')->get(['i.id', 'p.kuantitas', 'p.qty_diterima', 'p.no_ppb', 'p.unit_ratio']) as $r) {
+        foreach ($only($ppb, 'i.id')->get(['i.id', 'p.id as row_id', 'p.kuantitas', 'p.qty_diterima', 'p.no_ppb', 'p.unit_ratio']) as $r) {
             $left = (float) \App\Services\UomConverter::baseQty((float) $r->kuantitas - (float) ($r->qty_diterima ?? 0), $r->unit_ratio ?? 1);
             if ($left > 0) {
                 $add((int) $r->id, 'ppb', $left, "PPB {$r->no_ppb}");
+                $each && $each('ppb', $left, (string) $r->no_ppb, (int) $r->row_id);
             }
         }
 
@@ -51,8 +76,9 @@ class OnOrder
             ->whereNotNull('l.item_id')->whereColumn('l.qty_received', '<', 'l.qty')
             ->whereIn('o.status', [PpbApprovalService::WAITING, 'DRAFT', 'APPROVED', 'SENT', 'DIBELI', 'PARTIAL_RECEIVED'])
             ->whereNotIn('l.line_status', ['CLOSED', 'RECEIVED']);
-        foreach ($only($po, 'l.item_id')->get(['l.id as line_id', 'l.item_id', 'l.qty', 'l.qty_received', 'l.unit_id', 'l.unit_ratio', 'o.number', 'o.accurate_po_id']) as $r) {
-            $add((int) $r->item_id, 'po', self::leftInItemUnit($r), "PO {$r->number}");
+        foreach ($only($po, 'l.item_id')->get(['l.id as line_id', 'l.item_id', 'l.qty', 'l.qty_received', 'l.unit_id', 'l.unit_ratio', 'o.number', 'o.accurate_po_id', 'o.id as po_id', 'o.status']) as $r) {
+            $add((int) $r->item_id, 'po', $left = self::leftInItemUnit($r), "PO {$r->number}");
+            $each && $each('po', $left, (string) ($r->number ?? "PO #{$r->po_id}"), (int) $r->po_id, $r->status);
         }
 
         return $out;

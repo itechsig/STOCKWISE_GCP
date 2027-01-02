@@ -65,6 +65,10 @@ PPB: MENUNGGU ──Manager (APPROVE_MANAGER)──▶ MENUNGGU_DIREKTUR ──D
 Status PPB = log terakhir di `ppb_approvals`. `DISETUJUI` membuat entri PO **`MENUNGGU_PO`** (nomor PO/PPB/…, tanpa
 vendor / harga).
 
+**Forecast** (`Inventory\Forecast`, sejak 2027-01-02) = stok − sisa Item Request yang belum diserahkan + PR dan PO yang berjalan.
+Permintaan hanya dari Item Request (asal SO / MO ditampilkan). Draft PR tidak ikut dihitung. Di Draft PR, Qty terisi otomatis
+sebesar kekurangannya dan tetap bisa diubah.
+
 ## 4. Purchase Information → Purchase Order — `PoDraftService`, `PurchaseOrderService`
 
 ```
@@ -82,6 +86,9 @@ DRAFT ──reject──▶ (kembali DRAFT dengan catatan)   ·  sebelum ada RI 
 
 - **RI langsung final**: dibuat = stok masuk (`RECEIVING`) ke gudang yang dipilih, SN dicatat, `qty_received` PO
   naik. Tidak ada approval. Sumber lain: hasil / sisa MO, Disassembly, pengganti retur, barang bekas.
+- **Gudang** (sejak 2027-01-02): item baru tidak wajib punya gudang; RI yang menentukan. Item yang sudah punya gudang tetapi
+  RI-nya ke gudang lain: pengguna ditanya dulu per item mau disimpan di mana; tanpa jawaban server menolak (`warehouse_id`).
+  Gudang di Product Master tidak ikut berubah.
 - **Koreksi / batal RI**: `PENDING` (gudang, alasan) ──orang lain dengan `ri.correct_approve`──▶ `APPROVED`
   (`RI_CORRECTION_IN` / `_OUT`, PO dan SN ikut) · `REJECTED` · `CANCELLED` (ditarik pengaju).
 - **Retur pembelian**: `DIBUAT ──▶ DIKIRIM` (stok keluar, SN ikut) `──▶ SELESAI` (GANTI_BARANG lewat
@@ -117,6 +124,10 @@ CANCELLED sebelum ada yang diserahkan
 
 Harga diambil dari Sales Information. `CONFIRMED` membuat Item Request (customer + tipe "Penjualan"); stok keluar di
 serah terima Delivery Order. SO sendiri tidak menggerakkan stok.
+
+**Sales Delivery (SD, surat jalan)** — `SalesDeliveryService`, sejak 2027-01-02: terbentuk sendiri begitu barang SO disiapkan,
+satu per pengiriman, nomor `SD/<bulan>/<tahun>/<urut>`, tanpa harga dan tanpa gerakan stok. Status mengikuti pengirimannya:
+PREPARED → READY → SHIPPED → DELIVERED. Nomornya ikut ke DMS (`delivery_note_number`).
 
 **Ke DMS (API):** sistem pengiriman baru menerima SO setelah gudang menyiapkan barangnya (hak `only:sales_orders.prepared`),
 bukan saat `CONFIRMED`. `progress`: IN_VERIFICATION → IN_REQUEST_APPROVAL → WAITING_PURCHASE → **READY_FOR_PICKUP**

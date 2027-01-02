@@ -8,6 +8,7 @@ import { LastUpdate } from '@/components/purchasing/LastUpdate'
 import { UomConvert } from '@/components/purchasing/UomConvert'
 import { PageHeader } from '@/components/PageHeader'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DataTable, type Column } from '@/components/DataTable'
 import { RowCards } from '@/components/RowCards'
 import { useInfiniteRows } from '@/components/InfiniteRows'
@@ -370,6 +371,7 @@ export function PriceListDraftPage() {
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setStep('return')}><Undo2 className="size-4" /> Return</Button>
           <Button size="sm" disabled={busy || unpicked > 0} title={unpicked ? `Pick a vendor for ${unpicked} more item(s)` : undefined} onClick={() => setStep('approve')}><BadgeCheck className="size-4" /> Approve</Button>
         </>}
+        <TemplatePrintButton docType="PI" id={d.id} />
       </>} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <StatusBadge status={d.status} />

@@ -222,7 +222,7 @@ export function PrintDocButton({ url, docType, autoOpen = false, hideTrigger = f
     <div className="inline-flex flex-col items-end gap-1">
       <div className="flex items-center gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={loadAndOpen}>
-          <Printer className="size-4" /> {busy ? 'Preparing…' : 'Print'}
+          <Printer className="size-4" /> {busy ? 'Preparing…' : 'Form paper'}
         </Button>
         <button
           type="button"

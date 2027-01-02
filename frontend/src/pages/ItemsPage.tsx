@@ -10,6 +10,7 @@ import { ItemNamesCell } from '@/components/items/ItemNames'
 import { ItemHistoryModal } from '@/components/ItemHistoryModal'
 import { ItemSerialsModal } from '@/components/ItemSerialsModal'
 import { ExportBar } from '@/components/export/ExportBar'
+import { ForecastValue } from '@/components/ForecastValue'
 import { PageHeader } from '@/components/PageHeader'
 import { DataTable, type Column } from '@/components/DataTable'
 import { cn } from '@/lib/utils'
@@ -224,14 +225,7 @@ export function ItemsPage() {
       className: 'whitespace-nowrap',
       cell: (r) => {
         if (r.forecast_qty == null || r.product_kind === 'JASA') return '—'
-        const inc = r.incoming
-        const parts = [inc?.ppb ? `+${inc.ppb} Purchase Request` : '', inc?.po ? `+${inc.po} PO` : ''].filter(Boolean)
-        return (
-          <span className="tabular-nums" title={inc?.total ? `QTY ${r.stock_qty ?? 0} + ${parts.join(' ')} (already approved): ${inc.docs.join(', ')}` : undefined}>
-            {r.forecast_qty}
-            {parts.length > 0 && <span className="ml-1 text-xs text-muted-foreground">({parts.join(', ')})</span>}
-          </span>
-        )
+        return <ForecastValue itemId={r.id} value={r.forecast_qty} />
       },
     },
     {

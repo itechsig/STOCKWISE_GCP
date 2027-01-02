@@ -52,11 +52,31 @@ class PpbDraftController extends Controller
         $bySource = $all->countBy($typeOf)->all();
         $rows = $request->filled('source') ? $all->filter(fn ($l) => $typeOf($l) === strtoupper((string) $request->input('source')))->values() : $all;
         $sameItem = $rows->whereNotNull('item_id')->countBy('item_id');
+        $forecast = \App\Services\Inventory\Forecast::byItem($all->pluck('item_id')->filter()->all());
+        // a Jasa has no stock, so no forecast
+        $services = \App\Models\Item::whereIn('id', array_keys($forecast))->where('product_kind', 'JASA')->pluck('id')->flip();
+        $units = \App\Models\Item::with('unit:id,code')->whereIn('id', array_keys($forecast))->get(['id', 'unit_id'])->mapWithKeys(fn ($i) => [$i->id => $i->unit?->code]);
+        // the first line of an item takes what its drafts do not cover of the forecast yet; only in the item's own unit
+        $filled = [];
+        $fill = function (PpbDraftLine $l) use ($forecast, $services, $units, &$filled): ?float {
+            $f = $forecast[$l->item_id ?? 0] ?? null;
+            if (! $f || isset($services[$l->item_id]) || isset($filled[$l->item_id]) || mb_strtoupper(trim((string) $l->satuan)) !== mb_strtoupper((string) ($units[$l->item_id] ?? ''))) {
+                return null;
+            }
+            $filled[$l->item_id] = true;
+            $short = round(-$f['forecast'] - $f['draft'], 2);
+
+            return $short > 0 ? round((float) $l->qty + $short, 2) : null;
+        };
 
         return response()->json(['data' => $rows->map(fn (PpbDraftLine $l) => [
             'id' => $l->id, 'item_id' => $l->item_id, 'kode_barang' => $l->kode_barang, 'deskripsi_barang' => $l->deskripsi_barang,
             'qty' => $l->qty, 'satuan' => $l->satuan, 'catatan' => $l->catatan, 'basis' => $l->basis,
             'available' => $l->item?->snapshot?->stock_known ? (float) $l->item->snapshot->available : null,
+            'forecast' => isset($services[$l->item_id ?? 0]) ? null : ($forecast[$l->item_id ?? 0]['forecast'] ?? null),
+            'in_drafts' => $forecast[$l->item_id ?? 0]['draft'] ?? null,
+            // the quantity that covers the forecast: filled in, the user may change it
+            'fill_qty' => $fill($l),
             // the same item is in this list more than once (worth one PPB together)
             'same_item_lines' => $l->item_id ? (int) $sameItem[$l->item_id] : 1,
             'source' => [
@@ -83,6 +103,8 @@ class PpbDraftController extends Controller
         $data = $request->validate([
             'line_ids' => ['required', 'array', 'min:1', 'max:200'],
             'line_ids.*' => ['integer'],
+            // as they stand on the page: line id => quantity
+            'quantities' => ['sometimes', 'array', 'max:200'], 'quantities.*' => ['numeric', 'min:0.01', 'max:999999999'],
             'no_ppb' => ['required', 'string', 'max:60'],
             'tgl_ppb' => ['required', 'date'],
             'divisi' => ['nullable', 'string', 'max:30'],

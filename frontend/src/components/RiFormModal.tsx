@@ -2,7 +2,8 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Camera, CheckCircle2, ChevronDown, FileText, Loader2, Printer, Search, Upload, X } from 'lucide-react'
 import { filledSerials, RiSerialEntry, RiSerialExcelButtons, serialProblem } from '@/components/RiSerialEntry'
 import { photoToDataUrl } from '@/components/tracking/EvidencePhoto'
-import { downloadRiSerialTemplate, importRiSerials, RI_NEW_SOURCES, RI_SOURCE, useCreateRi, useCreateRiFromPo, useRiMoLeftovers, useRiPoOrders, useRiUsedReturnLines, useRiWarehouses, useTypedConversion, riJenis, type Ri, type RiCreatePayload, type RiFromPoPayload, type RiMoLeftover, type RiPoOrder, type RiSource, type RiUsedReturnLine } from '@/features/ri/api'
+import { downloadRiSerialTemplate, importRiSerials, RI_NEW_SOURCES, RI_SOURCE, useCreateRi, useCreateRiFromPo, useRiMoLeftovers, useRiPoOrders, useRiUsedReturnLines, useRiWarehouses, useItemWarehouse, useTypedConversion, riJenis, type Ri, type RiCreatePayload, type RiFromPoPayload, type RiMoLeftover, type RiPoOrder, type RiSource, type RiUsedReturnLine } from '@/features/ri/api'
+import { StoreWhere, type OtherWarehouse } from '@/components/ri/StoreWhere'
 import { cn } from '@/lib/utils'
 import { useItemLookup, type ItemLookupResult } from '@/features/inventory/api'
 import { saveOnce } from '@/lib/duplicate'
@@ -70,8 +71,10 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
   const create = useCreateRi()
 
   const [divisi, setDivisi] = useState<'NA' | 'ATK' | 'NV'>('NV')
-  // where the goods go ('' = each item's default warehouse)
-  const [warehouseId, setWarehouseId] = useState('')
+  // where the goods go: null = not touched, then the warehouse the items are kept in
+  const [pickedWh, setPickedWh] = useState<string | null>(null)
+  // items kept in another warehouse than the one picked: asked before saving
+  const [asking, setAsking] = useState<{ items: OtherWarehouse[]; save: (picked: Record<number, number>) => void } | null>(null)
   const warehouses = useRiWarehouses(open)
   const [vendor, setVendor] = useState('')
   const [noPo, setNoPo] = useState('')
@@ -133,6 +136,14 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
   // one serial number per unit in stock, in the item's own unit
   const manualSnQty = source === 'MANUAL' ? stockUnits(typed.data?.mode, manualCount, Number(kuantitas), typed.data?.unit_ratio) : Number(kuantitas)
   const manualMustSn = source !== 'BEKAS' && snCode != null && snCode === kodeBarang.trim()
+  const kept = useItemWarehouse(kodeBarang.trim(), open && source !== 'PO')
+  // where each item being received is kept; null = it has no warehouse yet. An item outside the master makes no stock.
+  const typedLines = poOrder?.lines.filter((l) => Number((poQty[l.id] ?? '').replace(',', '.')) > 0) ?? []
+  const homes: (number | null)[] = source === 'PO' ? (typedLines.length ? typedLines : poOrder?.lines.filter((l) => l.remaining > 0) ?? []).filter((l) => l.item_id).map((l) => l.warehouse_id ?? null)
+    : kept.data ? [kept.data.warehouse_id] : []
+  const allKept = homes.length > 0 && homes.every((h) => h !== null)
+  const warehouseId = pickedWh ?? (allKept && new Set(homes).size === 1 ? String(homes[0]) : '')
+  const codeOf = (id: number) => warehouses.data?.find((w) => w.id === id)?.code ?? `#${id}`
   // a count belongs to the item and unit it was typed for
   useEffect(() => setManualCount(EMPTY_COUNT), [kodeBarang, satuan])
   // success screen -> print preview (replaces it, never stacked on / inside it)
@@ -143,7 +154,7 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
 
   useEffect(() => {
     if (!open) return
-    setDivisi('NV'); setVendor(''); setNoPo(''); setNoSuratJalan(''); setWarehouseId('')
+    setDivisi('NV'); setVendor(''); setNoPo(''); setNoSuratJalan(''); setPickedWh(null); setAsking(null)
     setKodeBarang(''); setDeskripsiBarang(''); setActiveField(null)
     setKuantitas(''); setSatuan(''); setHargaSatuan(''); setNoSeri([]); setManualHasSn(false); setSerialsOpen(null); setPemeriksa('')
     setTglRi(new Date().toISOString().slice(0, 10)); setKeterangan(''); setErr(null); setCreatedDoc(null); setPrinting(false)
@@ -316,6 +327,15 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
   // one serial number per unit in stock: the count, or the quantity at its fixed ratio
   const snQty = (l: RiPoOrder['lines'][number]) => stockUnits(l.mode, countOf(l), typedQty(l.id), l.unit_ratio)
 
+  /** saves, after asking where the goods go that are kept in another warehouse than the one picked */
+  function askWhere(items: { key: number; item: string; home: number | null }[], save: (picked?: Record<number, number>) => void) {
+    const chosen = Number(warehouseId) || null
+    if (!chosen && items.some((i) => i.home === null)) return invalidTo(setErr, 'Choose the warehouse the goods go into.', 'Into warehouse')
+    const other = chosen ? items.flatMap((i) => (i.home !== null && i.home !== chosen ? [{ key: i.key, item: i.item, home: i.home, chosen }] : [])) : []
+    if (other.length === 0) return save()
+    setAsking({ items: other, save })
+  }
+
   function submitFromPo() {
     if (!poOrder) return invalidTo(setErr, 'Find and select the PO first, or change the source to Manual.', 'Search PO')
     const lines = poOrder.lines.flatMap((l) => {
@@ -340,7 +360,8 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
       tgl_ri: tglRi || null, keterangan: keterangan.trim() || null, lines, documents: docs, client_key: clientKey, warehouse_id: Number(warehouseId) || null,
     }
     // never the same delivery twice (two admins, one delivery): the server asks first
-    saveOnce(createFromPo.mutate, payload, setCreatedDoc, setErr)
+    const save = (to: Record<number, number> = {}) => saveOnce(createFromPo.mutate, { ...payload, lines: lines.map((l) => (to[l.purchase_order_item_id] ? { ...l, warehouse_id: to[l.purchase_order_item_id] } : l)) }, setCreatedDoc, setErr)
+    askWhere(poOrder.lines.filter((l) => l.item_id && lines.some((x) => x.purchase_order_item_id === l.id)).map((l) => ({ key: l.id, item: l.deskripsi, home: l.warehouse_id ?? null })), save)
   }
 
   function submit() {
@@ -391,7 +412,8 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
       ...(source === 'MANUAL' ? countPayload(typed.data?.mode, manualCount, Number(kuantitas)) : {}),
     }
     // never the same document twice (two admins, one request): the server asks first
-    saveOnce(create.mutate, payload, setCreatedDoc, setErr)
+    askWhere(kept.data ? [{ key: MANUAL_KEY, item: deskripsiBarang.trim(), home: kept.data.warehouse_id }] : [],
+      (to) => saveOnce(create.mutate, to ? { ...payload, warehouse_id: to[MANUAL_KEY], warehouse_checked: true } : payload, setCreatedDoc, setErr))
   }
 
   if (createdDoc && printing && open) {
@@ -796,9 +818,9 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
               </Select>
             </Field>
             <Field label="Receipt date"><Input type="date" value={tglRi} onChange={(e) => setTglRi(e.target.value)} /></Field>
-            <Field label="Into warehouse">
-              <Select aria-label="Into warehouse" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-                <option value="">Item's default warehouse</option>
+            <Field label="Into warehouse *">
+              <Select aria-label="Into warehouse" value={warehouseId} onChange={(e) => setPickedWh(e.target.value)}>
+                <option value="">{allKept && new Set(homes).size > 1 ? "Each item's own warehouse" : 'Choose the warehouse'}</option>
                 {warehouses.data?.map((w) => <option key={w.id} value={w.id}>{w.code}{w.name && w.name !== w.code ? ` — ${w.name}` : ''}</option>)}
               </Select>
             </Field>
@@ -857,6 +879,7 @@ export function RiFormModal({ open, onClose, replacement = null }: Props) {
         )}
 
         {err && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+        {asking && <StoreWhere items={asking.items} codeOf={codeOf} onClose={() => setAsking(null)} onDone={(to) => { setAsking(null); asking.save(to) }} />}
       </div>
     </Modal>
   )

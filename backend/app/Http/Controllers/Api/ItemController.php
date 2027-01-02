@@ -190,6 +190,12 @@ class ItemController extends Controller
         ]]);
     }
 
+    /** GET /items/{item}/forecast — what the forecast is made of, document by document. */
+    public function forecast(Item $item): JsonResponse
+    {
+        return response()->json(['data' => \App\Services\Inventory\Forecast::explain($item->load('unit:id,code'))]);
+    }
+
     public function history(Request $request, Item $item): JsonResponse
     {
         $code = $item->code;

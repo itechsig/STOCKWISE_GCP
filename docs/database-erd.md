@@ -9,34 +9,34 @@ Stockwise schema (60+ tables from prior phases), see `docs/erd.md`.
 │  (staging, MySQL)    │        │  — schema unchanged,      │
 │  ITEMNO (PK, varchar)│        │    3 columns added:       │
 │  ITEMDESCRIPTION     │───┐    │  id (PK)                  │
-│  UNIT1                │   │    │  code UNIQUE  ◄───────────┼─ matched against ITEMNO
+│  UNIT1               │   │    │  code UNIQUE  ◄───────────┼─ matched against ITEMNO
 │  QUANTITY            │   └───▶│  description               │  (99.98% exact match,
 │  ONORDER             │        │  ... (all existing cols)   │   verified — not guessed)
 │  SUSPENDED           │        │  accurate_synced_at (new)  │
 │  ...(30+ more cols,  │        │  accurate_qty_onhand (new) │
 │   see GDB_ANALYSIS.md│        │  accurate_qty_onorder(new) │
 │   for the full list) │        └──────────────┬────────────┘
-└──────────────────────┘                       │
-                                                │ 1
-┌──────────────────────┐                       │
-│  sync_batches         │                       │
-│  id (PK)              │                       │
-│  sync_code UNIQUE      │                       │
-│  source (=accurate)    │                       │
+└──────────────────────┘                           
+                                                  │ 1
+┌──────────────────────┐                          │
+│  sync_batches         │                         │
+│  id (PK)              │                         │
+│  sync_code UNIQUE      │                        │
+│  source (=accurate)    │                        │
 │  status (enum)          │                       │
 │  started_at/finished_at │                       │
 │  total/inserted/updated/│                       │
 │   skipped/error_records │                       │
 │  error_message          │                       │
 │  created_by → users.id  │                       │
-└──────────┬───────────┘                       │
-           │ 1                                  │
-           │                                     │
-           │ N                                   │ (referenced conceptually via
-           ▼                                     │  sync_logs.source_id = items.code,
-┌──────────────────────┐                       │  no formal FK — source_id is a
-│  sync_logs             │                       │  business key, not a Stockwise id)
-│  id (PK)               │                       │
+└──────────┬───────────┘                          │
+           │ 1                                    │
+           │                                      │
+           │ N                                    │ (referenced conceptually via
+           ▼                                      │  sync_logs.source_id = items.code,
+┌────────────────────   ──┐                       │  no formal FK — source_id is a
+│  sync_logs              │                       │  business key, not a Stockwise id)
+│  id (PK)                │                       │
 │  sync_batch_id → sync_batches.id (FK, cascade) │
 │  entity (="item")       │
 │  source_id (=ITEMNO)    │
@@ -45,7 +45,7 @@ Stockwise schema (60+ tables from prior phases), see `docs/erd.md`.
 │  message                │
 │  old_data / new_data (JSON) │
 │  created_at             │
-└──────────────────────┘
+└──────────────────────   ┘
 ```
 
 ## Notes

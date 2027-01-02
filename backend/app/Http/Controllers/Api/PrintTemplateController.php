@@ -228,6 +228,7 @@ class PrintTemplateController extends Controller
     {
         $user = $request->user();
         $this->viewable($user, $type);
+        abort_unless(PrintCatalog::canViewDoc($user, $type, $id), 403, 'Tidak punya akses ke dokumen ini.');
         $doc = PrintCatalog::load($type, $id);
         abort_if($doc === null, 404, 'Dokumen tidak ditemukan.');
         $want = (int) $request->integer('template');

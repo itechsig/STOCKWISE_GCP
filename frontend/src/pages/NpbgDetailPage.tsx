@@ -125,7 +125,7 @@ export function NpbgDetailPage() {
           <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="size-4" /> Edit</Button>
         )}
         <PrintDocButton url={`/api/npbg/${npbg.id}/print`} docType="npbg" />
-        <TemplatePrintButton docType="DO" label="Design" id={npbg.id} />
+        <TemplatePrintButton docType="DO" id={npbg.id} />
       </>}
       aside={<>
         <DocSection title="Information">

@@ -114,11 +114,21 @@ export function useRiWarehouses(enabled = true) {
   })
 }
 
+/** Where an item is kept (Product Master): null = not in the master, warehouse_id null = no warehouse set yet. */
+export function useItemWarehouse(code: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['ri', 'item-warehouse', code], enabled: enabled && code.length >= 2, staleTime: 30_000,
+    queryFn: async () => (await api.get<{ data: { warehouse_id: number | null } | null }>('/api/ri/item-warehouse', { params: { code } })).data.data,
+  })
+}
+
 /** Payload untuk membuat RI manual (penerimaan barang yang tidak lewat Accurate). */
 export interface RiCreatePayload extends CountPayload {
   client_key?: string
   /** where the goods go (empty: the item's default warehouse, else the first) */
   warehouse_id?: number | null
+  /** asked and answered: the item is kept in another warehouse */
+  warehouse_checked?: boolean
   /** confirmed: not the same as a recent look-alike (App\Support\DuplicateGuard) */
   allow_duplicate?: boolean
   divisi: 'NA' | 'ATK' | 'NV'
@@ -236,6 +246,8 @@ export interface RiPoOrder {
   status: string
   lines: ({ id: number; kode_barang: string | null; deskripsi: string; satuan: string | null; no_ppb: string | null; vendor?: string | null; qty: number; received: number; remaining: number; unit_price: number | null
     item_id?: number | null
+    /** where the Product Master keeps the item */
+    warehouse_id?: number | null
     /** what was requested, in the item's own unit, when the PO orders it in another */
     requested_base_qty?: number | null
     /** the item is tracked by serial number (Master Barang): "Has SN" starts ticked */
@@ -298,7 +310,7 @@ export interface RiFromPoPayload {
   keterangan?: string | null
   /** each item received with its own proof photos (1 to 3) */
   /** the count: how many of the item's own unit (what goes to stock), per package when it was counted so */
-  lines: ({ purchase_order_item_id: number; qty: number; serials?: string[]; photos: string[] } & CountPayload)[]
+  lines: ({ purchase_order_item_id: number; qty: number; serials?: string[]; photos: string[]; /** picked for this item, after being asked */ warehouse_id?: number } & CountPayload)[]
   /** the form's own key: sent twice, received once */
   client_key?: string
   warehouse_id?: number | null

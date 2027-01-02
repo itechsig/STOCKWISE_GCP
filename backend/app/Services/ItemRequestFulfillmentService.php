@@ -229,6 +229,10 @@ class ItemRequestFulfillmentService
                         'item_request_id' => $request->id, 'seq' => $seq, 'status' => 'DISIAPKAN', 'no_npbg' => $noNpbg,
                         'prepared_by' => $user?->id, 'prepared_at' => now(),
                     ]);
+                    // the goods of a Sales Order go out with their own delivery note (SD)
+                    if (($origin['type'] ?? null) === RequestOrigin::SO) {
+                        SalesDeliveryService::number($f, $origin['id'], $user);
+                    }
                 }
                 foreach ($give as [$l, $qty]) {
                     $npbg = Npbg::create([
@@ -486,6 +490,7 @@ class ItemRequestFulfillmentService
                 $parts[] = ($line?->deskripsi_barang ?? '-').' '.$this->num($qty);
             }
             if (! $f->lines()->exists()) {
+                SalesDeliveryService::gone($f, RequestOrigin::isSale($request) ? RequestOrigin::of($request)['id'] : null, $user);
                 $f->delete(); // nothing to hand over after all
             } else {
                 // the proof of this time; one of an earlier time (goods were added since) does not count any more

@@ -91,6 +91,8 @@ import { DisassemblyDetailPage } from '@/pages/disassembly/DisassemblyDetailPage
 import { DisassemblyHistoryPage } from '@/pages/disassembly/DisassemblyHistoryPage'
 import { RequestStatusPage } from '@/pages/RequestStatusPage'
 import { APPROVAL_PERMISSIONS } from '@/features/itemRequests/api'
+import { SalesDeliveryListPage } from '@/pages/sales/SalesDeliveryListPage'
+import { SalesDeliveryDetailPage } from '@/pages/sales/SalesDeliveryDetailPage'
 import { SalesOrderListPage } from '@/pages/sales/SalesOrderListPage'
 import { SalesOrderDetailPage } from '@/pages/sales/SalesOrderDetailPage'
 import { SalesOrderFormPage } from '@/pages/sales/SalesOrderFormPage'
@@ -375,6 +377,8 @@ export const router = createBrowserRouter([
             children: [
               { path: '/sales-orders', element: <SalesOrderListPage /> },
               { path: '/sales-orders/:id', element: <SalesOrderDetailPage /> },
+              { path: '/sales-deliveries', element: <SalesDeliveryListPage /> },
+              { path: '/sales-deliveries/:id', element: <SalesDeliveryDetailPage /> },
             ],
           },
           {

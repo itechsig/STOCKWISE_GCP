@@ -448,6 +448,9 @@ final class PrintExpression
         }
     }
 
+    /** the key of a record's own plain text */
+    public const PLAIN = '_text';
+
     /** a value as plain text (no format by type) */
     public static function str(mixed $v): string
     {
@@ -455,6 +458,7 @@ final class PrintExpression
             $v === null => '',
             is_bool($v) => $v ? 'Ya' : 'Tidak',
             is_float($v) => self::fmtNumber($v, 2),
+            is_array($v) && isset($v[self::PLAIN]) => $v[self::PLAIN],
             is_array($v) => implode(', ', array_filter(array_map(fn ($x) => self::str($x), $v), fn ($s) => $s !== '')),
             $v instanceof CarbonInterface => $v->format('d/m/Y'),
             default => (string) $v,

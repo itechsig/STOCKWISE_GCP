@@ -289,6 +289,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
 
     Route::get('/items/lookup', [ItemController::class, 'lookup'])
         ->middleware('permission:item.lookup|item.view')->name('api.items.lookup');
+    Route::get('/items/{item}/forecast', [ItemController::class, 'forecast'])->whereNumber('item')->middleware('permission:item.view|ppb.create')->name('api.items.forecast');
     Route::middleware('permission:item.view')->group(function () {
         Route::get('/items', [ItemController::class, 'index'])->name('api.items.index');
         Route::get('/items/accurate-categories', [ItemController::class, 'accurateCategoryOptions'])->name('api.items.accurate-categories');
@@ -725,6 +726,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/items/{item}/conversion-history', [RiController::class, 'conversionHistory'])->whereNumber('item')
         ->middleware('permission:ri.view|ri.create|po.view|rfq.view')->name('api.items.conversion-history');
     Route::get('/ri/conversion', [RiController::class, 'conversionOf'])->middleware('permission:ri.create')->name('api.ri.conversion');
+    Route::get('/ri/item-warehouse', [RiController::class, 'itemWarehouse'])->middleware('permission:ri.create')->name('api.ri.item-warehouse');
     Route::get('/ri/warehouses', [RiController::class, 'warehouses'])->middleware('permission:ri.create')->name('api.ri.warehouses');
     // Koreksi RI: asked by the warehouse, applied when somebody else approves it (503 until its migration ran)
     Route::get('/ri/{ri}/corrections', [RiCorrectionController::class, 'index'])->middleware('permission:ri.view|ri.correct|ri.correct_approve')->name('api.ri.corrections');
@@ -1036,6 +1038,13 @@ Route::middleware('auth:sanctum')->group(function (): void {
     });
 
     // Sales Order — SalesOrderService. Its goods leave through Item Request → Delivery Order (Penjualan).
+    // SD: the delivery note of a shipment, made by itself from the Sales Order
+    Route::prefix('sales-deliveries')->middleware('permission:so.view')->group(function (): void {
+        $c = \App\Http\Controllers\Api\SalesDeliveryController::class;
+        Route::get('/', [$c, 'index'])->name('api.sales-deliveries.index');
+        Route::get('/{delivery}', [$c, 'show'])->whereNumber('delivery')->name('api.sales-deliveries.show');
+        Route::get('/{delivery}/photo/{slot}', [$c, 'photo'])->whereNumber('delivery')->whereIn('slot', ['ready', 'handover', 'signature', 'delivered'])->name('api.sales-deliveries.photo');
+    });
     Route::prefix('sales-orders')->group(function (): void {
         $c = SalesOrderController::class;
         Route::get('/', [$c, 'index'])->middleware('permission:so.view')->name('api.sales-orders.index');

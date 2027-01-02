@@ -111,7 +111,7 @@ final class TemplateRenderer
             default => match (true) {
                 $value instanceof CarbonInterface => $value->format('d/m/Y'),
                 is_float($value) || is_int($value) => PrintExpression::fmtNumber((float) $value, 2),
-                is_array($value) => array_is_list($value) ? implode(', ', array_filter(array_map(fn ($x) => self::format($x, $type), $value), fn ($x) => $x !== '')) : '',
+                is_array($value) => array_is_list($value) ? implode(', ', array_filter(array_map(fn ($x) => self::format($x, $type), $value), fn ($x) => $x !== '')) : ($value[PrintExpression::PLAIN] ?? ''),
                 default => PrintExpression::str($value),
             },
         };

@@ -64,7 +64,7 @@ export function RiDetailPage() {
           <Button asChild size="sm" variant="outline"><Link to={`/purchase-returns/new?ri=${encodeURIComponent(ri.no_ri)}`}><Undo2 className="size-4" /> Return items</Link></Button>
         )}
         <PrintDocButton url={`/api/ri/${ri.id}/print`} docType="ri" />
-        <TemplatePrintButton docType="RI" label="Design" id={ri.id} />
+        <TemplatePrintButton docType="RI" id={ri.id} />
       </>}
     >
       <SmartButtons type="receipt" id={riId} />

@@ -19,6 +19,7 @@ import { VerifySerials } from '@/components/itemRequests/VerifySerials'
 import { askedQty } from '@/lib/askedText'
 import { RequestStatusBadge } from '@/pages/ItemRequestListPage'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { ItemPicker } from '@/components/ItemPicker'
 import { ItemFormModal } from '@/components/ItemFormModal'
 import { Button } from '@/components/ui/button'
@@ -937,7 +938,7 @@ export function ItemRequestDetailPage() {
           </div>
           <p className="mt-0.5 text-sm text-muted-foreground">{isSale(req) ? req.origin?.customer ?? '-' : [req.requester_name, req.divisi].filter(Boolean).join(' · ')}</p>
           </div>
-          <SmartButtons type="item_request" id={Number(id)} />
+          <div className="flex flex-wrap items-center gap-2"><SmartButtons type="item_request" id={Number(id)} /><TemplatePrintButton docType="REQ" id={req.id} /></div>
         </header>
 
         {/* ---- your part, then the Chatter (right); on a phone the Chatter drops under the request */}

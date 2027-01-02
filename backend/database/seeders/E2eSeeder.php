@@ -57,6 +57,7 @@ class E2eSeeder extends Seeder
 
         $site = Site::where('code', 'SIG-SDA')->firstOrFail();
         $warehouse = Warehouse::updateOrCreate(['code' => 'E2E-GU'], ['site_id' => $site->id, 'name' => 'Gudang E2E', 'is_active' => true]);
+        Warehouse::updateOrCreate(['code' => 'E2E-G2'], ['site_id' => $site->id, 'name' => 'Gudang E2E 2', 'is_active' => true]);
         $parent = Category::updateOrCreate(['path' => 'E2E'], ['name' => 'E2E', 'level' => 1, 'parent_id' => null, 'is_active' => true]);
         $category = Category::updateOrCreate(['path' => 'E2E > Sparepart'], ['name' => 'Sparepart', 'level' => 2, 'parent_id' => $parent->id, 'is_active' => true]);
         Vendor::updateOrCreate(['name' => 'PT E2E Supplier'], ['code' => 'E2E-V1', 'is_active' => true, 'source' => 'e2e']);

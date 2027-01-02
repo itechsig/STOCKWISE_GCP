@@ -1,4 +1,4 @@
-import { CalendarClock, Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2 } from 'lucide-react'
+import { CalendarClock, Factory, Layers, PackageMinus, BookOpen, ClipboardCheck, ClipboardList, ClipboardPen, History, FolderTree, Handshake, LayoutDashboard, type LucideIcon, Package, PackageCheck, PackageOpen, Settings, ShoppingCart, Store, Undo2, Users, BookOpenCheck, ShieldCheck, ClipboardType, Ruler, Scale, Tags, ShieldAlert, Contact, TrendingUp, Truck, ArrowLeftRight, Warehouse as WarehouseIcon, FileSignature, BookOpenText, ListTree, Settings2, Coins, BookText, Landmark, Plug, Activity, Globe, Webhook, RefreshCw, ScrollText, FileCode2 } from 'lucide-react'
 
 /** One menu entry: the sidebar, the breadcrumb and the menu search all read this. */
 export interface NavItem {
@@ -129,6 +129,7 @@ export const NAV: NavGroup[] = [
     items: [
       { to: '/sales-quotations', label: 'Quotations', icon: FileSignature, keywords: 'sq sales quotation penawaran harga pelanggan approval direktur', permissions: ['sq.view'] },
       { to: '/sales-orders', label: 'Sales Orders', icon: TrendingUp, keywords: 'so sales order penjualan pesanan pelanggan jual', permissions: ['so.view'] },
+      { to: '/sales-deliveries', label: 'Sales Deliveries', icon: Truck, keywords: 'sd surat jalan sales delivery pengiriman kirim pelanggan driver', permissions: ['so.view'] },
       { to: '/sales-information', label: 'Sales Information', icon: BookOpenText, keywords: 'si sales information harga referensi spesifikasi syarat pelanggan', permissions: ['si.view'] },
     ],
   },

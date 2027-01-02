@@ -133,6 +133,12 @@ export interface DraftLineRow {
   catatan: string | null
   basis: string | null
   available: number | null
+  /** stock − what Item Requests still ask + what is being bought; null for a Jasa or an item outside the master */
+  forecast?: number | null
+  /** in all open drafts together */
+  in_drafts?: number | null
+  /** the quantity that covers the forecast, when the drafts do not yet */
+  fill_qty?: number | null
   /** the same item is in the list more than once */
   same_item_lines: number
   source: {
@@ -231,7 +237,7 @@ export function useDraftLineActions() {
       onSuccess: done,
     }),
     submit: useMutation({
-      mutationFn: async (body: { line_ids: number[]; no_ppb: string; tgl_ppb: string; divisi?: string | null; tgl_diperlukan?: string | null; keterangan?: string | null }) =>
+      mutationFn: async (body: { line_ids: number[]; /** as they stand on the page */ quantities?: Record<number, number>; no_ppb: string; tgl_ppb: string; divisi?: string | null; tgl_diperlukan?: string | null; keterangan?: string | null }) =>
         (await api.post<{ data: { no_ppb: string; ppb_id: number | null; lines: number } }>('/api/ppb-draft-lines/submit', body)).data.data,
       meta: { successMessage: false },
       onSuccess: (d) => { toast.success(`${d.lines} items submitted as Purchase Request ${d.no_ppb} — waiting for Manager approval.`); return done() },

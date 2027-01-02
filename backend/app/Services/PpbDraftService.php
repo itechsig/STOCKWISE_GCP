@@ -130,7 +130,7 @@ class PpbDraftService
      * A draft whose lines are all submitted is closed (DIAJUKAN).
      *
      * @param  list<int>  $lineIds
-     * @param  array{no_ppb:string, tgl_ppb:string, divisi?:?string, tgl_diperlukan?:?string, keterangan?:?string}  $data
+     * @param  array{no_ppb:string, tgl_ppb:string, divisi?:?string, tgl_diperlukan?:?string, keterangan?:?string, quantities?:array<int, float>}  $data
      * @return list<int> the PPB rows made
      */
     public function submitLines(User $user, array $lineIds, array $data): array
@@ -146,6 +146,9 @@ class PpbDraftService
             }
             $noPpb = mb_substr(trim($data['no_ppb']), 0, 60);
             foreach ($lines as $l) {
+                if (isset($data['quantities'][$l->id])) {
+                    $l->update(['qty' => round((float) $data['quantities'][$l->id], 2)]);
+                }
                 $d = $l->draft;
                 $source = $d->itemRequest ? "Request {$d->itemRequest->number}" : "Safety stock ({$d->number})";
                 $row = Ppb::create($this->uomOf($l) + [

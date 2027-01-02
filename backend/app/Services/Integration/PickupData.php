@@ -6,6 +6,7 @@ use App\Models\Npbg;
 use App\Models\TrackingPhoto;
 use App\Services\DeliveryTracking;
 use App\Services\ItemRequestFulfillmentService;
+use App\Services\SalesDeliveryService;
 use App\Services\SalesOrderService;
 use App\Support\SchemaCache;
 use Illuminate\Database\Query\Builder;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 /** For DataReader: where the goods of a Sales Order are picked up. One pickup = one delivery order in one warehouse. */
 trait PickupData
 {
-    private const PICKUP = ['delivery_order' => 'string', 'status' => 'string', 'warehouse_code' => 'string', 'warehouse_name' => 'string', 'warehouse_address' => 'string',
+    private const PICKUP = ['delivery_order' => 'string', 'delivery_note_number' => 'string', 'status' => 'string', 'warehouse_code' => 'string', 'warehouse_name' => 'string', 'warehouse_address' => 'string',
         'prepared_at' => 'datetime', 'ready_at' => 'datetime', 'ready_photo_url' => 'string', 'handed_over_at' => 'datetime', 'pickup_photo_url' => 'string', 'taken_by' => 'string',
         'items' => ['line' => 'integer', 'item_code' => 'string', 'description' => 'string', 'qty' => 'decimal', 'unit' => 'string']];
 
@@ -107,7 +108,7 @@ trait PickupData
         $lines = self::orderWork()->whereIn('g.owner_id', $orders)->whereIn('f.status', array_keys(self::PICKUP_STATUS))
             ->join('item_request_fulfillment_lines as l', 'l.item_request_fulfillment_id', '=', 'f.id')->join('item_request_lines as i', 'i.id', '=', 'l.item_request_line_id')
             ->orderBy('f.id')->orderBy('l.id')
-            ->get(['g.owner_id', 'f.id', 'f.item_request_id', 'f.status', 'f.no_npbg', 'f.prepared_at', 'f.handed_at', 'f.received_by_name', 'l.qty', 'l.handed_qty', 'l.npbg_id', 'l.warehouse_id', 'i.kode_barang', 'i.deskripsi_barang', 'i.satuan']);
+            ->get([...(SalesDeliveryService::ready() ? ['f.sd_number'] : []), 'g.owner_id', 'f.id', 'f.item_request_id', 'f.status', 'f.no_npbg', 'f.prepared_at', 'f.handed_at', 'f.received_by_name', 'l.qty', 'l.handed_qty', 'l.npbg_id', 'l.warehouse_id', 'i.kode_barang', 'i.deskripsi_barang', 'i.satuan']);
 
         // one line may come from several warehouses: the stock movements know how much from which
         $moved = DB::table('stock_movements')->where('reference_type', (new Npbg)->getMorphClass())->whereIn('reference_id', $lines->pluck('npbg_id')->filter())
@@ -134,7 +135,7 @@ trait PickupData
         $warehouses = DB::table('warehouses')->whereIn('id', array_column($stops, 'wh'))->get()->keyBy('id');
 
         return [collect($stops)->groupBy(fn ($s) => $s['of']->owner_id)->map(fn ($g) => $g->map(fn ($s) => [
-            'delivery_order' => $s['of']->no_npbg, 'status' => self::PICKUP_STATUS[$s['of']->status], 'warehouse_code' => $warehouses->get($s['wh'])?->code,
+            'delivery_order' => $s['of']->no_npbg, 'delivery_note_number' => $s['of']->sd_number ?? null, 'status' => self::PICKUP_STATUS[$s['of']->status], 'warehouse_code' => $warehouses->get($s['wh'])?->code,
             'warehouse_name' => $warehouses->get($s['wh'])?->name, 'warehouse_address' => $warehouses->get($s['wh'])?->address ?? null,
             'prepared_at' => self::time($s['of']->prepared_at), 'ready_at' => $ready[$s['of']->id]['at'] ?? null, 'ready_photo_url' => $photo($s['of'], 'ready'),
             'handed_over_at' => self::time($s['of']->handed_at), 'pickup_photo_url' => $photo($s['of'], 'pickup'), 'taken_by' => $s['of']->received_by_name, 'items' => $s['items'],

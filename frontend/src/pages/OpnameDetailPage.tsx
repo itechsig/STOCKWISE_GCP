@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ItemUsageCount } from '@/components/ItemUsageCount'
 import { UsagePeriodFilter, usagePeriodLabel } from '@/components/UsagePeriodFilter'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DetailFallback } from '@/components/DetailFallback'
 
 const PAGE_SIZE = 50
@@ -451,8 +452,9 @@ export function OpnameDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <OpnameStatusBadge opname={o} />
           <Button size="sm" variant="outline" disabled={printing} onClick={printOpname}>
-            <Printer className="size-4" /> {printing ? 'Preparing…' : o.status === 'SCHEDULED' ? 'Print Count Sheet' : 'Print'}
+            <Printer className="size-4" /> {printing ? 'Preparing…' : o.status === 'SCHEDULED' ? 'Count Sheet' : 'Report'}
           </Button>
+          <TemplatePrintButton docType="OPNAME" id={o.id} />
         </div>
       </div>
 

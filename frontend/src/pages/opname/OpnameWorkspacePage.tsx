@@ -380,8 +380,8 @@ export function OpnameWorkspacePage({ o }: { o: FlowOpname }) {
       <div className="flex flex-col gap-2 rounded-lg border bg-card p-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           {buttons}
-          <Button size="sm" variant="ghost" onClick={print} disabled={printing}><Printer className="size-4" />{['DRAFT', 'CONFIRMED'].includes(status) ? 'Count Sheet' : 'Print'}</Button>
-          <TemplatePrintButton docType="OPNAME" label="Design" id={o.id} />
+          <Button size="sm" variant="ghost" onClick={print} disabled={printing}><Printer className="size-4" />{['DRAFT', 'CONFIRMED'].includes(status) ? 'Count Sheet' : 'Report'}</Button>
+          <TemplatePrintButton docType="OPNAME" id={o.id} />
         </div>
         <StatusBar status={status} />
       </div>

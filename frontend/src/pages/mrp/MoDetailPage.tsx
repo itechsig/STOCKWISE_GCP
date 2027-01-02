@@ -13,6 +13,7 @@ import { ApprovalPanel, MaterialModal, NoteModal } from '@/components/mrp/OrderP
 import { MoFormModal } from '@/pages/mrp/MoListPage'
 import { WarehouseGatePanel } from '@/components/WarehouseGatePanel'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DetailFallback } from '@/components/DetailFallback'
 import { Activity, DocPage, DocSection, FieldGrid, MetaList } from '@/components/doc/DocLayout'
 import { Chatter } from '@/components/documents/Chatter'
@@ -215,6 +216,7 @@ export function MoDetailPage() {
       {mo.status === 'DONE' && mo.posts_stock && !mo.accurate_recorded && can('mrp.cancel') && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('reverse')}><Undo2 className="size-4" /> Reverse</Button>}
       {['DRAFT', 'WAITING', 'CONFIRMED', 'IN_PROGRESS', 'TO_CLOSE'].includes(mo.status) && can('mrp.cancel') &&
         <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setAsk('cancel')}><Ban className="size-4" /> Cancel</Button>}
+      <TemplatePrintButton docType="MO" id={mo.id} />
     </>
   )
 

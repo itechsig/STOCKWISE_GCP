@@ -141,6 +141,8 @@ class RiController extends Controller
                 ->orWhereHas('items', fn ($i) => $i->where('description_raw', 'like', "%{$w}%")->orWhereHas('item', fn ($it) => $it->where('code', 'like', "%{$w}%"))));
         }
 
+        $active = Warehouse::where('is_active', true)->pluck('id')->flip();
+
         return response()->json(['data' => $q->orderByDesc('date')->orderByDesc('id')->limit(20)->get()->map(fn ($po) => [
             'id' => $po->id, 'number' => $po->number, 'date' => $po->date?->toDateString(), 'status' => $po->status,
             // one PO number may hold items of several vendors
@@ -153,6 +155,8 @@ class RiController extends Controller
                 'unit_price' => Prices::purchase($request->user()) ? (float) $l->unit_price : null,
                 // the item is tracked by serial number: the form ticks "Has SN" for it
                 'manage_sn' => (bool) $l->item?->manage_sn,
+                // where the item is kept; a receipt into another warehouse asks first
+                'warehouse_id' => $l->item && $active->has($l->item->default_warehouse_id ?? 0) ? (int) $l->item->default_warehouse_id : null,
                 'item_id' => $l->item_id, 'requested_base_qty' => isset($l->requested_base_qty) ? (float) $l->requested_base_qty : null,
             ] + $this->lineConversion($l)),
         ])]);
@@ -198,12 +202,28 @@ class RiController extends Controller
         if ($chosen) {
             return $chosen;
         }
-        if ($item?->default_warehouse_id && Warehouse::where('is_active', true)->whereKey($item->default_warehouse_id)->exists()) {
-            return (int) $item->default_warehouse_id;
+        if ($home = self::homeOf($item)) {
+            return $home;
         }
         $id = Warehouse::where('is_active', true)->orderBy('id')->value('id') ?? Warehouse::query()->orderBy('id')->value('id');
 
         return $id ? (int) $id : null;
+    }
+
+    /** Where the Product Master keeps an item: an active warehouse, or null. */
+    private static function homeOf(?Item $item): ?int
+    {
+        return $item?->default_warehouse_id && Warehouse::where('is_active', true)->whereKey($item->default_warehouse_id)->exists() ? (int) $item->default_warehouse_id : null;
+    }
+
+    /** Goods for another warehouse than the item is kept in: only when the user said so, after being asked (2027-01-02). */
+    private static function askWhere(?int $chosen, ?Item $item, bool $told): void
+    {
+        $home = $told || ! $chosen ? null : self::homeOf($item);
+        if ($home && $home !== $chosen) {
+            $codes = Warehouse::whereIn('id', [$home, $chosen])->pluck('code', 'id');
+            throw ValidationException::withMessages(['warehouse_id' => "{$item->description} biasanya disimpan di {$codes[$home]}, bukan {$codes[$chosen]}. Pilih dulu mau disimpan di gudang mana."]);
+        }
     }
 
     /** @return array<string, mixed> the RI's warehouse (once the column is migrated) */
@@ -214,6 +234,14 @@ class RiController extends Controller
         }
 
         return ['warehouse_id' => $warehouseId, 'lokasi_gudang' => Warehouse::whereKey($warehouseId)->value('code')];
+    }
+
+    /** GET /ri/item-warehouse?code= — where an item is kept; null when it is not in the master, warehouse_id null when it has none yet. */
+    public function itemWarehouse(Request $request): JsonResponse
+    {
+        $item = Item::where('code', trim((string) $request->validate(['code' => ['required', 'string', 'max:60']])['code']))->first();
+
+        return response()->json(['data' => $item ? ['warehouse_id' => self::homeOf($item)] : null]);
     }
 
     /** GET /ri/warehouses — the active warehouses a receipt can go into */
@@ -261,6 +289,8 @@ class RiController extends Controller
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.purchase_order_item_id' => ['required', 'integer', 'distinct', 'exists:purchase_order_items,id'],
             'lines.*.qty' => ['nullable', 'numeric', 'min:0'],
+            // the warehouse picked for this item, after being asked
+            'lines.*.warehouse_id' => ['nullable', 'integer'],
             'lines.*.no_seri' => ['nullable', 'string'],
             // one per unit received, all or none
             'lines.*.serials' => ['nullable', 'array', 'max:'.RiSerialExcel::MAX_ROWS],
@@ -338,7 +368,9 @@ class RiController extends Controller
                 DuplicateGuard::refuse($found, $allow, $hard);
                 DuplicateGuard::refuse(DuplicateGuard::riSerials($row, $serials), $allow);
                 app(PurchaseOrderService::class)->receive($line, $qty);
-                $warehouseId = self::warehouseFor($chosen, $item);
+                $own = self::chosenWarehouse($l['warehouse_id'] ?? null);
+                self::askWhere($chosen, $item, $own !== null);
+                $warehouseId = self::warehouseFor($own ?? $chosen, $item);
                 $ri = Ri::create($row + ReceiptConversion::columns($c, $first ? null : ($data['client_key'] ?? null)) + ['no_ri' => $no, 'accurate_po_item_id' => $line->id, 'created_by' => $user->id]
                     + self::warehouseColumns($item ? $warehouseId : null));
                 ReceiptConversion::savePackages($ri, $c, $user->id);
@@ -457,6 +489,8 @@ class RiController extends Controller
             'purchase_return_line_id' => ['nullable', 'integer'],
             // the warehouse the goods go into (empty: the item's default warehouse, else the first one)
             'warehouse_id' => ['nullable', 'integer'],
+            // the user was asked and wants it there, though the item is kept in another one
+            'warehouse_checked' => ['sometimes', 'boolean'],
             // the user confirmed it is not the same RI as a recent look-alike (DuplicateGuard)
             'allow_duplicate' => ['sometimes', 'boolean'],
             'client_key' => ['nullable', 'string', 'max:64'],
@@ -491,7 +525,8 @@ class RiController extends Controller
         }
         unset($data['purchase_return_line_id']);
         $chosen = self::chosenWarehouse($data['warehouse_id'] ?? null);
-        unset($data['warehouse_id']);
+        $told = (bool) ($data['warehouse_checked'] ?? false);
+        unset($data['warehouse_id'], $data['warehouse_checked']);
         // the warehouse does not set prices either: a PO's goods take the PO's
         if (! Prices::purchase($request->user())) {
             unset($data['harga_satuan']);
@@ -547,7 +582,7 @@ class RiController extends Controller
         unset($data['purchase_order_item_id']);
 
         // never the same goods received twice (two admins, one delivery): checked and saved under one lock per item
-        $ri = DuplicateGuard::locked('ri', $data['kode_barang'] ?? $data['deskripsi_barang'], fn () => DB::transaction(function () use ($data, $request, $poLineId, $photos, $usedRowId, $allowDuplicate, $serials, $c, $unit, $master, $clientKey, $leftover, $returnLine, $chosen) {
+        $ri = DuplicateGuard::locked('ri', $data['kode_barang'] ?? $data['deskripsi_barang'], fn () => DB::transaction(function () use ($data, $request, $poLineId, $photos, $usedRowId, $allowDuplicate, $serials, $c, $unit, $master, $clientKey, $leftover, $returnLine, $chosen, $told) {
             if ($made = ReceiptConversion::already($clientKey)) {
                 return $made;
             }
@@ -584,6 +619,7 @@ class RiController extends Controller
             }
             // used goods do not add to the stock of the (new) item
             $item = $used === null ? $master : null;
+            self::askWhere($chosen, $item, $told);
             $warehouseId = self::warehouseFor($chosen, $item);
             $ri = Ri::create($data + [
                 'no_ri' => $this->numbers->next('RI', 'MANUAL'),

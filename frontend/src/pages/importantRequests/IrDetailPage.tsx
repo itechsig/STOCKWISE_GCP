@@ -9,6 +9,7 @@ import {
 } from '@/features/importantRequests/api'
 import { IrFileList, IrFilePicker, IrPriorityBadge, IrStatusBadge, fmtDateTime, readyTokens, type PickedFile } from '@/components/importantRequests/IrParts'
 import { BackLink } from '@/components/BackLink'
+import { TemplatePrintButton } from '@/components/TemplatePrintButton'
 import { DOC_PATH, type DocType } from '@/features/documents/api'
 import { useAuth } from '@/auth/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -530,7 +531,10 @@ export function IrDetailPage() {
 
   return (
     <div className="space-y-4 pb-8">
-      <BackLink keep to={r.me.is_creator ? '/important-requests/saya' : '/important-requests/tugas'} label={r.me.is_creator ? 'My Requests' : 'My Tasks'} />
+      <div className="flex items-center justify-between gap-2">
+        <BackLink keep to={r.me.is_creator ? '/important-requests/saya' : '/important-requests/tugas'} label={r.me.is_creator ? 'My Requests' : 'My Tasks'} />
+        <div className="flex gap-2"><TemplatePrintButton docType="IR" id={r.id} /></div>
+      </div>
 
       {r.me.is_creator && r.status !== 'DRAFT' && (
         // like Classroom's "Petunjuk | Tugas siswa"
